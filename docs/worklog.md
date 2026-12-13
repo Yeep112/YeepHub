@@ -28,7 +28,7 @@
   - `tools/shots_from_log.py`：從 job log 取回圖，只收 `<id>.png` 名字和 640×400 的 PNG、長度要對。
   - `.github/workflows/shots.yml`：Run workflow 或 commit 訊息有 `[shots]` 才跑，其他時候是「略過」（收更新當作沒問題）；拍的步驟 continue-on-error，不會擋收更新。
   - 測試 `tests/test_shots.py`；`test_repo` 允許這兩支雲端才跑的工具 import playwright／numpy／qcodes／plottr。
-- **Inspectr 截圖**：`docs/shots/inspectr.png` 換成有量測清單的畫面。
+- **Inspectr 截圖**：`docs/shots/inspectr.png` 換成有量測清單的畫面（第一個 commit 帶 `[shots]`，雲端 Windows 拍了全部 7 張，都看過；只換 Inspectr，其他和 v0.2.0 的一樣就沒換）。
 - 規則寫進 CLAUDE.md 第 14、15 條；README、發佈與更新.md 加工作列和重拍截圖的說明。
 
 ## v0.2.0（2026-12-13）— 背景開啟、修收更新、新介面｜狀態：已推 pending（還沒收，v0.3.0 疊在後面，一起收）
