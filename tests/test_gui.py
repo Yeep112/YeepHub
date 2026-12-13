@@ -93,7 +93,7 @@ class GuiTest(unittest.TestCase):
             for aid, card in win.cards.items():
                 v = hub.view(card.app)
                 pend = v.get("pending") or {}
-                btns = [w for w in _all(card) if isinstance(w, ttk.Button) and str(w.cget("text")) == "收更新"]
+                btns = [card.receive_btn] if card.receive_btn else []
                 if pend.get("ci_state") == "failure":
                     self.assertTrue(btns and btns[0].instate(["disabled"]), aid)
                 elif pend.get("ci_state") == "success":

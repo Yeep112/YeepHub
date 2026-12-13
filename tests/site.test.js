@@ -86,3 +86,48 @@ test("no account system, no tracking", () => {
     assert.ok(!html.includes(bad) && !js.includes(bad), bad);
   }
 });
+
+test("icons and screenshots: only simple relative paths", () => {
+  assert.strictEqual(S.assetUrl("icons/magpie.png"), "icons/magpie.png");
+  assert.strictEqual(S.assetUrl("shots/magictool.png"), "shots/magictool.png");
+  assert.strictEqual(S.assetUrl("../secret.png"), "");
+  assert.strictEqual(S.assetUrl("icons/a.png\" onerror=x"), "");
+  assert.strictEqual(S.assetUrl("javascript:alert(1)"), "");
+  const html = S.renderCard(app("magpie"), null);
+  assert.ok(html.includes('src="icons/magpie.png"'));
+});
+
+test("groups and search, also with many apps", () => {
+  const many = JSON.parse(JSON.stringify(cfg));
+  for (let i = 0; i < 40; i++) {
+    const a = JSON.parse(JSON.stringify(app("magpie")));
+    a.id = "dummy" + i; a.name = "假軟體 " + i; a.group = i % 3 ? "lab" : "nope";
+    many.apps.push(a);
+  }
+  const groups = S.groupsOf(many);
+  assert.strictEqual(groups.reduce((n, g) => n + g.apps.length, 0), many.apps.length, "every app is in one group");
+  assert.strictEqual(groups[groups.length - 1].label, "其他", "unknown groups go last");
+  const all = S.renderAll(many, () => null, {});
+  assert.strictEqual((all.match(/<article/g) || []).length, many.apps.length);
+  const one = S.renderAll(many, () => null, { query: "magpie" });
+  assert.ok(one.includes("app-magpie"));
+  assert.ok(!one.includes("app-magictool"));
+  assert.ok(S.renderAll(many, () => null, { query: "zzz找不到" }).includes("沒有符合的軟體"));
+  const lab = S.renderAll(many, () => null, { group: "lab" });
+  assert.ok(!lab.includes("app-dummy0"));
+  assert.ok(lab.includes("app-dummy1"));
+});
+
+test("card color comes only from a plain hex value", () => {
+  const a = JSON.parse(JSON.stringify(app("magpie")));
+  a.color = "red;background:url(x)";
+  assert.ok(!S.renderCard(a, null).includes("url(x)"));
+  a.color = "#12abEF";
+  assert.ok(S.renderCard(a, null).includes("--app:#12abEF"));
+});
+
+test("group names come from apps.json", () => {
+  const labels = S.groupsOf(cfg).map((g) => g.label);
+  assert.ok(labels.includes("量測與分析"), labels.join());
+  assert.ok(!labels.some((l) => l === undefined || l === "undefined"));
+});

@@ -50,9 +50,20 @@
 6. **擁有者模式**只看檔案在不在（開發資料夾、收更新 bat、簽章金鑰檔），**不讀金鑰內容、不要密碼**。「收更新」就是在新視窗執行那個資料夾的收更新 bat。
    雲端測試沒過時按鈕不能按。
 7. 不放個人資料（公開 repo）：`owner_profile.json`、`credentials.json`、`token.json`、`.db`、備份永遠不進 repo（測試會檢查）。
-8. **網站**：沒有帳號、不收集任何資料；所有從 GitHub 讀到的文字都先跳脫（`esc`），連結只接受 https。
+8. **網站**：沒有帳號、不收集任何資料；所有從 GitHub 讀到的文字都先跳脫（`esc`），連結只接受 https；圖只接受 https 或網站自己的 `icons/`、`shots/` 簡單路徑（`assetUrl`）。
 9. 畫面改了要跑排版自我測試（`python YeepHub.pyw --selftest`；雲端會在 Windows、Mac、Linux 跑並上傳截圖），不能有東西被切掉，放不下的要能捲動。
+   **軟體會越來越多，排版要撐得住**（使用者 2026-12-13）：
+   - 卡片寬度固定在一個範圍，依視窗寬度自動排 1 到 4 欄（`HubWindow.columns_for`），不要寫死欄數或依軟體數量排版。
+   - 依 `hub.groups` 分組，沒有分組的放「其他」；有搜尋、篩選、精簡模式。新軟體不分組也要正常顯示。
+   - 名字很長、沒有截圖、沒有圖示的卡片都要能正常顯示（標題換行、用顏色色塊代替截圖）。
+   - 自我測試一定要包含 **40 個假軟體**（`demo.make(extra=40)`），在 100%、150% 縮放、560×420 到 1920×1040 都不能被切掉；網站測試也有 40 個假軟體。
+   - 加新軟體時：給它 `group`、`color`、`icon`、`screenshot`（用假資料拍，不能有個人資料，例如 Tallomi 的照片和帳目）。
 10. 測試不能連網（`YEEPHUB_TEST_NO_NETWORK`），不能碰使用者真的軟體或正在跑的程式。
+11. **打開軟體不跳黑色視窗**：Windows 用 `cmd /d /c <bat>` 加 `CREATE_NO_WINDOW`，輸出寫到 `logs/`；20 秒內結束就在卡片上顯示「開啟失敗」和紀錄最後幾行，
+    另外給「用一般視窗開」。**不要用 `start`**：`start` 會把第一個加引號的字串當成視窗標題，沒加引號時後面的字全部變成 bat 的參數。
+12. **收更新不帶任何參數**：就是在新視窗跑 `cmd /d /c <收更新.bat>`（跟雙擊一樣）。別的軟體的收更新會把 `%*` 傳給 PowerShell，多一個字就會失敗。
+    `tests/test_launch.py` 檢查 apps.json 的每個軟體，並用 Inspectr／Notebook Launcher 一樣的 param 區塊在 Windows 真的跑；它們的 param 改了要同步更新 `tests/fixtures/receive_signature/`。
+13. **tkinter 小心**：繼承 Tk 元件的類別不能用 `self._w` 這種名字（那是 Tk 自己的元件路徑，蓋掉會出錯）；`after`／`after_idle` 排的工作在 `destroy()` 時要取消。
 
 ## 架構
 

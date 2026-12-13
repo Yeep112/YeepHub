@@ -48,6 +48,13 @@ const releases = JSON.stringify([{ tag_name: "v1.5.4", published_at: "2026-12-01
     if (sizes.sw > sizes.w + 1) problems.push(`${label}: 內容比畫面寬（${sizes.sw} > ${sizes.w}），要左右捲`);
     if (sizes.cards !== 7) problems.push(`${label}: 只有 ${sizes.cards} 張卡片`);
     await page.screenshot({ path: path.join(OUT, `site-${label}.png`), fullPage: true });
+    await page.fill("#search", "magpie");                           // 搜尋：只剩 Magpie
+    const left = await page.$$eval(".card", (cs) => cs.map((c) => c.id));
+    if (left.join() !== "app-magpie") problems.push(`${label}: 搜尋 magpie 剩下 ${left.join()}`);
+    await page.fill("#search", "");
+    await page.click('.chip[data-group="lab"]');                    // 分類：只剩量測與分析
+    const lab = await page.$$eval(".group-title", (hs) => hs.length);
+    if (lab !== 1) problems.push(`${label}: 點分類後應該只剩一組（${lab}）`);
     await page.close();
   }
   await browser.close();

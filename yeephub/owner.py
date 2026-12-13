@@ -13,6 +13,8 @@ import time
 
 from . import config
 
+CREATE_NEW_CONSOLE = 0x00000010
+
 
 def detect(app, exists=os.path.exists):
     """這台電腦是不是這個軟體的擁有者 → {clone, receive, key} 或 None。"""
@@ -47,16 +49,27 @@ def can_receive(pend):
     return True, ""
 
 
-def run_receive(info, popen=None):
-    """在新的視窗執行收更新 bat，等它結束。回傳 (結束代碼, 秒)。"""
+def receive_command(info, platform=None):
+    """收更新要跑的指令 → (指令清單, Popen 的額外參數)。
+
+    只跑 bat 本身、不帶任何參數（跟你雙擊一樣）。v0.1.0 用 `start 收更新 /wait ...`：start 把沒加引號的
+    「收更新」當成要執行的程式，後面的 /wait cmd /c ... 全部變成 bat 的參數，Inspectr、Notebook Launcher
+    的收更新（PowerShell，會讀參數）就因為參數不對而停下來。
+    """
+    platform = platform or sys.platform
+    bat = info["receive"]
+    if platform.startswith("win"):
+        return ["cmd", "/d", "/c", bat], {"creationflags": CREATE_NEW_CONSOLE}
+    if platform == "darwin":
+        return ["open", "-W", "-a", "Terminal", bat], {}
+    return ["bash", bat], {}
+
+
+def run_receive(info, popen=None, platform=None):
+    """在新的視窗執行收更新 bat（看得到、可以按 Y），等它結束。回傳 (結束代碼, 秒)。"""
     popen = popen or subprocess.Popen
     t0 = time.monotonic()
-    bat = info["receive"]
-    if sys.platform.startswith("win"):
-        proc = popen(["cmd", "/c", "start", "收更新", "/wait", "cmd", "/c", bat], cwd=info["clone"])
-    elif sys.platform == "darwin":
-        proc = popen(["open", "-W", "-a", "Terminal", bat], cwd=info["clone"])
-    else:
-        proc = popen(["bash", bat], cwd=info["clone"])
+    cmd, extra = receive_command(info, platform)
+    proc = popen(cmd, cwd=info["clone"], **extra)
     code = proc.wait()
     return code, time.monotonic() - t0

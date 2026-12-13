@@ -5,7 +5,8 @@
   "tagline": "Yeep 的軟體都在這裡：打開、看版本、一個一個更新",
   "repo": "Yeep112/YeepHub",
   "site_url": "https://yeep112.github.io/YeepHub/",
-  "owner_name": "Yeep112"
+  "owner_name": "Yeep112",
+  "groups": [{"id": "lab", "name": "量測與分析"}, {"id": "life", "name": "生活與工具"}, {"id": "yeep", "name": "Yeep"}]
  },
  "apps": [
   {
@@ -15,7 +16,7 @@
    "tagline": "桌面版：在一個視窗裡打開所有軟體、各自更新、一鍵還原",
    "description": "Windows 桌面程式，可以釘選到工作列。開啟時檢查一次更新（不在背景跑），每個軟體自己決定要不要更新，更新前會說要下載多少、要花多久、需要多少空間。沒有網路也能打開所有軟體。",
    "repo": "Yeep112/YeepHub",
-   "icon": "https://raw.githubusercontent.com/Yeep112/YeepHub/main/assets/icon_128.png",
+   "icon": "icons/yeephub.png",
    "platforms": [
     "windows"
    ],
@@ -56,7 +57,9 @@
      }
     }
    },
-   "screenshot": ""
+   "screenshot": "shots/yeephub.png",
+   "group": "yeep",
+   "color": "#4f6bed"
   },
   {
    "id": "tallomi",
@@ -64,7 +67,7 @@
    "tagline": "個人帳本：電腦和手機一起用",
    "description": "記帳、預算、報表，手機加到主畫面就能用（帳本存在自己的手機或電腦上）。下載和安裝在 Tallomi 自己的網站；沒有共用帳號，每個人用自己的帳本。",
    "repo": "Yeep112/tallomi",
-   "icon": "https://raw.githubusercontent.com/Yeep112/tallomi/main/app/static/icon-192.png",
+   "icon": "icons/tallomi.png",
    "platforms": [
     "windows",
     "iphone",
@@ -101,7 +104,9 @@
      "file": "update.json"
     }
    },
-   "screenshot": ""
+   "screenshot": "shots/tallomi.png",
+   "group": "life",
+   "color": "#7c5cff"
   },
   {
    "id": "magictool",
@@ -109,7 +114,7 @@
    "tagline": "Raman、蝕刻率、PPMS、SQUID 分析與作圖，樣品紀錄和研究日誌",
    "description": "實驗室常用的分析工具：Raman、Etching rate、PPMS、SQUID，樣品頁、蝕刻紀錄（寫進共用的 Google Sheet）和研究日誌。量測電腦（Python 3.9）也能用。",
    "repo": "Yeep112/MagicTool",
-   "icon": "https://raw.githubusercontent.com/Yeep112/MagicTool/main/assets/icon_128.png",
+   "icon": "icons/magictool.png",
    "platforms": [
     "windows",
     "mac"
@@ -157,7 +162,9 @@
      }
     }
    },
-   "screenshot": ""
+   "screenshot": "shots/magictool.png",
+   "group": "lab",
+   "color": "#0ea5a4"
   },
   {
    "id": "lowtempanalysis",
@@ -165,7 +172,7 @@
    "tagline": "低溫量測（qcodes .db）的 1D／2D 分析",
    "description": "讀 qcodes 的 .db，1D、2D 分析、批次作圖、資料總表。每一版都有發佈者的簽章，Yeep Hub 會先驗證簽章再安裝。",
    "repo": "Yeep112/LowTempAnalysis",
-   "icon": "https://raw.githubusercontent.com/Yeep112/LowTempAnalysis/main/assets/icon_128.png",
+   "icon": "icons/lowtempanalysis.png",
    "platforms": [
     "windows",
     "mac"
@@ -223,7 +230,9 @@
      }
     }
    },
-   "screenshot": ""
+   "screenshot": "shots/lowtempanalysis.png",
+   "group": "lab",
+   "color": "#2563eb"
   },
   {
    "id": "magpie",
@@ -231,7 +240,7 @@
    "tagline": "從 Instagram、Facebook、Threads、YouTube 等存照片和影片",
    "description": "iPhone 用分享選單（捷徑 + a-Shell）存照片和影片，也有電腦版。",
    "repo": "Yeep112/Magpie",
-   "icon": "https://raw.githubusercontent.com/Yeep112/Magpie/main/assets/magpie.png",
+   "icon": "icons/magpie.png",
    "platforms": [
     "iphone",
     "windows",
@@ -286,7 +295,9 @@
      }
     }
    },
-   "screenshot": ""
+   "screenshot": "shots/magpie.png",
+   "group": "life",
+   "color": "#e0752d"
   },
   {
    "id": "inspectr",
@@ -294,7 +305,7 @@
    "tagline": "plottr-inspectr 的桌面啟動器（非官方）",
    "description": "把 plottr 的 plottr-inspectr 變成一般的桌面程式：雙擊打開、自己的圖示、拖 .db 進來就開。",
    "repo": "Yeep112/inspectr-launcher",
-   "icon": "",
+   "icon": "icons/inspectr.png",
    "unofficial": true,
    "requires": "要先在電腦上裝好 plottr（pip install plottr），這個程式只負責啟動它。",
    "platforms": [
@@ -337,7 +348,9 @@
      }
     }
    },
-   "screenshot": ""
+   "screenshot": "shots/inspectr.png",
+   "group": "lab",
+   "color": "#64748b"
   },
   {
    "id": "notebook",
@@ -345,7 +358,7 @@
    "tagline": "Jupyter Notebook 的桌面啟動器（非官方）",
    "description": "雙擊就打開 Jupyter Notebook，自動找到裝了 Jupyter 的 Python／conda 環境。",
    "repo": "Yeep112/notebook-launcher",
-   "icon": "",
+   "icon": "icons/notebook.png",
    "unofficial": true,
    "requires": "要先在電腦上裝好 Jupyter（pip install notebook），這個程式只負責啟動它。",
    "platforms": [
@@ -388,7 +401,9 @@
      }
     }
    },
-   "screenshot": ""
+   "screenshot": "shots/notebook.png",
+   "group": "lab",
+   "color": "#f59e0b"
   }
  ]
 }

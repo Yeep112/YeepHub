@@ -10,7 +10,41 @@
 
 ---
 
-## v0.1.0（2026-12-13）— 第一版｜狀態：已推 pending
+## v0.2.0（2026-12-13）— 背景開啟、修收更新、新介面｜狀態：已推 pending
+
+使用者提的（2026-12-13）：開軟體會一起跳出黑色執行視窗；介面太單調，要美觀、實用、有新意；卡片放各軟體截圖；下載到一半可以取消；
+Inspectr、Notebook Launcher 按「收更新」失敗（無法處理 MaxWaitSeconds 參數）；以後軟體會越來越多，要注意排版。
+
+- **背景開啟**（`yeephub/procs.py`）：`launch_command()` Windows 的 bat 用 `cmd /d /c` + `CREATE_NO_WINDOW`（舊版用 `start`），`.pyw` 用 pythonw；
+  stdin 接 DEVNULL、輸出寫到 `%LOCALAPPDATA%\YeepHub\logs\<id>.log`（`hub.log_path`，只留最近一次；檔案被佔用時另開一個）。`launch()` 回傳 (啟動檔, process)。
+  `wait_early_exit(proc, 20)`：20 秒內非 0 結束 → 卡片顯示「開啟失敗」、紀錄最後幾行、「看紀錄」「用一般視窗開」（`launch_visible`，`cmd /d /k` 新視窗）。
+  `hub.open()` 回傳 dict（used、proc、log）並記錄打開次數（排序用）。
+- **收更新的錯**（`yeephub/owner.py`）：v0.1.0 用 `cmd /c start 收更新 /wait cmd /c <bat>`，「收更新」沒加引號，start 把它當程式名，
+  `/wait cmd /c <路徑>` 全部變成 bat 的參數，Inspectr／Notebook Launcher 的 bat 用 `%*` 傳給 receive_update.ps1，`[int]$MaxWaitSeconds` 收到 "cmd" 就停。
+  改成 `receive_command()`：Windows `cmd /d /c <bat>` + `CREATE_NEW_CONSOLE`，不帶參數。
+  測試 `tests/test_launch.py`：apps.json 每個軟體的指令；Windows 上用 `tests/fixtures/receive_signature/`（和兩個啟動器一樣的 bat 最後一行與 param 區塊，2026-12-13 從它們的 repo 抄）真的跑一次；Linux 真的跑確認 0 個參數。
+- **新介面**（`yeephub/gui.py` 全部重寫，還是只用 tkinter）：
+  - 淺色／深色主題（第一次照 Windows 設定），漸層標題（靈感：Webgradients），配色照 Coolors 的方式挑一組藍紫主色＋狀態色。
+  - 自己畫的按鈕（`Btn`，有滑過效果、鍵盤可用）、自動換行的 `Flow`、整頁捲動（標題和篩選也在捲動區裡，150% 縮放的小視窗也能捲）。
+  - 卡片：截圖（沒有就用軟體顏色的色塊）、圖示、☆ 釘選、狀態標籤、更新說明、擁有者面板、「⋯ 更多」選單（換資料夾、打開資料夾、還原、看紀錄、用一般視窗開、GitHub）。
+  - 分組（apps.json `hub.groups`；釘選的最前面，沒分組的放「其他」）、搜尋（Ctrl+F／Enter 打開第一個／Esc 清除）、篩選、排序（常用／名稱）、精簡模式。
+  - 欄數：`columns_for()` 卡片最小 330 寬、最多 4 欄。
+- **取消下載**：卡片進度條旁「取消下載」→ threading.Event → `net.download(cancel=)` 丟「已取消」、刪暫存檔，不動到軟體。
+- **截圖**：`docs/shots/<id>.png`（640 寬，用假資料、暫存資料夾拍，Tallomi 是空的資料夾、先關掉新手設定，沒有個人資料）；`docs/icons/<id>.png`（128）。
+  拍法：暫時的 `shots/1` 分支在雲端 Windows 跑 `tools/capture_shots.py`（clone 各公開 repo、用 demo 資料打開、Playwright 拍網頁），拍完刪掉分支，工具沒放進 repo。
+  圖從 job log 的 base64 取回（這個環境下載 artifact 會被擋）。
+- **很多軟體**：`demo.make(extra=N)` 產生假軟體（長名字、沒截圖、沒圖示、沒分組）；自我測試加 40 個假軟體 × 100%／150% × 卡片／精簡 × 560×420～1920×1040；
+  網站測試也加 40 個假軟體。規則寫進 CLAUDE.md 第 9 條。
+- **網站**：漸層標題、搜尋、分類按鈕、分組、卡片頂端軟體顏色、截圖 16:10、圖示（`assetUrl` 只收 `icons/`、`shots/` 簡單路徑）；`sw.js` 快取名 v2。
+- 設計參考：使用者給的 Medium 文章（Collect UI、S5-Style、lapa、Reeoo、Coolors、Webgradients、Unsplash、Dribbble、Pinterest、Muzli）只拿想法；
+  UX Pilot 要註冊帳號、免費額度不清楚，沒有用。
+- 測試修改：`test_hub`、`test_misc` 跟著新的回傳值；`test_repo` 允許 Windows 才有的 winreg／msvcrt／_winapi；`test_gui` 用新的按鈕。
+- 還沒做：
+  - 捷徑的 AppUserModelID（工作列和其他 pythonw 程式併在一起）。
+  - Inspectr 的截圖是空的資料清單（示範資料庫要先點日期，雲端點不到）。
+  - 截圖工具 `tools/capture_shots.py` 沒放進 repo；之後軟體改版要重拍時再拿出來（在 git 歷史的 shots/1 分支已刪，作法記在這裡）。
+
+## v0.1.0（2026-12-13）— 第一版｜狀態：已發佈
 
 規劃來自 claude.ai 的「軟體統整平台規劃」對話（那個對話用量用完、沒存到程式碼），這一版照當時說好的規格從頭寫。
 
@@ -41,4 +75,5 @@
 - 還沒做：
   - 網站卡片的截圖（`apps.json` 的 `screenshot` 欄位已經支援，放 `docs/screens/<id>.png` 再填進去）。
   - 捷徑沒有設定 AppUserModelID：Yeep Hub 視窗和其他用 pythonw 的程式在工作列會併在一起。
-  - 下載中途「取消」按鈕（hub 已經支援 cancel，畫面還沒放按鈕）。
+  - 下載中途「取消」按鈕（hub 已經支援 cancel，畫面還沒放按鈕）。→ v0.2.0 做好
+  - 網站卡片的截圖 → v0.2.0 做好（放在 `docs/shots/`）

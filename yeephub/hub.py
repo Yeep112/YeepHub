@@ -302,15 +302,75 @@ class Hub:
         return version
 
     # ---- 打開 ----
-    def open(self, app_id, opener=None):
+    def open(self, app_id, opener=None, popen=None):
+        """在背景打開（不跳黑色視窗）。回傳 {used, proc, log}；proc 給畫面看它是不是一開就失敗。"""
         app = self.app(app_id)
         folder = self.folder(app)
         if not folder:
             raise HubError("還沒有安裝，或還沒選它在哪個資料夾")
-        used = procs.launch(folder, app["install"].get("launch", []), opener=opener)
+        log = self.log_path(app_id)
+        used, proc = procs.launch(folder, app["install"].get("launch", []), opener=opener, log_path=log,
+                                  popen=popen)
         if not used:
             raise HubError(f"在 {folder} 找不到啟動檔（{'、'.join(app['install'].get('launch', []))}）")
-        return used
+        opens = self.store.section("opens")
+        rec = opens.setdefault(app_id, {"n": 0})
+        rec["n"] = int(rec.get("n", 0)) + 1
+        rec["at"] = time.time()
+        self.store.save()
+        return {"used": used, "proc": proc, "log": log}
+
+    def open_visible(self, app_id):
+        """開不起來時：用看得到的視窗再開一次，才看得到錯誤。"""
+        app = self.app(app_id)
+        folder = self.folder(app)
+        if not folder:
+            raise HubError("還沒有選它在哪個資料夾")
+        return procs.launch_visible(folder, app["install"].get("launch", []))
+
+    def log_path(self, app_id, new=True):
+        """打開時的輸出紀錄：<資料夾>/logs/<軟體>.log（只留最近一次；被佔用時另開一個）。
+        new=False：只回傳上次的紀錄在哪（給「看紀錄」用，不建立、不清理）。"""
+        d = os.path.join(self.data_dir, "logs")
+        path = os.path.join(d, f"{app_id}.log")
+        if not new:
+            olds = sorted((n for n in os.listdir(d) if n.startswith(app_id) and n.endswith(".log")),
+                          key=lambda n: os.path.getmtime(os.path.join(d, n))) if os.path.isdir(d) else []
+            return os.path.join(d, olds[-1]) if olds else path
+        os.makedirs(d, exist_ok=True)
+        try:
+            with open(path, "a", encoding="utf-8"):
+                pass
+            for name in os.listdir(d):         # 清掉以前被佔用時另開的
+                if name.startswith(app_id + "-") and name.endswith(".log"):
+                    _remove(os.path.join(d, name))
+            return path
+        except OSError:
+            return os.path.join(d, f"{app_id}-{int(time.time())}.log")
+
+    def open_count(self, app_id):
+        return int((self.store.section("opens").get(app_id) or {}).get("n", 0))
+
+    def pins(self):
+        return list(self.store.section("ui").get("pins", []))
+
+    def toggle_pin(self, app_id):
+        ui = self.store.section("ui")
+        pins = list(ui.get("pins", []))
+        if app_id in pins:
+            pins.remove(app_id)
+        else:
+            pins.append(app_id)
+        ui["pins"] = pins
+        self.store.save()
+        return app_id in pins
+
+    def ui_get(self, key, default=None):
+        return self.store.section("ui").get(key, default)
+
+    def ui_set(self, key, value):
+        self.store.section("ui")[key] = value
+        self.store.save()
 
     # ---- 收更新（擁有者） ----
     def receive(self, app_id, popen=None):

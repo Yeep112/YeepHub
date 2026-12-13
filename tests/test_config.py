@@ -70,6 +70,24 @@ class ConfigTest(unittest.TestCase):
         text = json.dumps(self.cfg)
         self.assertNotIn("http://", text)
 
+    def test_icons_and_screenshots_exist_and_stay_small(self):
+        """每張卡片的圖示、截圖都在 docs/ 裡；截圖 640×400 以內、每張不超過 120 KB（Yeep Hub 的更新包不要變太大）。"""
+        import struct
+        cfg = config.load()
+        for app in cfg["apps"]:
+            for key, limit, size in (("icon", 40_000, (128, 128)), ("screenshot", 120_000, (640, 400))):
+                rel = app.get(key)
+                if not rel:
+                    continue
+                path = os.path.join(config.ROOT, "docs", *rel.split("/"))
+                self.assertTrue(os.path.isfile(path), f"{app['id']}: 找不到 {rel}")
+                self.assertLessEqual(os.path.getsize(path), limit, f"{app['id']}: {rel} 太大")
+                with open(path, "rb") as f:
+                    head = f.read(24)
+                self.assertEqual(head[:8], b"\x89PNG\r\n\x1a\n", rel)        # tk 讀得了 PNG，讀不了 jpg
+                w, h = struct.unpack(">II", head[16:24])
+                self.assertTrue(w <= size[0] and h <= size[1], f"{rel}: {w}×{h}")
+
 
 if __name__ == "__main__":
     unittest.main()

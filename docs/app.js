@@ -18,6 +18,13 @@
     return /^https:\/\/[^\s"'<>]+$/.test(String(u || "")) ? String(u) : "";
   }
 
+  // 網站自己的圖（icons/xxx.png、shots/xxx.png）：只收簡單的相對路徑，不收 .. 或其他網址
+  function assetUrl(u) {
+    u = String(u || "");
+    if (/^(icons|shots)\/[\w\-]+\.(png|jpg|webp)$/.test(u)) return u;
+    return safeUrl(u);
+  }
+
   function parseVersion(v) {
     var n = (String(v || "").match(/\d+/g) || []).slice(0, 3).map(Number);
     while (n.length < 3) n.push(0);
@@ -104,14 +111,16 @@
   function renderCard(app, info, opts) {
     opts = opts || {};
     var h = [];
-    h.push('<article class="card" id="app-' + esc(app.id) + '">');
-    var icon = safeUrl(app.icon);
+    var color = /^#[0-9a-fA-F]{6}$/.test(app.color || "") ? app.color : "";
+    h.push('<article class="card" id="app-' + esc(app.id) + '"' + (color ? ' style="--app:' + color + '"' : "") + ">");
+    var icon = assetUrl(app.icon);
     h.push('<div class="card-head">' + (icon ? '<img class="icon" src="' + esc(icon) + '" alt="" loading="lazy">'
       : '<div class="icon" aria-hidden="true">' + esc(app.name.charAt(0)) + "</div>"));
     h.push("<div><h2>" + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") + "</h2>");
     h.push('<p class="note">' + esc(app.tagline || "") + "</p></div></div>");
-    var shot = safeUrl(app.screenshot) || (app.screenshot && /^[\w\-\/]+\.(png|jpg|webp)$/.test(app.screenshot) ? app.screenshot : "");
-    if (shot) h.push('<img class="shot" src="' + esc(shot) + '" alt="' + esc(app.name) + ' 的畫面" loading="lazy">');
+    var shot = assetUrl(app.screenshot);
+    if (shot) h.push('<img class="shot" src="' + esc(shot) + '" alt="' + esc(app.name) + ' 的畫面" loading="lazy"' +
+      ' onerror="this.remove()">');
     if (app.description) h.push("<p>" + esc(app.description) + "</p>");
     if (app.requires) h.push('<p class="warn">需要：' + esc(app.requires) + "</p>");
     if (info) {
@@ -147,6 +156,42 @@
       h.push("</details>");
     }
     h.push("</article>");
+    return h.join("");
+  }
+
+  // ---- 分組、搜尋（軟體越來越多時用） ----
+  function matches(app, q) {
+    q = String(q || "").trim().toLowerCase();
+    if (!q) return true;
+    return [app.name, app.id, app.tagline, app.description].join(" ").toLowerCase().indexOf(q) >= 0;
+  }
+
+  function groupsOf(cfg) {
+    var defs = ((cfg.hub && cfg.hub.groups) || []).slice(), ids = {}, out = [];
+    defs.forEach(function (g) { ids[g.id] = true; out.push({ id: g.id, label: g.name || g.label || g.id, apps: [] }); });
+    var other = { id: "", label: "其他", apps: [] };
+    cfg.apps.forEach(function (a) {
+      var g = ids[a.group] ? out.filter(function (x) { return x.id === a.group; })[0] : other;
+      g.apps.push(a);
+    });
+    if (other.apps.length) out.push(other);
+    return out.filter(function (g) { return g.apps.length; });
+  }
+
+  function renderAll(cfg, infoOf, opts) {
+    opts = opts || {};
+    var h = [], shown = 0;
+    groupsOf(cfg).forEach(function (g) {
+      if (opts.group && opts.group !== g.id) return;
+      var apps = g.apps.filter(function (a) { return matches(a, opts.query); });
+      if (!apps.length) return;
+      shown += apps.length;
+      h.push('<section class="group"><h2 class="group-title">' + esc(g.label) + '<span class="count">' + apps.length +
+        "</span></h2><div class=\"grid\">");
+      apps.forEach(function (a) { h.push(renderCard(a, infoOf(a), { error: opts.error && opts.error(a) })); });
+      h.push("</div></section>");
+    });
+    if (!shown) h.push('<p class="empty">沒有符合的軟體</p>');
     return h.join("");
   }
 
@@ -194,16 +239,42 @@
       reload.addEventListener("click", function () { start(true); });
     }
     status.textContent = "讀取中…";
+    var state = root._yeepState || (root._yeepState = { query: "", group: "" });
     return getJson("apps.json").then(function (cfg) {
       doc.getElementById("hub-name").textContent = cfg.hub.name;
       doc.getElementById("tagline").textContent = cfg.hub.tagline || "";
       doc.title = cfg.hub.name;
       var cache = loadCache(), now = Date.now(), meta = { offline: false, oldest: 0, failed: [] };
-      var apps = cfg.apps;
-      appsBox.innerHTML = apps.map(function (a) {
-        var c = cache[a.id];
-        return renderCard(a, c && c.info, { error: "讀取中…" });
-      }).join("");
+      var apps = cfg.apps, loading = true;
+      function errorText(a) {
+        if (loading) return "讀取中…";
+        return a.id === "yeephub" ? "還沒發佈第一版" : "讀不到版本資料（GitHub 暫時連不上）";
+      }
+      function draw() {
+        appsBox.innerHTML = renderAll(cfg, function (a) { return cache[a.id] && cache[a.id].info; },
+          { query: state.query, group: state.group, error: errorText });
+        var chips = doc.getElementById("chips");
+        if (chips) {
+          var gs = [{ id: "", label: "全部", apps: apps }].concat(groupsOf(cfg));
+          chips.innerHTML = gs.map(function (g) {
+            return '<button type="button" class="chip" data-group="' + esc(g.id) + '" aria-pressed="' +
+              (state.group === g.id) + '">' + esc(g.label) + " " + g.apps.length + "</button>";
+          }).join("");
+        }
+      }
+      var search = doc.getElementById("search"), chipBox = doc.getElementById("chips");
+      if (search && !search._bound) {
+        search._bound = true;
+        search.addEventListener("input", function () { state.query = search.value; draw(); });
+      }
+      if (chipBox && !chipBox._bound) {
+        chipBox._bound = true;
+        chipBox.addEventListener("click", function (e) {
+          var b = e.target.closest ? e.target.closest("button[data-group]") : null;
+          if (b) { state.group = b.getAttribute("data-group"); draw(); }
+        });
+      }
+      draw();
       return Promise.all(apps.map(function (a) {
         var src = sources(a), c = cache[a.id];
         if (!src) return null;
@@ -222,10 +293,8 @@
         });
       })).then(function () {
         saveCache(cache);
-        appsBox.innerHTML = apps.map(function (a) {
-          var c = cache[a.id];
-          return renderCard(a, c && c.info, { error: a.id === "yeephub" ? "還沒發佈第一版" : "讀不到版本資料（GitHub 暫時連不上）" });
-        }).join("");
+        loading = false;
+        draw();
         status.textContent = statusText(meta);
       });
     }).catch(function (e) {
@@ -233,7 +302,7 @@
     });
   }
 
-  var api = { esc: esc, safeUrl: safeUrl, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
+  var api = { esc: esc, safeUrl: safeUrl, assetUrl: assetUrl, groupsOf: groupsOf, renderAll: renderAll, matches: matches, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
               normalizeReleaseJson: normalizeReleaseJson, normalizeReleases: normalizeReleases,
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start };

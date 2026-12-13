@@ -92,22 +92,115 @@ def wait_closed(folder, seconds=30, runner=None, sleep=time.sleep):
         sleep(1)
 
 
-def launch(folder, launch_list, opener=None):
-    """打開軟體：apps.json 的 launch 清單裡第一個存在的檔案。回傳用了哪個檔；都沒有 → None。"""
+CREATE_NEW_CONSOLE = 0x00000010
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+
+
+def launch_command(path, platform=None):
+    """怎麼在背景打開這個檔案 → (指令清單, Popen 的額外參數)；None = 交給系統（exe、.app）。
+
+    Windows 的 .bat／.cmd：用 cmd /c 直接跑、不開黑色視窗（CREATE_NO_WINDOW）。舊版用 start，
+    start 遇到 bat 會用 cmd /k 開一個留著提示字元的視窗，所以每次都多一個黑色視窗。
+    .pyw／.py：用 pythonw（沒有主控台）。Mac 的 .command：用 bash 在背景跑，不開「終端機」。
+    """
+    platform = platform or sys.platform
+    low = path.lower()
+    if platform.startswith("win"):
+        if low.endswith((".bat", ".cmd")):
+            return ["cmd", "/d", "/c", path], {"creationflags": CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP}
+        if low.endswith((".pyw", ".py")):
+            return [_pythonw(), path], {"creationflags": CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP}
+        return None
+    if low.endswith((".command", ".sh")):
+        return ["/bin/bash", path], {"start_new_session": True}
+    if low.endswith((".pyw", ".py")):
+        return [sys.executable, path], {"start_new_session": True}
+    return None
+
+
+def _pythonw(exe=None):
+    exe = exe or sys.executable
+    cand = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    return cand if os.path.isfile(cand) else exe
+
+
+def find_launch(folder, launch_list):
     for rel in launch_list:
         path = os.path.join(folder, *rel.split("/"))
-        if not os.path.exists(path):
-            continue
-        if opener:
-            opener(path, folder)
-        elif sys.platform.startswith("win"):
-            if path.lower().endswith((".bat", ".cmd")):
-                subprocess.Popen(["cmd", "/c", "start", "", "/min", path], cwd=folder, creationflags=CREATE_NO_WINDOW)
-            else:
-                os.startfile(path)  # noqa: S606 — 打開使用者自己裝的軟體
-        elif sys.platform == "darwin":
+        if os.path.exists(path):
+            return rel, path
+    return None, None
+
+
+def launch(folder, launch_list, opener=None, log_path=None, popen=None, platform=None):
+    """在背景打開軟體：apps.json 的 launch 清單裡第一個存在的檔案。
+
+    回傳 (用了哪個檔, 程序或 None)；都沒有 → (None, None)。輸出寫進 log_path（開不起來時給你看）。
+    """
+    rel, path = find_launch(folder, launch_list)
+    if not rel:
+        return None, None
+    if opener:
+        opener(path, folder)
+        return rel, None
+    platform = platform or sys.platform
+    spec = launch_command(path, platform)
+    if spec is None:
+        if platform.startswith("win"):
+            os.startfile(path)  # noqa: S606 — 打開使用者自己裝的軟體（exe）
+        elif platform == "darwin":
             subprocess.Popen(["open", path], cwd=folder)
         else:
             subprocess.Popen(["xdg-open", path], cwd=folder)
-        return rel
-    return None
+        return rel, None
+    cmd, extra = spec
+    out = subprocess.DEVNULL
+    if log_path:
+        try:
+            out = open(log_path, "w", encoding="utf-8", errors="replace")
+        except OSError:
+            out = subprocess.DEVNULL
+    try:
+        proc = (popen or subprocess.Popen)(cmd, cwd=folder, stdin=subprocess.DEVNULL, stdout=out,
+                                           stderr=subprocess.STDOUT, **extra)
+    finally:
+        if out is not subprocess.DEVNULL:
+            out.close()           # 子程式自己還開著這個檔
+    return rel, proc
+
+
+def launch_visible(folder, launch_list, platform=None, popen=None):
+    """「用一般視窗開」：開不起來時，用看得到的視窗再跑一次，才看得到錯誤訊息。"""
+    rel, path = find_launch(folder, launch_list)
+    if not rel:
+        return None
+    platform = platform or sys.platform
+    popen = popen or subprocess.Popen
+    if platform.startswith("win") and path.lower().endswith((".bat", ".cmd")):
+        popen(["cmd", "/d", "/k", path], cwd=folder, creationflags=CREATE_NEW_CONSOLE)
+    elif platform == "darwin":
+        popen(["open", "-a", "Terminal", path], cwd=folder)
+    else:
+        popen(["xdg-open" if not platform.startswith("win") else "explorer", path], cwd=folder)
+    return rel
+
+
+def wait_early_exit(proc, seconds=20):
+    """剛打開的程式在 seconds 秒內就結束而且回報錯誤 → 回傳結束代碼；還在跑或正常結束 → None。"""
+    if proc is None:
+        return None
+    try:
+        code = proc.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return None
+    except Exception:  # noqa: BLE001
+        return None
+    return code if code else None
+
+
+def tail(path, lines=15):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return "".join(f.readlines()[-lines:]).strip()
+    except OSError:
+        return ""

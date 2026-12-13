@@ -29,10 +29,39 @@ def _write(path, text):
         f.write(text)
 
 
-def make(owner_mode=True, root=None):
-    """回傳 (hub, 暫存資料夾)。每個軟體都「裝好了舊版」、GitHub 上有新版；擁有者模式時也有 pending。"""
+NAMES = ["量測排程器", "光譜小幫手", "晶片相簿", "溫度記錄", "樣品清單", "AFM 看圖", "報帳助手", "論文書架",
+         "Raman 分析", "磁場掃描", "電阻量測", "共用行事曆"]
+
+
+def extra_apps(cfg, n):
+    """n 個假軟體（測試「以後軟體很多」時的排版）：名字長短不一、分在不同組、有的沒有組。"""
+    base = [a for a in cfg["apps"] if a.get("role") != "hub" and a["published"]["kind"] != "tallomi_manifest"][0]
+    groups = [g["id"] for g in cfg["hub"].get("groups", [])] + [None]
+    out = []
+    for i in range(n):
+        a = json.loads(json.dumps(base))
+        a["id"] = f"dummy{i:02d}"
+        name = NAMES[i % len(NAMES)]
+        a["name"] = name + (f" {i}" if i >= len(NAMES) else "") + ("（名字特別長的實驗室共用工具）" if i % 7 == 3 else "")
+        a["tagline"] = "測試用的假軟體：" + "說明可長可短。" * (1 + i % 4)
+        a["group"] = groups[i % len(groups)]
+        a["repo"] = f"Yeep112/dummy{i:02d}"
+        a.pop("owner", None)
+        a.pop("screenshot", None) if i % 2 else None
+        a.pop("icon", None) if i % 3 else None
+        a.pop("entries", None)
+        a.pop("unofficial", None)
+        out.append(a)
+    return out
+
+
+def make(owner_mode=True, root=None, extra=0):
+    """回傳 (hub, 暫存資料夾)。每個軟體都「裝好了舊版」、GitHub 上有新版；擁有者模式時也有 pending。
+    extra=N：多加 N 個假軟體（看軟體很多時的排版）。"""
     root = root or tempfile.mkdtemp(prefix="yeephub-demo-")
     cfg = config.load()
+    if extra:
+        cfg["apps"] = cfg["apps"] + extra_apps(cfg, extra)
     store = Store(os.path.join(root, "data", "state.json"))
     now = time.time() - 3600
     for i, app in enumerate(config.apps(cfg, include_hub=True)):

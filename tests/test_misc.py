@@ -73,8 +73,8 @@ class ProcsTest(unittest.TestCase):
         with tempdir() as d:
             open(os.path.join(d, "b.command"), "w").close()
             seen = []
-            self.assertEqual(procs.launch(d, ["a.bat", "b.command"], opener=lambda p, f: seen.append(p)), "b.command")
-            self.assertIsNone(procs.launch(d, ["zzz.bat"], opener=lambda p, f: None))
+            self.assertEqual(procs.launch(d, ["a.bat", "b.command"], opener=lambda p, f: seen.append(p))[0], "b.command")
+            self.assertEqual(procs.launch(d, ["zzz.bat"], opener=lambda p, f: None), (None, None))
 
 
 class OwnerTest(unittest.TestCase):

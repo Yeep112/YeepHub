@@ -110,8 +110,8 @@ class HubTest(unittest.TestCase):
         with tempdir() as d:
             hub, folder = make_hub(d, FakeNet(offline=True))
             opened = []
-            used = hub.open("magictool", opener=lambda path, *a: opened.append(path))
-            self.assertEqual(used, "run_magic.bat")
+            info = hub.open("magictool", opener=lambda path, *a: opened.append(path))
+            self.assertEqual(info["used"], "run_magic.bat")
             self.assertEqual(len(opened), 1)
 
     def test_running_app_detected(self):

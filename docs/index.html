@@ -10,15 +10,20 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <img src="icon-180.png" alt="" class="logo" width="40" height="40">
-  <div>
-    <h1 id="hub-name">Yeep Hub</h1>
-    <p id="tagline" class="muted"></p>
+<header class="hero">
+  <div class="top">
+    <img src="icon-180.png" alt="" class="logo" width="44" height="44">
+    <div>
+      <h1 id="hub-name">Yeep Hub</h1>
+      <p id="tagline"></p>
+    </div>
   </div>
+  <label class="search"><span class="visually-hidden">搜尋軟體</span>
+    <input id="search" type="search" placeholder="搜尋軟體…" autocomplete="off"></label>
 </header>
+<nav id="chips" class="chips" aria-label="分類"></nav>
 <p id="status" class="status" role="status"></p>
-<main id="apps" class="grid" aria-live="polite"></main>
+<main id="apps" aria-live="polite"></main>
 <footer class="muted">
   <p>每個軟體的程式碼都在 GitHub（帳號 Yeep112）。這個網站不需要帳號、不收集任何資料。</p>
   <p><button type="button" id="reload" class="link">重新讀取最新版本</button></p>
