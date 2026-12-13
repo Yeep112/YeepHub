@@ -64,6 +64,13 @@
 12. **收更新不帶任何參數**：就是在新視窗跑 `cmd /d /c <收更新.bat>`（跟雙擊一樣）。別的軟體的收更新會把 `%*` 傳給 PowerShell，多一個字就會失敗。
     `tests/test_launch.py` 檢查 apps.json 的每個軟體，並用 Inspectr／Notebook Launcher 一樣的 param 區塊在 Windows 真的跑；它們的 param 改了要同步更新 `tests/fixtures/receive_signature/`。
 13. **tkinter 小心**：繼承 Tk 元件的類別不能用 `self._w` 這種名字（那是 Tk 自己的元件路徑，蓋掉會出錯）；`after`／`after_idle` 排的工作在 `destroy()` 時要取消。
+14. **工作列身分**：Yeep Hub 用自己的 AppUserModelID（`yeephub.APP_ID` = `Yeep112.YeepHub`）。`gui.main()` 開 Tk 視窗**之前**呼叫 `taskbar.set_app_id()`，
+    捷徑（`tools/shortcut.py` → `tools/set_app_id.ps1`）也寫同一個 ID，釘選的捷徑和開著的視窗才是同一格。不要改這個 ID（改了大家的釘選會變兩格）。
+    `set_app_id.ps1` 只放 ASCII（Windows PowerShell 5 讀沒有 BOM 的檔案用系統編碼）。
+15. **截圖**：`docs/shots/<id>.png` 一律 640×400、256 色、用假資料拍（不能有個人資料、真實帳本或量測資料）。重拍：commit 訊息加 `[shots]` 推到 pending，
+    或 Actions → 截圖 → Run workflow（可以只拍幾個）；拍完 `python tools/shots_from_log.py <log>` 放進 docs/shots，**每張都打開看過**才 commit。
+    截圖工作拍不到也不會失敗（不擋收更新）。加新軟體時在 `tools/capture_shots.py` 加一步（測試會檢查每個軟體都有）。
+
 
 ## 架構
 

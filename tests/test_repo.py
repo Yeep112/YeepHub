@@ -45,15 +45,19 @@ class RepoTest(unittest.TestCase):
     def test_only_standard_library(self):
         """Hub 只用標準函式庫：量測電腦（qcodes、Python 3.9）不用裝任何東西，也不會動到它的套件。"""
         allowed_third_party = set()
+        # 只在雲端「截圖」工作跑的工具，可以用截圖要的套件（Yeep Hub 本身不會 import 它們）
+        ci_only = {os.path.join("tools", "capture_shots.py"): {"playwright"},
+                   os.path.join("tools", "shot_inspectr.py"): {"numpy", "qcodes", "plottr"}}
         stdlib = set(sys.builtin_module_names) | {
             "__future__", "ast", "atexit", "contextlib", "copy", "ctypes", "glob", "hashlib", "io", "json", "os",
             "pathlib", "queue", "re", "shutil", "signal", "subprocess", "sys", "tempfile", "threading", "time",
             "tkinter", "typing", "unittest", "urllib", "webbrowser", "zipfile", "collections", "functools",
             "itertools", "math", "string", "struct", "datetime", "platform", "socket", "ssl", "errno", "stat",
-            "winreg", "msvcrt", "_winapi"}  # 只在 Windows 上 import（Linux 產生的清單裡沒有）
+            "base64", "winreg", "msvcrt", "_winapi"}  # 只在 Windows 上 import（Linux 產生的清單裡沒有）
         for p in files((".py", ".pyw")):
             if os.sep + "tests" + os.sep in p:
                 continue
+            extra = ci_only.get(os.path.relpath(p, ROOT), set())
             with open(p, encoding="utf-8") as f:
                 tree = ast.parse(f.read())
             for node in ast.walk(tree):
@@ -67,7 +71,7 @@ class RepoTest(unittest.TestCase):
                     top = n.split(".")[0]
                     if top in ("yeephub", "PIL"):          # PIL：只在 CI 截圖時用，沒有就略過
                         continue
-                    self.assertIn(top, stdlib | allowed_third_party, f"{p}: import {n}")
+                    self.assertIn(top, stdlib | allowed_third_party | extra, f"{p}: import {n}")
 
     def test_no_private_files(self):
         bad = ("owner_profile.json", "credentials.json", "token.json", "release_signing_key.txt")

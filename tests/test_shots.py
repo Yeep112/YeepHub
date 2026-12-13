@@ -1,0 +1,116 @@
+"""截圖工具：拍好的圖轉成網站格式、從 log 拿回來、每個軟體都有一步。"""
+import base64
+import contextlib
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+from tests.helpers import ROOT
+from tools import capture_shots, shots_from_log
+
+try:
+    from PIL import Image
+except ImportError:  # 量測電腦上不用裝 Pillow；雲端有裝
+    Image = None
+
+
+def stamp(lines):
+    return ["﻿2026-12-13T08:00:00.1234567Z " + x + "\n" for x in lines]
+
+
+@unittest.skipIf(Image is None, "沒有 Pillow")
+class ShotsTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="yeephub-shots-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def img(self, name, size, color=(40, 120, 200)):
+        p = os.path.join(self.dir, name)
+        im = Image.new("RGB", size, color)
+        im.putpixel((0, size[1] - 1), (250, 250, 250))
+        im.save(p)
+        return p
+
+    def test_docs_format(self):
+        for size in ((1280, 800), (1366, 768), (390, 844), (2000, 300)):
+            im = capture_shots.docs_image(self.img("a.png", size))
+            self.assertEqual(im.size, (640, 400), size)
+            self.assertEqual(im.mode, "P")
+        short = capture_shots.docs_image(self.img("b.png", (1280, 200))).convert("RGB")
+        # 太短：下面用同一個顏色補滿，不是黑邊
+        self.assertEqual(short.getpixel((600, 399)), short.getpixel((10, 150)))
+        self.assertNotEqual(short.getpixel((600, 399)), (0, 0, 0))
+
+    def test_round_trip_through_log(self):
+        out = os.path.join(self.dir, "out")
+        os.makedirs(out)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            ok = capture_shots.keep("inspectr", [self.img("x.png", (1280, 800)), self.img("y.png", (800, 600))], out)
+            capture_shots.keep("magpie", [os.path.join(self.dir, "missing.png")], out)
+        self.assertTrue(ok)
+        self.assertTrue(os.path.isfile(os.path.join(out, "raw", "inspectr-1.png")))
+        with open(os.path.join(out, "inspectr.png"), "rb") as f:
+            want = f.read()
+        got = shots_from_log.extract(stamp(buf.getvalue().splitlines()))
+        self.assertEqual(list(got), ["inspectr"])
+        self.assertEqual(got["inspectr"], want)
+        self.assertLessEqual(len(want), 120 * 1024)
+
+        docs = os.path.join(self.dir, "docs")
+        log = os.path.join(self.dir, "log.txt")
+        with open(log, "w", encoding="utf-8") as f:
+            f.writelines(stamp(buf.getvalue().splitlines()))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(shots_from_log.main([log, "--out", docs]), 0)
+            self.assertEqual(shots_from_log.main([log, "--out", docs, "--only", "magpie"]), 1)
+        self.assertEqual(os.listdir(docs), ["inspectr.png"])
+
+    def test_log_reader_refuses_odd_things(self):
+        good = base64.b64encode(open(self.make_docs(), "rb").read()).decode()
+        wrong_size = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (10).to_bytes(4, "big") * 2).decode()
+        lines = [
+            f"==SHOT ../evil.png 640x400 {len(good)}==", good, "==END==",
+            f"==SHOT Big.png 640x400 {len(good)}==", good, "==END==",
+            f"==SHOT small.png 640x400 {len(wrong_size)}==", wrong_size, "==END==",
+            f"==SHOT cut.png 640x400 {len(good) + 4}==", good, "==END==",
+            f"==SHOT ok.png 640x400 {len(good)}==", good, "==END==",
+        ]
+        self.assertEqual(list(shots_from_log.extract(stamp(lines))), ["ok"])
+
+    def make_docs(self):
+        p = os.path.join(self.dir, "d.png")
+        capture_shots.docs_image(self.img("s.png", (1280, 800))).save(p)
+        return p
+
+
+class StepsTest(unittest.TestCase):
+    def test_every_app_has_a_step(self):
+        with open(os.path.join(ROOT, "docs", "apps.json"), encoding="utf-8") as f:
+            ids = {a["id"] for a in json.load(f)["apps"]}
+        self.assertEqual({s.__name__ for s in capture_shots.STEPS}, ids)
+
+    def test_args(self):
+        out, only = capture_shots.parse_args(["x", "--only", "inspectr, magpie"])
+        self.assertTrue(out.endswith("x"))
+        self.assertEqual(only, {"inspectr", "magpie"})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(capture_shots.main([os.path.join(tempfile.gettempdir(), "yeephub-noshots"),
+                                                 "--only", "nope"]), 2)
+
+    def test_workflow_never_blocks_receive(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "shots.yml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("contains(github.event.head_commit.message, '[shots]')", text)
+        self.assertIn("workflow_dispatch", text)
+        self.assertEqual(text.count("continue-on-error: true"), 3)
+        self.assertIn("python tools/capture_shots.py shots", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

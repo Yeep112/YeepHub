@@ -10,6 +10,10 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# Windows 工作列用的「身分」（AppUserModelID）：Yeep Hub 視窗和捷徑都設這個，
+# 工作列上就是自己一格、用自己的圖示，不會和其他用 pythonw 開的程式（Magpie、Magic Tool…）併在一起。
+APP_ID = "Yeep112.YeepHub"
+
 
 def _read_version():
     try:

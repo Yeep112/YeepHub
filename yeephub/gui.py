@@ -26,6 +26,7 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 from . import ROOT, __version__, estimate, procs, textfix
+from .taskbar import set_app_id
 from .hub import Hub
 
 PAD = 16
@@ -1478,6 +1479,7 @@ def main(argv=None, hub=None):
     argv = argv or []
     if "--shot" in argv:
         return shot_main(argv[argv.index("--shot") + 1:])
+    set_app_id()
     root = tk.Tk()
     ico = icon_path()
     if ico and sys.platform.startswith("win"):

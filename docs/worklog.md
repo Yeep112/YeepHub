@@ -10,7 +10,28 @@
 
 ---
 
-## v0.2.0（2026-12-13）— 背景開啟、修收更新、新介面｜狀態：已推 pending
+## v0.3.0（2026-12-13）— 工作列自己一格、Inspectr 截圖、截圖工具進 repo｜狀態：已推 pending
+
+使用者說（2026-12-13）：把 v0.2.0 報告裡「還可以改進的地方」直接做成下一版。接在 v0.2.0 後面（v0.2.0 已推 pending、使用者還沒收，pending 只疊不蓋）。
+沒推 `claim/v0.3.0`：這個環境刪不掉 GitHub 的分支（`claim/v0.2.0`、`shots/1` 還留著，請使用者在 Branches 頁刪），只有這一個對話在改 YeepHub。
+
+- **工作列**（使用者看到 Yeep Hub 和其他 pythonw 程式併在同一格）：
+  - `yeephub/__init__.py` 加 `APP_ID = "Yeep112.YeepHub"`；新的 `yeephub/taskbar.py` 的 `set_app_id()` 呼叫 `SetCurrentProcessExplicitAppUserModelID`，
+    `gui.main()` 在 `tk.Tk()` 之前呼叫（只影響 Yeep Hub 自己這個程式；它打開的軟體是別的程式，不受影響）。失敗只回傳 False。
+  - 捷徑也要帶同一個 ID，釘選的捷徑和開著的視窗才是同一格：`tools/set_app_id.ps1`（只放 ASCII；用 C# 的 IPropertyStore 寫 System.AppUserModel.ID，
+    `-Read` 可以讀回來），`tools/shortcut.py` 建完捷徑後呼叫，失敗只印警告（捷徑照樣能用）。
+  - 測試 `tests/test_taskbar.py`：ID 兩處一致、只在 Windows 設、失敗不出錯、main 在開視窗前設；Windows 上真的建一個捷徑讀回 ID，並在新的 Python 裡讀回程式的 ID。
+- **截圖工具進 repo**：
+  - `tools/capture_shots.py`（v0.2.0 時放在暫時分支的那支，改成直接輸出網站格式 640×400 256 色，第一張就是網站用的；原圖放 `raw/`；`--only`）。
+  - `tools/shot_inspectr.py`：Inspectr 改成在同一個 Python 裡用 Qt 開視窗、選日期、選一筆量測、展開資料結構，再用 `widget.grab()` 存圖；
+    不用點螢幕，雲端和沒有螢幕的電腦都能拍。合成資料庫（NbSe2 junction／demo-sample-A，5 筆量測）建在暫存資料夾，狀態列改成只寫 demo.db，不露出路徑。
+  - `tools/shots_from_log.py`：從 job log 取回圖，只收 `<id>.png` 名字和 640×400 的 PNG、長度要對。
+  - `.github/workflows/shots.yml`：Run workflow 或 commit 訊息有 `[shots]` 才跑，其他時候是「略過」（收更新當作沒問題）；拍的步驟 continue-on-error，不會擋收更新。
+  - 測試 `tests/test_shots.py`；`test_repo` 允許這兩支雲端才跑的工具 import playwright／numpy／qcodes／plottr。
+- **Inspectr 截圖**：`docs/shots/inspectr.png` 換成有量測清單的畫面。
+- 規則寫進 CLAUDE.md 第 14、15 條；README、發佈與更新.md 加工作列和重拍截圖的說明。
+
+## v0.2.0（2026-12-13）— 背景開啟、修收更新、新介面｜狀態：已推 pending（還沒收，v0.3.0 疊在後面，一起收）
 
 使用者提的（2026-12-13）：開軟體會一起跳出黑色執行視窗；介面太單調，要美觀、實用、有新意；卡片放各軟體截圖；下載到一半可以取消；
 Inspectr、Notebook Launcher 按「收更新」失敗（無法處理 MaxWaitSeconds 參數）；以後軟體會越來越多，要注意排版。
@@ -39,10 +60,7 @@ Inspectr、Notebook Launcher 按「收更新」失敗（無法處理 MaxWaitSeco
 - 設計參考：使用者給的 Medium 文章（Collect UI、S5-Style、lapa、Reeoo、Coolors、Webgradients、Unsplash、Dribbble、Pinterest、Muzli）只拿想法；
   UX Pilot 要註冊帳號、免費額度不清楚，沒有用。
 - 測試修改：`test_hub`、`test_misc` 跟著新的回傳值；`test_repo` 允許 Windows 才有的 winreg／msvcrt／_winapi；`test_gui` 用新的按鈕。
-- 還沒做：
-  - 捷徑的 AppUserModelID（工作列和其他 pythonw 程式併在一起）。
-  - Inspectr 的截圖是空的資料清單（示範資料庫要先點日期，雲端點不到）。
-  - 截圖工具 `tools/capture_shots.py` 沒放進 repo；之後軟體改版要重拍時再拿出來（在 git 歷史的 shots/1 分支已刪，作法記在這裡）。
+- 還沒做（v0.3.0 都做了）：捷徑的 AppUserModelID；Inspectr 截圖是空的清單；截圖工具沒放進 repo。
 
 ## v0.1.0（2026-12-13）— 第一版｜狀態：已發佈
 

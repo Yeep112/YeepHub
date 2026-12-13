@@ -1,0 +1,58 @@
+# 截圖：幫每個軟體拍一張介面截圖（Yeep Hub 卡片和網站用）。
+# 什麼時候跑：在 Actions → 截圖 → Run workflow；或推到 pending 的 commit 訊息裡有 [shots]。
+# 其他推送這個工作會顯示「略過」（收更新把略過當成沒問題）。拍不到也不會變成失敗，不擋收更新。
+# 拍好之後：python tools/shots_from_log.py <這個工作的 log> 把圖放進 docs/shots，再看過一次才 commit。
+name: 截圖
+
+on:
+  push:
+    branches: [pending]
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 只拍這些（用逗號分開，例如 inspectr,magpie；空白 = 全部）
+        required: false
+        default: ""
+
+concurrency:
+  group: shots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    name: 拍截圖
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[shots]')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+      SHOTS_ONLY: ${{ github.event.inputs.only }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: 螢幕調成 1920×1080
+        continue-on-error: true
+        shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: 裝截圖要用的套件（只在雲端裝）
+        continue-on-error: true
+        run: |
+          python -m pip install pillow numpy scipy pandas matplotlib openpyxl playwright notebook plottr pyqt5 qcodes
+          python -m playwright install chromium
+
+      - name: 拍截圖
+        continue-on-error: true
+        run: python tools/capture_shots.py shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots/
+          if-no-files-found: warn
