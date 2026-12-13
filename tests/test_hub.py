@@ -1,0 +1,207 @@
+import hashlib
+import json
+import os
+import unittest
+
+from yeephub import config, installer
+from yeephub.hub import Hub, HubError
+from yeephub.installer import Installer
+from yeephub.store import Store
+from tests.helpers import FakeNet, tempdir, write, zip_bytes
+
+SHA1, SHA2, SHAP = "1" * 40, "2" * 40, "3" * 40
+REPO = "Yeep112/MagicTool"
+
+
+def mt_files(v):
+    return {"run_magic.bat": "echo\r\n", "release.json": json.dumps({"version": v}), "magic/x.py": v}
+
+
+def make_hub(d, net=None, owner=False, procs=None, offline_mode=False):
+    cfg = config.load()
+    cfg["apps"] = [a for a in cfg["apps"] if a["id"] in ("magictool", "tallomi")]
+    folder = os.path.join(d, "MagicTool")
+    for rel, t in mt_files("1.0.0").items():
+        write(os.path.join(folder, *rel.split("/")), t)
+    store = Store(os.path.join(d, "data", "state.json"))
+    store.section("dirs")["magictool"] = folder
+    clone = config.expand(config.find(cfg, "magictool")["owner"]["clone"])
+    exists = (lambda p: p.startswith(clone)) if owner else (lambda p: False)
+    hub = Hub(cfg=cfg, store=store, net=net or FakeNet(), inst=Installer(os.path.join(d, "data")),
+              platform="windows", exists=exists, offline_mode=offline_mode,
+              proc_runner=procs or (lambda *a, **k: None))
+    return hub, folder
+
+
+def github(version="1.1.0", pending=None, runs=None):
+    zdata = zip_bytes(mt_files(version))
+    refs = {"main": SHA2}
+    raw = {(REPO, SHA2, "release.json"): json.dumps({"version": version, "date": "2026-12-13",
+                                                      "notes": ["新功能"]}).encode()}
+    if pending:
+        refs["pending"] = SHAP
+        raw[(REPO, SHAP, "release.json")] = json.dumps({"version": pending}).encode()
+    raw[("Yeep112/tallomi", "main", "manifest.json")] = b'{"version": "1.81.23", "notes": []}'
+    return FakeNet(refs={REPO: refs, "Yeep112/tallomi": {"main": SHA1}}, raw=raw,
+                   runs={(REPO, SHAP): runs or []}, tree={(REPO, SHA2): 50_000},
+                   files={f"https://codeload.github.com/{REPO}/zip/{SHA2}": zdata})
+
+
+class HubTest(unittest.TestCase):
+    def test_refresh_view_update_rollback(self):
+        with tempdir() as d:
+            hub, folder = make_hub(d, github())
+            app = hub.app("magictool")
+            self.assertEqual(hub.refresh(auto=False), {})
+            v = hub.view(app)
+            self.assertTrue(v["update"])
+            self.assertEqual((v["installed"], v["published"]["version"]), ("1.0.0", "1.1.0"))
+            self.assertIsNotNone(v["time"][0])
+            pf = hub.preflight(app)
+            self.assertTrue(pf["ok"])
+            self.assertIsNone(pf["running"])                       # 看不出來（測試裡沒有程式清單）
+            res = hub.update("magictool")
+            self.assertEqual(res["version"], "1.1.0")
+            v = hub.view(app)
+            self.assertFalse(v["update"])
+            self.assertEqual(v["rollback"]["version"], "1.0.0")
+            self.assertTrue(hub.store.timings("magictool", "install_s"))
+            self.assertEqual(hub.rollback("magictool"), "1.0.0")
+            self.assertEqual(installer.installed_version(app, folder), "1.0.0")
+
+    def test_tallomi_card_is_website_only(self):
+        with tempdir() as d:
+            hub, _ = make_hub(d, github())
+            hub.refresh(auto=False)
+            v = hub.view(hub.app("tallomi"))
+            self.assertTrue(v["website_only"])
+            self.assertFalse(hub.preflight(hub.app("tallomi"))["ok"])
+
+    def test_skip_and_later(self):
+        with tempdir() as d:
+            hub, _ = make_hub(d, github())
+            hub.refresh(auto=False)
+            hub.skip("magictool", "1.1.0")
+            self.assertTrue(hub.view(hub.app("magictool"))["hidden"])
+            hub.unskip("magictool")
+            self.assertFalse(hub.view(hub.app("magictool"))["hidden"])
+            hub.snooze("magictool")
+            self.assertTrue(hub.view(hub.app("magictool"))["hidden"])
+            # 略過的是 1.1.0；有更新的 1.2.0 時又會出現
+            hub2, _ = make_hub(d, github("1.2.0"))
+            hub2.store.section("skip")["magictool"] = "1.1.0"
+            hub2.refresh(auto=False)
+            self.assertFalse(hub2.view(hub2.app("magictool"))["hidden"])
+
+    def test_offline_uses_cache_and_auto_check_respects_offline_mode(self):
+        with tempdir() as d:
+            hub, _ = make_hub(d, github())
+            hub.refresh(auto=False)
+            hub.net = FakeNet(offline=True)
+            errors = hub.refresh(auto=False)
+            self.assertIn("*", errors)
+            self.assertEqual(len(hub.net.calls), 1)                 # 一沒網路就停，不每個軟體都試
+            self.assertEqual(hub.view(hub.app("magictool"))["published"]["version"], "1.1.0")
+            hub2, _ = make_hub(d, FakeNet(), offline_mode=True)
+            self.assertIn("*", hub2.refresh(auto=True))
+            self.assertEqual(hub2.net.calls, [])                    # 離線模式：打開時不連網
+
+    def test_open_works_offline(self):
+        with tempdir() as d:
+            hub, folder = make_hub(d, FakeNet(offline=True))
+            opened = []
+            used = hub.open("magictool", opener=lambda path, *a: opened.append(path))
+            self.assertEqual(used, "run_magic.bat")
+            self.assertEqual(len(opened), 1)
+
+    def test_running_app_detected(self):
+        with tempdir() as d:
+            hub, folder = make_hub(d, github())
+
+            class Done:
+                returncode = 0
+                stdout = f"123\tpython {os.path.join(folder, 'magic', 'x.py')}\n456\tnotepad.exe\n"
+
+            hub.proc_runner = lambda *a, **k: Done()
+            hub.refresh(auto=False)
+            self.assertIs(hub.preflight(hub.app("magictool"))["running"], True)
+            Done.stdout = "456\tnotepad.exe\n"
+            self.assertIs(hub.preflight(hub.app("magictool"))["running"], False)
+
+    def test_stage_then_apply_on_open(self):
+        with tempdir() as d:
+            hub, folder = make_hub(d, github())
+            hub.refresh(auto=False)
+            self.assertEqual(hub.stage("magictool"), "1.1.0")
+            self.assertEqual(installer.installed_version(hub.app("magictool"), folder), "1.0.0")
+            self.assertEqual(hub.apply_staged("magictool"), "1.1.0")
+            self.assertEqual(installer.installed_version(hub.app("magictool"), folder), "1.1.0")
+            self.assertIsNone(hub.apply_staged("magictool"))
+
+    def test_bad_download_is_not_installed(self):
+        with tempdir() as d:
+            net = github()
+            net.files = {k: zip_bytes({"README.md": "not the app"}) for k in net.files}
+            hub, folder = make_hub(d, net)
+            hub.refresh(auto=False)
+            with self.assertRaises(Exception):
+                hub.update("magictool")
+            self.assertEqual(installer.installed_version(hub.app("magictool"), folder), "1.0.0")
+            self.assertEqual(os.listdir(os.path.join(d, "data", "downloads")) if os.path.isdir(
+                os.path.join(d, "data", "downloads")) else [], [])
+
+    def test_owner_mode_pending(self):
+        with tempdir() as d:
+            runs = [{"name": "windows", "status": "completed", "conclusion": "failure"}]
+            hub, _ = make_hub(d, github(pending="1.2.0", runs=runs), owner=True)
+            self.assertTrue(hub.owner_mode)
+            hub.refresh(auto=False)
+            v = hub.view(hub.app("magictool"))
+            self.assertEqual(v["pending"]["version"], "1.2.0")
+            self.assertFalse(v["can_receive"])                       # 雲端測試沒過：不能收
+            hub2, _ = make_hub(d, github(pending="1.2.0", runs=[dict(runs[0], conclusion="success")]), owner=True)
+            hub2.refresh(auto=False)
+            self.assertTrue(hub2.view(hub2.app("magictool"))["can_receive"])
+
+    def test_user_mode_has_no_pending(self):
+        with tempdir() as d:
+            hub, _ = make_hub(d, github(pending="1.2.0"))
+            self.assertFalse(hub.owner_mode)
+            hub.refresh(auto=False)
+            self.assertIsNone(hub.view(hub.app("magictool"))["pending"])
+            self.assertFalse(any(c[0] == "runs" for c in hub.net.calls))
+
+    def test_receive_judged_by_pending_gone(self):
+        with tempdir() as d:
+            net = github(pending="1.2.0", runs=[{"name": "w", "status": "completed", "conclusion": "success"}])
+            hub, _ = make_hub(d, net, owner=True)
+            hub.refresh(auto=False)
+
+            class P:
+                returncode = 0
+
+                def __init__(self, *a, **k):
+                    net.refs_[REPO] = {"main": SHAP}                 # 收更新把 pending 發佈到 main
+
+                def wait(self):
+                    return 0
+            ok, secs = hub.receive("magictool", popen=P)
+            self.assertTrue(ok)
+            self.assertTrue(hub.store.timings("magictool", "receive_s"))
+
+    def test_disk_space_check(self):
+        with tempdir() as d:
+            hub, _ = make_hub(d, github())
+            hub.refresh(auto=False)
+            orig = installer.disk_free
+            installer.disk_free = lambda p: 10
+            try:
+                pf = hub.preflight(hub.app("magictool"))
+            finally:
+                installer.disk_free = orig
+            self.assertFalse(pf["ok"])
+            self.assertIn("空間", pf["problems"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()

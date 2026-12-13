@@ -1,0 +1,165 @@
+"""每個軟體「已經發佈的版本」和（擁有者）「Claude 準備好、還沒收的版本」。
+
+發佈方式（apps.json 的 published.kind）：
+  main_release_json   main 上的 release.json（Magic Tool、LowTempAnalysis、Magpie、Yeep Hub 自己）。
+                      main 只有收更新.bat 發佈過的版本，所以 main = 已發佈。下載固定在那個 commit 的 zip。
+  github_release      GitHub Releases（兩個 launcher）：最新一個正式 Release 的 zip；GitHub 給的 SHA-256 拿來驗證。
+  tallomi_manifest    Tallomi 網站上的 manifest.json：只顯示版本和說明，下載／安裝在 Tallomi 自己的網站做。
+
+待收的版本（apps.json 的 owner.pending.kind）：
+  branch              repo 的 pending 分支：版本號從 version_from 指定的檔案讀，雲端測試看 GitHub 的 check-runs
+  tallomi_update_json Yeep112/tallomi 的 pending 分支上的 update.json（版本、ci.result）
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from .net import NetError, summarize_runs
+from .yeep_core import updater_base as UB
+
+CODELOAD = "https://codeload.github.com"
+ZIP_RATIO = 0.45          # 原始碼 zip 大約是解壓後的 45%（只用來估計，畫面上會寫「約」）
+
+
+def version_tuple(v):
+    return UB.parse_version(v)
+
+
+def newer(a, b):
+    """a 比 b 新？（b 是空的 → True）"""
+    if not a:
+        return False
+    if not b:
+        return True
+    return UB.parse_version(a) > UB.parse_version(b)
+
+
+def _clean_notes(lines, limit=20):
+    out = []
+    for line in lines:
+        s = str(line).strip()
+        if not s or s.startswith("#"):
+            continue
+        s = re.sub(r"^[-*•]\s+", "", s)
+        out.append(s)
+    return out[:limit]
+
+
+def read_version_from(text, spec):
+    """spec = {"json": key} 或 {"regex": pattern}；讀不到回傳 None。"""
+    if text is None:
+        return None
+    if "json" in spec:
+        try:
+            v = json.loads(text).get(spec["json"])
+            return str(v) if v else None
+        except (ValueError, AttributeError):
+            return None
+    m = re.search(spec.get("regex", r"$^"), text, re.M)
+    return m.group(1) if m else None
+
+
+def published(app, net, platform="windows", sizes=None):
+    """已發佈的版本 → dict（見檔案開頭）。sizes：{sha: bytes} 的快取，同一版不用再問 GitHub。"""
+    kind = app["published"]["kind"]
+    repo = app["repo"]
+    if kind == "main_release_json":
+        refs = net.refs(repo)
+        sha = refs.get("main")
+        if not sha:
+            raise NetError(f"{repo} 還沒有發佈過的版本（沒有 main）")
+        rel = net.raw_json(repo, sha, "release.json")
+        unpacked = (sizes or {}).get(sha)
+        if unpacked is None:
+            try:
+                unpacked = net.tree_size(repo, sha)
+                if sizes is not None:
+                    sizes[sha] = unpacked
+            except NetError:
+                unpacked = None
+        history = [[v, d, list(n or [])] for v, d, n in UB.all_notes(rel)[1:]]
+        return {
+            "version": str(rel.get("version", "")),
+            "date": rel.get("date", ""),
+            "notes": _clean_notes(rel.get("notes", [])),
+            "history": history[:20],
+            "download": {"kind": "zip", "url": f"{CODELOAD}/{repo}/zip/{sha}", "sha": sha,
+                         "size": None, "size_estimate": int(unpacked * ZIP_RATIO) if unpacked else None,
+                         "sha256": None},
+            "unpacked_size": unpacked,
+        }
+    if kind == "github_release":
+        rels = [r for r in net.releases(repo) if not r.get("draft") and not r.get("prerelease")]
+        if not rels:
+            raise NetError(f"{repo} 還沒有正式的 Release")
+        top = rels[0]
+        want = app["published"]["assets"].get(platform)
+        asset = next((a for a in top.get("assets", []) if a.get("name") == want), None)
+        digest = (asset or {}).get("digest") or ""
+        dl = {"kind": "zip", "url": asset.get("browser_download_url"), "name": want, "size": asset.get("size"),
+              "sha256": digest.split(":", 1)[1] if digest.startswith("sha256:") else None, "sha": None} \
+            if asset else {"kind": "none", "why": f"這一版沒有給這個系統的檔案（{want or platform}）"}
+        return {
+            "version": str(top.get("tag_name", "")).lstrip("vV"),
+            "date": (top.get("published_at") or "")[:10],
+            "notes": _clean_notes((top.get("body") or "").splitlines()),
+            "history": [[str(r.get("tag_name", "")).lstrip("vV"), (r.get("published_at") or "")[:10],
+                         _clean_notes((r.get("body") or "").splitlines(), 8)] for r in rels[1:10]],
+            "download": dl,
+            "unpacked_size": int(asset["size"] * 2.2) if asset and asset.get("size") else None,
+        }
+    if kind == "tallomi_manifest":
+        man = net.raw_json(repo, "main", app["published"].get("manifest", "manifest.json"))
+        return {
+            "version": str(man.get("version", "")),
+            "date": man.get("released", ""),
+            "notes": _clean_notes(man.get("notes", [])),
+            "history": [],
+            "download": {"kind": "website", "url": app["published"].get("website"), "size": man.get("size"),
+                         "sha256": man.get("sha256")},
+            "unpacked_size": None,
+        }
+    raise NetError(f"不認得的發佈方式：{kind}")
+
+
+def pending(app, net):
+    """Claude 準備好、還沒收的版本：None（沒有）或 {version, sha, ci_state, ci_text, ci_seconds}。
+    ci_state：success（全部通過）/ running / failure / none（還沒紀錄）/ no_cloud（雲端額度用完，只有本機測過）。"""
+    spec = (app.get("owner") or {}).get("pending")
+    if not spec:
+        return None
+    if spec["kind"] == "branch":
+        repo = app["repo"]
+        refs = net.refs(repo)
+        sha = refs.get("pending")
+        if not sha:
+            return None
+        src = spec["version_from"]
+        try:
+            text = net.raw(repo, sha, src["file"]).decode("utf-8", "replace")
+        except NetError:
+            text = None
+        state, text_ci, secs = summarize_runs(net.check_runs(repo, sha))
+        return {"version": read_version_from(text, src), "sha": sha, "ci_state": state, "ci_text": text_ci,
+                "ci_seconds": secs, "same_as_main": refs.get("main") == sha}
+    if spec["kind"] == "tallomi_update_json":
+        repo = app["repo"]
+        refs = net.refs(repo)
+        sha = refs.get("pending")
+        if not sha:
+            return None
+        info = net.raw_json(repo, sha, spec.get("file", "update.json"))
+        ci = info.get("ci") if isinstance(info.get("ci"), dict) else {}
+        result = ci.get("result")
+        if result == "passed":
+            state, text_ci = "success", f"雲端測試通過（{ci.get('passed', '?')} 項）"
+        elif result == "no_cloud":
+            state, text_ci = "no_cloud", "雲端額度用完，這一版只在 Claude 那邊測過；收更新時在你電腦上完整測試"
+        elif result:
+            state, text_ci = "failure", f"雲端測試沒有通過（{result}）"
+        else:
+            state, text_ci = "none", "還沒有雲端測試紀錄"
+        return {"version": str(info.get("version", "")), "sha": sha, "ci_state": state, "ci_text": text_ci,
+                "ci_seconds": 0.0, "same_as_main": False}
+    return None

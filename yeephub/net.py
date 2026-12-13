@@ -1,0 +1,192 @@
+"""連 GitHub 的地方都在這裡（測試換成假的 opener，不連網）。
+
+  NetError.offline     True = 沒有網路（找不到主機、逾時…），False = GitHub 有回應但出錯（404、403…）
+  Net.refs(repo)       各分支最新的 commit（git 的 info/refs，不算 GitHub API 的每小時 60 次額度）
+  Net.raw(repo, ref, path)        分支或 commit 上的某個檔案（raw.githubusercontent.com，也不算額度）
+  Net.releases(repo)              GitHub Releases（API）
+  Net.check_runs(repo, sha)       雲端測試結果（API）→ summarize_runs
+  Net.tree_size(repo, sha)        那一版所有檔案加起來多大（API；同一個 sha 只問一次，結果存快取）
+  Net.download(url, path, ...)    下載到檔案，邊下載邊算 SHA-256，回傳 (位元組, 秒)
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .yeep_core import netstate
+
+API = "https://api.github.com"
+RAW = "https://raw.githubusercontent.com"
+
+
+class NetError(Exception):
+    def __init__(self, msg, offline=False, status=None):
+        super().__init__(msg)
+        self.offline = offline
+        self.status = status
+
+
+def _default_opener(req, timeout):
+    if os.environ.get("YEEPHUB_TEST_NO_NETWORK"):          # 測試時保證不連網
+        raise OSError("測試中不連網")
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+class Net:
+    def __init__(self, opener=None, user_agent="YeepHub"):
+        self.opener = opener or _default_opener
+        self.user_agent = user_agent
+        self.api_calls = 0
+
+    def _open(self, url, timeout=15, accept=None):
+        headers = {"User-Agent": self.user_agent, "Cache-Control": "no-cache"}
+        if accept:
+            headers["Accept"] = accept
+        if url.startswith(API):
+            self.api_calls += 1
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            return self.opener(req, timeout)
+        except urllib.error.HTTPError as e:
+            raise NetError(f"GitHub 回應 {e.code}（{url}）", offline=False, status=e.code)
+        except Exception as e:  # noqa: BLE001  — 分成「沒網路」和「其他錯誤」兩種
+            raise NetError(f"連不上（{e}）", offline=netstate.is_offline_error(e))
+
+    def get(self, url, timeout=15, accept=None):
+        r = self._open(url, timeout, accept)
+        try:
+            return r.read()
+        finally:
+            close = getattr(r, "close", None)
+            if close:
+                close()
+
+    def get_json(self, url, timeout=15):
+        data = self.get(url, timeout, accept="application/vnd.github+json")
+        try:
+            return json.loads(data.decode("utf-8"))
+        except ValueError:
+            raise NetError(f"讀到的不是 JSON（{url}）")
+
+    # ---- GitHub ----
+    def refs(self, repo):
+        """{分支名稱: sha}；repo 不存在或私人 → NetError。"""
+        data = self.get(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", timeout=15)
+        return parse_refs(data)
+
+    def raw(self, repo, ref, path, timeout=15):
+        return self.get(f"{RAW}/{repo}/{ref}/{urllib.parse.quote(path)}", timeout)
+
+    def raw_json(self, repo, ref, path, timeout=15):
+        try:
+            return json.loads(self.raw(repo, ref, path, timeout).decode("utf-8"))
+        except ValueError:
+            raise NetError(f"{path} 不是正確的 JSON")
+
+    def releases(self, repo, n=10):
+        return self.get_json(f"{API}/repos/{repo}/releases?per_page={n}")
+
+    def check_runs(self, repo, sha):
+        data = self.get_json(f"{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100")
+        return data.get("check_runs", [])
+
+    def tree_size(self, repo, sha):
+        data = self.get_json(f"{API}/repos/{repo}/git/trees/{sha}?recursive=1")
+        return sum(int(t.get("size") or 0) for t in data.get("tree", []) if t.get("type") == "blob")
+
+    def download(self, url, path, progress=None, expected_sha256=None, expected_size=None, timeout=60,
+                 cancel=None):
+        """下載到 path。expected_sha256 / expected_size 對不上 → NetError（檔案刪掉）。回傳 (位元組, 秒)。"""
+        t0 = time.monotonic()
+        r = self._open(url, timeout)
+        total = expected_size or _content_length(r)
+        h = hashlib.sha256()
+        done = 0
+        try:
+            with open(path, "wb") as f:
+                while True:
+                    if cancel and cancel():
+                        raise NetError("已取消")
+                    chunk = r.read(256 * 1024)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    h.update(chunk)
+                    done += len(chunk)
+                    if progress:
+                        progress(done, total)
+        except NetError:
+            _silent_remove(path)
+            raise
+        except Exception as e:  # noqa: BLE001
+            _silent_remove(path)
+            raise NetError(f"下載中斷（{e}）", offline=netstate.is_offline_error(e))
+        finally:
+            close = getattr(r, "close", None)
+            if close:
+                close()
+        if expected_size and done != int(expected_size):
+            _silent_remove(path)
+            raise NetError(f"下載的大小不對（{done} bytes，應該是 {expected_size}）")
+        if expected_sha256 and h.hexdigest().lower() != expected_sha256.lower():
+            _silent_remove(path)
+            raise NetError("下載的檔案指紋（SHA-256）對不上，可能下載壞了或被改過，已經刪掉")
+        return done, max(time.monotonic() - t0, 1e-6)
+
+
+def _content_length(r):
+    try:
+        n = int(getattr(r, "headers", {}).get("Content-Length") or 0)
+        return n or None
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _silent_remove(path):
+    import os
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+_REF_RE = re.compile(rb"([0-9a-f]{40}) refs/heads/([^\x00\n]+)")
+
+
+def parse_refs(data):
+    return {m.group(2).decode("utf-8", "replace"): m.group(1).decode("ascii") for m in _REF_RE.finditer(data)}
+
+
+def summarize_runs(runs):
+    """GitHub check-runs → (狀態, 說明, 最長那一台跑了幾秒)。狀態：success / running / failure / none。"""
+    longest = 0.0
+    for r in runs:
+        a, b = _ts(r.get("started_at")), _ts(r.get("completed_at"))
+        if a and b and b > a:
+            longest = max(longest, b - a)
+    if not runs:
+        return "none", "這一版還沒有雲端測試紀錄", longest
+    names = lambda rs: "、".join(sorted({r.get("name", "?") for r in rs}))  # noqa: E731
+    waiting = [r for r in runs if r.get("status") != "completed"]
+    bad = [r for r in runs if r.get("status") == "completed"
+           and r.get("conclusion") not in ("success", "skipped", "neutral")]
+    if bad:
+        return "failure", f"沒有通過：{names(bad)}", longest
+    if waiting:
+        return "running", f"還在跑：{names(waiting)}", longest
+    return "success", f"全部通過（{len(runs)} 項）", longest
+
+
+def _ts(s):
+    if not s:
+        return None
+    try:
+        return time.mktime(time.strptime(s.replace("Z", ""), "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None

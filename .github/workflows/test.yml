@@ -1,0 +1,101 @@
+# 雲端測試：每次推到 pending（Claude 準備好的更新）或 claude/* 分支時跑。
+# 收更新.bat 要等這裡全部通過，才會把那一版發佈到 main（網站和大家的 Yeep Hub 只看 main）。
+name: 測試
+
+on:
+  push:
+    branches: [pending, "claude/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest        # 量測電腦：qcodes 0.38.1 + Python 3.9
+            label: Windows Python 3.9
+            python: "3.9"
+          - os: windows-latest
+            label: Windows
+            python: "3.12"
+          - os: macos-latest
+            label: Mac
+            python: "3.12"
+          - os: ubuntu-latest
+            label: Linux + 網站
+            python: "3.12"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+      YEEPHUB_TEST_NO_NETWORK: "1"
+      YEEPHUB_SHOTS: shots
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: 版本號檢查（pending 的版本要比 main 新）
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/pending'
+        shell: bash
+        run: |
+          if git cat-file -e origin/main:release.json 2>/dev/null; then
+            new=$(python -c "import json; print(json.load(open('release.json', encoding='utf-8'))['version'])")
+            old=$(git show origin/main:release.json | python -c "import json,sys; print(json.load(sys.stdin)['version'])")
+            echo "main = v$old，pending = v$new"
+            python -c "import sys; p=lambda v: tuple(int(x) for x in v.split('.')); sys.exit(0 if p('$new') > p('$old') else 1)" \
+              || { echo "::error::pending 的版本 v$new 沒有比 main 的 v$old 新"; exit 1; }
+          else
+            echo "main 上還沒有發佈過的版本（第一版），略過"
+          fi
+
+      - name: 截圖用的 Pillow（只在雲端裝；Yeep Hub 本身不需要任何套件）
+        run: python -m pip install pillow
+
+      - name: 全部測試（含視窗排版自我測試：3 種大小 × 100%／125%／150%）
+        if: runner.os != 'Linux'
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: 全部測試（Linux 用虛擬螢幕）
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m unittest discover -s tests -t . -v
+
+      - name: 視窗自我測試（雙擊 YeepHub.pyw --selftest 一樣的檢查）
+        if: runner.os != 'Linux'
+        run: python YeepHub.pyw --selftest shots
+
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
+        with:
+          node-version: "22"
+
+      - name: 網站測試
+        if: runner.os == 'Linux'
+        run: node --test tests/site.test.js
+
+      - name: 網站截圖（手機 390 寬、電腦 1200 寬；不能有東西超出畫面）
+        if: runner.os == 'Linux'
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.49.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node tests/site_shots.js shots
+
+      - name: 上傳截圖
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.label }}
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 14

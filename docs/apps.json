@@ -1,0 +1,394 @@
+{
+ "schema": 1,
+ "hub": {
+  "name": "Yeep Hub",
+  "tagline": "Yeep 的軟體都在這裡：打開、看版本、一個一個更新",
+  "repo": "Yeep112/YeepHub",
+  "site_url": "https://yeep112.github.io/YeepHub/",
+  "owner_name": "Yeep112"
+ },
+ "apps": [
+  {
+   "id": "yeephub",
+   "role": "hub",
+   "name": "Yeep Hub",
+   "tagline": "桌面版：在一個視窗裡打開所有軟體、各自更新、一鍵還原",
+   "description": "Windows 桌面程式，可以釘選到工作列。開啟時檢查一次更新（不在背景跑），每個軟體自己決定要不要更新，更新前會說要下載多少、要花多久、需要多少空間。沒有網路也能打開所有軟體。",
+   "repo": "Yeep112/YeepHub",
+   "icon": "https://raw.githubusercontent.com/Yeep112/YeepHub/main/assets/icon_128.png",
+   "platforms": [
+    "windows"
+   ],
+   "published": {
+    "kind": "main_release_json"
+   },
+   "install": {
+    "folder_name": "YeepHub",
+    "default_dirs": [
+     "D:\\YeepHub",
+     "%LOCALAPPDATA%\\YeepHub\\app"
+    ],
+    "launch": [
+     "YeepHub.pyw"
+    ],
+    "version_probe": [
+     {
+      "file": "release.json",
+      "json": "version"
+     }
+    ],
+    "marker": ".installed_commit",
+    "preserve": [
+     ".installed_commit",
+     ".git",
+     "__pycache__"
+    ],
+    "how_to": "解壓縮到 D:\\YeepHub（或任何資料夾），雙擊「安裝捷徑.bat」，之後從桌面捷徑打開，可以釘選到工作列。要有 Python 3.9 以上（Anaconda 也可以），不用另外裝套件。"
+   },
+   "owner": {
+    "clone": "D:\\YeepHub",
+    "receive": "收更新.bat",
+    "pending": {
+     "kind": "branch",
+     "version_from": {
+      "file": "release.json",
+      "json": "version"
+     }
+    }
+   },
+   "screenshot": ""
+  },
+  {
+   "id": "tallomi",
+   "name": "Tallomi",
+   "tagline": "個人帳本：電腦和手機一起用",
+   "description": "記帳、預算、報表，手機加到主畫面就能用（帳本存在自己的手機或電腦上）。下載和安裝在 Tallomi 自己的網站；沒有共用帳號，每個人用自己的帳本。",
+   "repo": "Yeep112/tallomi",
+   "icon": "https://raw.githubusercontent.com/Yeep112/tallomi/main/app/static/icon-192.png",
+   "platforms": [
+    "windows",
+    "iphone",
+    "android"
+   ],
+   "published": {
+    "kind": "tallomi_manifest",
+    "manifest": "manifest.json",
+    "website": "https://yeep112.github.io/tallomi/"
+   },
+   "install": {
+    "folder_name": "pennyworth",
+    "default_dirs": [
+     "D:\\pennyworth",
+     "%USERPROFILE%\\pennyworth"
+    ],
+    "launch": [
+     "start_pennyworth.bat"
+    ],
+    "version_probe": [
+     {
+      "file": "app/config.py",
+      "regex": "^VERSION = \"([0-9.]+)\""
+     }
+    ],
+    "preserve": []
+   },
+   "owner": {
+    "clone": "D:\\pennyworth",
+    "receive": "receive_update.bat",
+    "signing_key": "D:\\pennyworth\\app\\owner_profile.json",
+    "pending": {
+     "kind": "tallomi_update_json",
+     "file": "update.json"
+    }
+   },
+   "screenshot": ""
+  },
+  {
+   "id": "magictool",
+   "name": "Magic Tool",
+   "tagline": "Raman、蝕刻率、PPMS、SQUID 分析與作圖，樣品紀錄和研究日誌",
+   "description": "實驗室常用的分析工具：Raman、Etching rate、PPMS、SQUID，樣品頁、蝕刻紀錄（寫進共用的 Google Sheet）和研究日誌。量測電腦（Python 3.9）也能用。",
+   "repo": "Yeep112/MagicTool",
+   "icon": "https://raw.githubusercontent.com/Yeep112/MagicTool/main/assets/icon_128.png",
+   "platforms": [
+    "windows",
+    "mac"
+   ],
+   "published": {
+    "kind": "main_release_json"
+   },
+   "install": {
+    "folder_name": "MagicTool",
+    "default_dirs": [
+     "D:\\MagicTool",
+     "D:\\Yeep\\MagicTool",
+     "%USERPROFILE%\\MagicTool"
+    ],
+    "launch": [
+     "run_magic.bat",
+     "run_magic.command"
+    ],
+    "version_probe": [
+     {
+      "file": "release.json",
+      "json": "version"
+     }
+    ],
+    "marker": ".installed_commit",
+    "preserve": [
+     ".installed_commit",
+     "settings.toml",
+     "_backup",
+     "logs",
+     ".git",
+     "__pycache__",
+     ".ipynb_checkpoints"
+    ],
+    "how_to": "解壓縮後雙擊 run_magic.bat（Mac：run_magic.command）。之後用 Yeep Hub 或它自己的更新功能更新。"
+   },
+   "owner": {
+    "clone": "D:\\MagicTool",
+    "receive": "收更新.bat",
+    "pending": {
+     "kind": "branch",
+     "version_from": {
+      "file": "release.json",
+      "json": "version"
+     }
+    }
+   },
+   "screenshot": ""
+  },
+  {
+   "id": "lowtempanalysis",
+   "name": "LowTempAnalysis",
+   "tagline": "低溫量測（qcodes .db）的 1D／2D 分析",
+   "description": "讀 qcodes 的 .db，1D、2D 分析、批次作圖、資料總表。每一版都有發佈者的簽章，Yeep Hub 會先驗證簽章再安裝。",
+   "repo": "Yeep112/LowTempAnalysis",
+   "icon": "https://raw.githubusercontent.com/Yeep112/LowTempAnalysis/main/assets/icon_128.png",
+   "platforms": [
+    "windows",
+    "mac"
+   ],
+   "published": {
+    "kind": "main_release_json",
+    "signature": {
+     "manifest": "release_manifest.json",
+     "sig": "release_manifest.sig",
+     "pubkey_file": "lta/release_key.pub",
+     "pubkey": "5771017bb548985ddc2c3a6c4ad17385fba73da9735f333fa806ee71b7d0928e"
+    }
+   },
+   "install": {
+    "folder_name": "LowTempAnalysis",
+    "default_dirs": [
+     "D:\\LowTempAnalysis",
+     "D:\\Yeep\\LowTempAnalysis",
+     "%USERPROFILE%\\LowTempAnalysis"
+    ],
+    "launch": [
+     "run_analysis.bat",
+     "LowTempAnalysis.pyw"
+    ],
+    "version_probe": [
+     {
+      "file": "release.json",
+      "json": "version"
+     }
+    ],
+    "marker": ".installed_commit",
+    "preserve": [
+     ".installed_commit",
+     "settings.toml",
+     "jobs",
+     "_backup",
+     "logs",
+     ".git",
+     "catalog.csv",
+     "catalog.xlsx",
+     ".catalog_cache.json",
+     "__pycache__"
+    ],
+    "how_to": "解壓縮後雙擊 run_analysis.bat（Mac：LowTempAnalysis.pyw）。每一版都有簽章，Yeep Hub 更新前會驗證。"
+   },
+   "owner": {
+    "clone": "D:\\LowTempAnalysis",
+    "receive": "收更新.bat",
+    "signing_key": "%LOCALAPPDATA%\\LowTempAnalysis\\release_signing_key.txt",
+    "pending": {
+     "kind": "branch",
+     "version_from": {
+      "file": "release.json",
+      "json": "version"
+     }
+    }
+   },
+   "screenshot": ""
+  },
+  {
+   "id": "magpie",
+   "name": "Magpie",
+   "tagline": "從 Instagram、Facebook、Threads、YouTube 等存照片和影片",
+   "description": "iPhone 用分享選單（捷徑 + a-Shell）存照片和影片，也有電腦版。",
+   "repo": "Yeep112/Magpie",
+   "icon": "https://raw.githubusercontent.com/Yeep112/Magpie/main/assets/magpie.png",
+   "platforms": [
+    "iphone",
+    "windows",
+    "mac"
+   ],
+   "published": {
+    "kind": "main_release_json"
+   },
+   "entries": [
+    {
+     "label": "iPhone 捷徑",
+     "url": "https://www.icloud.com/shortcuts/a1ecb8bb9f4c44c88cee463e7c0e606c",
+     "note": "要先在 App Store 安裝 a-Shell，再加入捷徑。"
+    },
+    {
+     "label": "電腦版",
+     "download": "main_zip",
+     "note": "下載後解壓縮，雙擊 Magpie.bat（Mac：Magpie.command）。"
+    }
+   ],
+   "disclaimer": "使用 Magpie 下載的內容，著作權問題由使用者自行負責，與開發者無關。請只下載你有權保存的內容。",
+   "install": {
+    "folder_name": "Magpie",
+    "default_dirs": [
+     "D:\\Magpie",
+     "%USERPROFILE%\\Documents\\Magpie\\app",
+     "%USERPROFILE%\\Magpie"
+    ],
+    "launch": [
+     "Magpie.bat",
+     "Magpie.command"
+    ],
+    "version_probe": [
+     {
+      "file": "magpie/__init__.py",
+      "regex": "__version__\\s*=\\s*\"([^\"]+)\""
+     }
+    ],
+    "preserve": [
+     ".git",
+     "__pycache__"
+    ]
+   },
+   "owner": {
+    "clone": "D:\\Magpie",
+    "receive": "收更新.bat",
+    "pending": {
+     "kind": "branch",
+     "version_from": {
+      "file": "magpie/__init__.py",
+      "regex": "__version__\\s*=\\s*\"([^\"]+)\""
+     }
+    }
+   },
+   "screenshot": ""
+  },
+  {
+   "id": "inspectr",
+   "name": "Inspectr",
+   "tagline": "plottr-inspectr 的桌面啟動器（非官方）",
+   "description": "把 plottr 的 plottr-inspectr 變成一般的桌面程式：雙擊打開、自己的圖示、拖 .db 進來就開。",
+   "repo": "Yeep112/inspectr-launcher",
+   "icon": "",
+   "unofficial": true,
+   "requires": "要先在電腦上裝好 plottr（pip install plottr），這個程式只負責啟動它。",
+   "platforms": [
+    "windows",
+    "mac"
+   ],
+   "published": {
+    "kind": "github_release",
+    "assets": {
+     "windows": "Inspectr-windows.zip",
+     "mac": "Inspectr-macos.zip"
+    }
+   },
+   "install": {
+    "folder_name": "Inspectr",
+    "default_dirs": [
+     "%LOCALAPPDATA%\\Programs\\Inspectr",
+     "%USERPROFILE%\\Inspectr"
+    ],
+    "launch": [
+     "Inspectr.exe",
+     "Inspectr.app"
+    ],
+    "version_probe": [
+     {
+      "file": "inspectr_launcher.py",
+      "regex": "^VERSION = \"([0-9.]+)\""
+     }
+    ],
+    "preserve": []
+   },
+   "owner": {
+    "clone": "D:\\inspectr-launcher",
+    "receive": "收更新.bat",
+    "pending": {
+     "kind": "branch",
+     "version_from": {
+      "file": "inspectr_launcher.py",
+      "regex": "^VERSION = \"([0-9.]+)\""
+     }
+    }
+   },
+   "screenshot": ""
+  },
+  {
+   "id": "notebook",
+   "name": "Notebook Launcher",
+   "tagline": "Jupyter Notebook 的桌面啟動器（非官方）",
+   "description": "雙擊就打開 Jupyter Notebook，自動找到裝了 Jupyter 的 Python／conda 環境。",
+   "repo": "Yeep112/notebook-launcher",
+   "icon": "",
+   "unofficial": true,
+   "requires": "要先在電腦上裝好 Jupyter（pip install notebook），這個程式只負責啟動它。",
+   "platforms": [
+    "windows",
+    "mac"
+   ],
+   "published": {
+    "kind": "github_release",
+    "assets": {
+     "windows": "NotebookLauncher-windows.zip",
+     "mac": "NotebookLauncher-macos.zip"
+    }
+   },
+   "install": {
+    "folder_name": "Notebook Launcher",
+    "default_dirs": [
+     "%LOCALAPPDATA%\\Programs\\Notebook Launcher",
+     "%USERPROFILE%\\Notebook Launcher"
+    ],
+    "launch": [
+     "Notebook Launcher.exe",
+     "Notebook Launcher.app"
+    ],
+    "version_probe": [
+     {
+      "file": "notebook_launcher.py",
+      "regex": "^VERSION = \"([0-9.]+)\""
+     }
+    ],
+    "preserve": []
+   },
+   "owner": {
+    "clone": "D:\\notebook-launcher",
+    "receive": "收更新.bat",
+    "pending": {
+     "kind": "branch",
+     "version_from": {
+      "file": "notebook_launcher.py",
+      "regex": "^VERSION = \"([0-9.]+)\""
+     }
+    }
+   },
+   "screenshot": ""
+  }
+ ]
+}

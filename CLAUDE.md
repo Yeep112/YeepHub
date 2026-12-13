@@ -1,0 +1,68 @@
+# Yeep Hub：給 Claude 的專案說明（AI 程式審查也照這份）
+
+一個地方打開、更新 Yeep 的所有軟體（Tallomi、Magic Tool、LowTempAnalysis、Magpie、Inspectr、Notebook Launcher）。
+兩個部分：
+- **桌面版**（`YeepHub.pyw`，tkinter，Windows 可以釘選到工作列，Mac 也能跑）：打開軟體、各自更新、一鍵還原；擁有者電腦上另外能收更新。
+- **網站**（`docs/`，GitHub Pages，免費）：每個軟體一張卡片、版本紀錄、下載；手機也能看。
+介面和訊息一律**繁體中文**。名字「Yeep Hub」只寫在 `docs/apps.json` 的 `hub.name`，改名只改那裡。
+
+## 共用的固定規則（所有 Yeep 的軟體都一樣）
+
+- **開始改之前先讀 `docs/worklog.md`**（先看「進行中」），再看 GitHub 上 `pending`、`claim/*`、`claude/*` 分支有沒有還沒發佈的工作；
+  改完把這次改了什麼、改哪些檔案、為什麼、還沒做完的記進 `docs/worklog.md`。
+- 回覆用繁體中文、條列式；每次回答最後附上「目前版本可改進的地方」。
+- 交付時告訴使用者版本號；commit 第一行格式「YeepHub v<版本>：<重點>」。
+- 版本號只在 `release.json`（`yeephub/__init__.py` 從那裡讀）；以 repo 目前的狀態為準（main 上最新的；已經發佈就往下一個號碼做）。
+- 發佈走 pending 流程：Claude 只推 `pending`，雲端測試沒通過不算完成。不要直接推 main、不要在 GitHub 按 Merge、不替使用者發佈。
+- **要花錢的東西先問使用者**（例如程式碼簽章憑證、付費服務），以免費的做法為主；不要調高 GitHub 花費上限。
+- **每個功能都要有離線版**：使用者常在外面、網路不穩。沒網路時顯示上次存下來的資料和時間；打開軟體永遠不需要網路。
+- **每個文字輸入框：點進去時游標放在文字最後**（不全選、不跑到最前面）。`yeephub/textfix.py` 的 `install(root)` 已經套到整個程式；新視窗也要呼叫。
+- **測試完一定刪掉暫存資料**：測試只能寫在暫存資料夾（`tempfile`），用完自己刪；`tests/__init__.py` 把 Yeep Hub 的資料夾指到暫存，
+  `tests/test_zz_cleanup.py` 會檢查有沒有留下來。Claude 自己手動測試產生的暫存檔也要清掉。程式本身的下載暫存放在資料夾的 `downloads/`，裝完或失敗都刪掉。
+- **更新相關的東西都要寫進 repo**：改到更新流程（`tools/receive.py`、`收更新.bat`、版本號、release.json）時，
+  同時更新 `發佈與更新.md`、README 的「怎麼更新」和 `docs/worklog.md`；每一版的 release.json 要寫給使用者看的更新說明（Yeep Hub 會顯示）。
+- **會在量測電腦上跑：Python 3.9 起都要能跑**（qcodes 0.38.1 + Python 3.9）。不能用 match、`X | Y` 型別等新語法（測試會檢查）。
+  **只用標準函式庫**，不裝任何套件，也不能動到 qcodes 環境的套件（測試會檢查 import）。
+
+## 好幾個對話同時改的時候（multi-chat 規則）
+
+使用者常在好幾個 Claude 對話同時改不同軟體。為了不互相蓋掉：
+1. **先佔版本號**：開始做之前推一個 `claim/<版本>` 分支（例如 `claim/v0.2.0`，內容就是目前的 main 或 pending），
+   別的對話看到這個分支就做下一個版本號。推 pending 之後把自己的 `claim/` 分支刪掉。
+2. **pending 只能疊、不能蓋**：推 pending 前先 `git fetch`，新的 commit 接在現有的 pending 後面（rebase 到 `origin/pending`）；
+   **永遠不用 `--force`**。pending 上已經有別人的版本時，release.json 的版本號用比較大的那個，release notes 合在一起。
+3. **`docs/worklog.md` 的「進行中」**：開始時寫一行（哪個對話、做什麼、佔了哪個版本號、哪些檔案），推 pending 後改到下面正式的紀錄。
+4. **共用的程式碼只改 `yeep-core`**：`yeephub/yeep_core/` 是從 yeep-core 複製來的（`tools/vendor.py`），不要在這裡直接改；
+   要改先改 yeep-core，再重新 vendor（`tests/test_repo.py` 會用指紋檢查有沒有被改）。
+5. **一次收一個**：收更新一次只收一個軟體，收完再收下一個。
+
+## Yeep Hub 自己的規則
+
+1. **apps.json 是唯一的清單**（`docs/apps.json`）：每個軟體只寫一次（repo、裝在哪、怎麼打開、怎麼發佈、怎麼收更新）。桌面版和網站都讀它。
+   加軟體只加一筆，`yeephub/config.py` 的 `validate()` 會檢查格式。
+2. **只在打開時檢查一次＋按「檢查更新」**；背景不跑任何東西（不常駐、不排程）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
+3. **每個軟體各自更新**，沒有「全部更新」。更新前：檢查磁碟空間、軟體是不是開著（問「關掉並更新／下次開啟時更新」）。
+   更新：下載 → 驗證（版本號對、有啟動檔、有簽章的要過簽章）→ 逐檔覆蓋（使用者的設定、資料在 `install.preserve` 裡不動）→ 保留上一版可一鍵還原。任何一步失敗就恢復原狀。
+4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
+5. **簽章**：LowTempAnalysis 的公鑰以電腦上已經裝的那一份為準，第一次才用 apps.json 寫的；下載的 zip 自己帶的公鑰不算。
+   Yeep Hub 只驗證、不簽章；**私鑰永遠不離開使用者電腦**，不要索取、不要上傳。
+6. **擁有者模式**只看檔案在不在（開發資料夾、收更新 bat、簽章金鑰檔），**不讀金鑰內容、不要密碼**。「收更新」就是在新視窗執行那個資料夾的收更新 bat。
+   雲端測試沒過時按鈕不能按。
+7. 不放個人資料（公開 repo）：`owner_profile.json`、`credentials.json`、`token.json`、`.db`、備份永遠不進 repo（測試會檢查）。
+8. **網站**：沒有帳號、不收集任何資料；所有從 GitHub 讀到的文字都先跳脫（`esc`），連結只接受 https。
+9. 畫面改了要跑排版自我測試（`python YeepHub.pyw --selftest`；雲端會在 Windows、Mac、Linux 跑並上傳截圖），不能有東西被切掉，放不下的要能捲動。
+10. 測試不能連網（`YEEPHUB_TEST_NO_NETWORK`），不能碰使用者真的軟體或正在跑的程式。
+
+## 架構
+
+- `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
+- `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
+- `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它；`procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
+- `docs/` 是網站（`app.js` 的純函式在 `tests/site.test.js` 測）。
+- 資料放在 `%LOCALAPPDATA%\YeepHub`（state.json、rollback/、downloads/）。
+
+## 發佈流程
+
+Claude 推到 `pending` → 雲端測試（`.github/workflows/test.yml`：Windows Python 3.9、Windows、Mac、Linux＋網站）→
+使用者在電腦雙擊 `D:\YeepHub\收更新.bat`（再測一次）→ 發佈到 main → 網站和大家的 Yeep Hub 看到新版。詳見 `發佈與更新.md`。
+測試：`python -m unittest discover -s tests -t .`（Linux 要 `xvfb-run`）；網站：`node --test tests/site.test.js`。

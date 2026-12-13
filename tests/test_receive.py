@@ -1,0 +1,111 @@
+"""收更新（tools/receive.py）：用暫存的 git repo 模擬 GitHub，不連網。"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import unittest
+
+from tests.helpers import ROOT, tempdir, write
+
+GIT = shutil.which("git")
+ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+           GIT_COMMITTER_EMAIL="t@example.invalid", GIT_TERMINAL_PROMPT="0")
+
+
+def load_receive():
+    spec = importlib.util.spec_from_file_location("yh_receive", os.path.join(ROOT, "tools", "receive.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def git(cwd, *args):
+    p = subprocess.run([GIT, *args], cwd=cwd, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if p.returncode:
+        raise RuntimeError(p.stdout)
+    return p.stdout.strip()
+
+
+@unittest.skipUnless(GIT, "沒有 git")
+class ReceiveTest(unittest.TestCase):
+    def setUp(self):
+        self.r = load_receive()
+        os.environ.update({k: ENV[k] for k in ENV if k.startswith("GIT_")})
+
+    def make(self, d, pending_is_default=False):
+        origin = os.path.join(d, "origin.git")
+        git(d, "init", "--bare", "-q", origin)
+        work = os.path.join(d, "claude")
+        git(d, "init", "-q", work)
+        write(os.path.join(work, "release.json"), json.dumps({"version": "0.1.0"}))
+        git(work, "checkout", "-q", "-b", "pending")
+        git(work, "add", "-A")
+        git(work, "commit", "-q", "-m", "YeepHub v0.1.0")
+        git(work, "remote", "add", "origin", origin)
+        git(work, "push", "-q", "origin", "pending")
+        if pending_is_default:                       # GitHub：第一個推上去的分支變成預設分支，刪不掉
+            git(origin, "symbolic-ref", "HEAD", "refs/heads/pending")
+        mine = os.path.join(d, "YeepHub")
+        git(d, "clone", "-q", origin, mine)
+        return origin, mine
+
+    def test_first_publish_without_main(self):
+        with tempdir() as d:
+            origin, mine = self.make(d)
+            logs = []
+            code = self.r.receive(log=logs.append, wait=False, root=mine,
+                                  ci=lambda sha: ("success", "全部通過"), tests=lambda root: True)
+            self.assertEqual(code, 0, "\n".join(logs))
+            heads = git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+            self.assertEqual(heads.split(), ["main"])
+            self.assertIn("已發佈 Yeep Hub v0.1.0", "\n".join(logs))
+
+    def test_default_branch_message(self):
+        with tempdir() as d:
+            origin, mine = self.make(d, pending_is_default=True)
+            logs = []
+            code = self.r.receive(log=logs.append, wait=False, root=mine,
+                                  ci=lambda sha: ("success", "全部通過"), tests=lambda root: True)
+            self.assertEqual(code, 0, "\n".join(logs))
+            self.assertIn("main", git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split())
+            self.assertIn("Default branch", "\n".join(logs))
+
+    def test_ci_failed_nothing_published(self):
+        with tempdir() as d:
+            origin, mine = self.make(d)
+            logs = []
+            code = self.r.receive(log=logs.append, wait=False, root=mine,
+                                  ci=lambda sha: ("failure", "Windows 沒過"), tests=lambda root: True)
+            self.assertEqual(code, 1)
+            self.assertNotIn("main", git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split())
+
+    def test_local_tests_failed_nothing_published(self):
+        with tempdir() as d:
+            origin, mine = self.make(d)
+            code = self.r.receive(log=lambda *_: None, wait=False, root=mine,
+                                  ci=lambda sha: ("success", "ok"), tests=lambda root: False)
+            self.assertEqual(code, 1)
+            self.assertNotIn("main", git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split())
+
+    def test_version_must_increase(self):
+        with tempdir() as d:
+            origin, mine = self.make(d)
+            self.r.receive(log=lambda *_: None, wait=False, root=mine, ci=lambda s: ("success", ""),
+                           tests=lambda root: True)
+            work = os.path.join(d, "claude")
+            git(work, "fetch", "-q", "origin")
+            git(work, "checkout", "-q", "-B", "pending", "origin/main")
+            write(os.path.join(work, "x.txt"), "x")
+            git(work, "add", "-A")
+            git(work, "commit", "-q", "-m", "same version")
+            git(work, "push", "-q", "origin", "pending")
+            logs = []
+            code = self.r.receive(log=logs.append, wait=False, root=mine, ci=lambda s: ("success", ""),
+                                  tests=lambda root: True)
+            self.assertEqual(code, 1)
+            self.assertIn("沒有比 main", "\n".join(logs))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,106 @@
+"""repo 的固定規則：Python 3.9 語法、UTF-8、yeep_core 沒被改、不放私人檔案、bat 用 CRLF。"""
+import ast
+import json
+import os
+import subprocess
+import sys
+import unittest
+
+from yeephub import config
+
+ROOT = config.ROOT
+SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv"}
+
+
+def files(exts):
+    for base, dirs, names in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for n in names:
+            if n.endswith(exts):
+                yield os.path.join(base, n)
+
+
+class RepoTest(unittest.TestCase):
+    def test_python39_syntax(self):
+        for p in files((".py", ".pyw")):
+            with open(p, encoding="utf-8") as f:
+                src = f.read()
+            ast.parse(src, p, feature_version=(3, 9))
+
+    def test_text_files_are_utf8(self):
+        for p in files((".py", ".pyw", ".md", ".json", ".js", ".html", ".css", ".bat", ".yml", ".command")):
+            with open(p, "rb") as f:
+                f.read().decode("utf-8")
+
+    def test_bat_files_use_crlf(self):
+        for p in files((".bat",)):
+            with open(p, "rb") as f:
+                data = f.read()
+            self.assertNotIn(b"\n", data.replace(b"\r\n", b""), p)
+
+    def test_vendored_yeep_core_untouched(self):
+        from yeephub.yeep_core import vendor
+        vendor.verify(os.path.join(ROOT, "yeephub", "yeep_core"))
+
+    def test_only_standard_library(self):
+        """Hub 只用標準函式庫：量測電腦（qcodes、Python 3.9）不用裝任何東西，也不會動到它的套件。"""
+        allowed_third_party = set()
+        stdlib = set(sys.builtin_module_names) | {
+            "__future__", "ast", "atexit", "contextlib", "copy", "ctypes", "glob", "hashlib", "io", "json", "os",
+            "pathlib", "queue", "re", "shutil", "signal", "subprocess", "sys", "tempfile", "threading", "time",
+            "tkinter", "typing", "unittest", "urllib", "webbrowser", "zipfile", "collections", "functools",
+            "itertools", "math", "string", "struct", "datetime", "platform", "socket", "ssl", "errno", "stat"}
+        for p in files((".py", ".pyw")):
+            if os.sep + "tests" + os.sep in p:
+                continue
+            with open(p, encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                    names = [node.module]
+                else:
+                    continue
+                for n in names:
+                    top = n.split(".")[0]
+                    if top in ("yeephub", "PIL"):          # PIL：只在 CI 截圖時用，沒有就略過
+                        continue
+                    self.assertIn(top, stdlib | allowed_third_party, f"{p}: import {n}")
+
+    def test_no_private_files(self):
+        bad = ("owner_profile.json", "credentials.json", "token.json", "release_signing_key.txt")
+        for base, dirs, names in os.walk(ROOT):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for n in names:
+                self.assertNotIn(n, bad)
+                self.assertFalse(n.endswith(".db"), n)
+
+    def test_release_json(self):
+        with open(os.path.join(ROOT, "release.json"), encoding="utf-8") as f:
+            rel = json.load(f)
+        from yeephub import __version__
+        self.assertEqual(rel["version"], __version__)
+        self.assertTrue(rel["notes"])
+        with open(os.path.join(ROOT, "docs", "worklog.md"), encoding="utf-8") as f:
+            self.assertIn(rel["version"], f.read())
+
+    def test_rules_written_in_repo(self):
+        with open(os.path.join(ROOT, "CLAUDE.md"), encoding="utf-8") as f:
+            text = f.read()
+        for must in ("pending", "claim/", "進行中", "暫存", "游標", "離線", "花錢", "Python 3.9"):
+            self.assertIn(must, text)
+
+    def test_website_files(self):
+        for n in ("index.html", "app.js", "style.css", "sw.js", "apps.json", ".nojekyll"):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "docs", n)), n)
+
+    def test_hub_imports_in_isolated_mode(self):
+        """python -I（不讀使用者的 site-packages）也能載入：不靠任何外部套件。"""
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import yeephub.hub, yeephub.sources, yeephub.installer"
+        p = subprocess.run([sys.executable, "-I", "-c", code, ROOT], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(p.returncode, 0, p.stdout.decode("utf-8", "replace"))
+
+
+if __name__ == "__main__":
+    unittest.main()

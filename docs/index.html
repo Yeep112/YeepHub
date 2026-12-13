@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yeep Hub</title>
+<meta name="description" content="Yeep 的軟體：Tallomi、Magic Tool、LowTempAnalysis、Magpie 和啟動器，下載、版本紀錄、更新。">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <img src="icon-180.png" alt="" class="logo" width="40" height="40">
+  <div>
+    <h1 id="hub-name">Yeep Hub</h1>
+    <p id="tagline" class="muted"></p>
+  </div>
+</header>
+<p id="status" class="status" role="status"></p>
+<main id="apps" class="grid" aria-live="polite"></main>
+<footer class="muted">
+  <p>每個軟體的程式碼都在 GitHub（帳號 Yeep112）。這個網站不需要帳號、不收集任何資料。</p>
+  <p><button type="button" id="reload" class="link">重新讀取最新版本</button></p>
+</footer>
+<script src="app.js"></script>
+<script>
+  YeepSite.start();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+</script>
+</body>
+</html>

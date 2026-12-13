@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+# 雲端截圖（CI 會上傳成 artifact，不進 repo）
+shots/
+site-shots/
+node_modules/
+# 私人的東西永遠不進 repo
+owner_profile.json
+credentials.json
+token.json
+*.db
+release_signing_key.txt

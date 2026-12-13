@@ -1,0 +1,117 @@
+import json
+import unittest
+
+from yeephub import net, sources
+from yeephub.net import NetError
+from tests.helpers import FakeNet, app_cfg
+
+SHA_MAIN = "a" * 40
+SHA_PEND = "b" * 40
+
+
+def rel(version, notes=("改了一點",), history=()):
+    return json.dumps({"version": version, "date": "2026-12-01", "notes": list(notes),
+                       "history": list(history)}).encode("utf-8")
+
+
+class RefsAndRunsTest(unittest.TestCase):
+    def test_parse_refs(self):
+        data = (b"001e# service=git-upload-pack\n0000"
+                b"00ab" + SHA_MAIN.encode() + b" HEAD\x00multi_ack\n"
+                b"003f" + SHA_MAIN.encode() + b" refs/heads/main\n"
+                b"0042" + SHA_PEND.encode() + b" refs/heads/pending\n0000")
+        self.assertEqual(net.parse_refs(data), {"main": SHA_MAIN, "pending": SHA_PEND})
+
+    def test_summarize_runs(self):
+        self.assertEqual(net.summarize_runs([])[0], "none")
+        ok = {"name": "win", "status": "completed", "conclusion": "success",
+              "started_at": "2026-12-01T00:00:00Z", "completed_at": "2026-12-01T00:05:00Z"}
+        state, text, secs = net.summarize_runs([ok])
+        self.assertEqual((state, secs), ("success", 300))
+        self.assertEqual(net.summarize_runs([ok, {"name": "mac", "status": "in_progress"}])[0], "running")
+        self.assertEqual(net.summarize_runs([ok, {"name": "mac", "status": "completed",
+                                                  "conclusion": "failure"}])[0], "failure")
+
+
+class PublishedTest(unittest.TestCase):
+    def test_main_release_json(self):
+        app = app_cfg("magictool")
+        fake = FakeNet(refs={"Yeep112/MagicTool": {"main": SHA_MAIN}},
+                       raw={("Yeep112/MagicTool", SHA_MAIN, "release.json"):
+                            rel("0.63.0", ["- 新功能"], [{"version": "0.62.0", "date": "2026-11-30", "notes": ["舊"]}])},
+                       tree={("Yeep112/MagicTool", SHA_MAIN): 10_000_000})
+        sizes = {}
+        p = sources.published(app, fake, "windows", sizes)
+        self.assertEqual(p["version"], "0.63.0")
+        self.assertEqual(p["notes"], ["新功能"])
+        self.assertEqual(p["history"][0][0], "0.62.0")
+        self.assertIn(SHA_MAIN, p["download"]["url"])          # 下載固定在讀到的那個 commit
+        self.assertEqual(p["download"]["sha"], SHA_MAIN)
+        self.assertEqual(p["unpacked_size"], 10_000_000)
+        self.assertEqual(sizes[SHA_MAIN], 10_000_000)
+        # 第二次：大小從快取拿，不再問 GitHub API
+        fake.calls.clear()
+        sources.published(app, fake, "windows", sizes)
+        self.assertNotIn(("tree", "Yeep112/MagicTool", SHA_MAIN), fake.calls)
+
+    def test_no_main_yet(self):
+        with self.assertRaises(NetError):
+            sources.published(app_cfg("yeephub"), FakeNet(refs={"Yeep112/YeepHub": {"pending": SHA_PEND}}))
+
+    def test_github_release_picks_platform_asset(self):
+        app = app_cfg("inspectr")
+        rels = [{"tag_name": "v1.5.4", "published_at": "2026-12-01T00:00:00Z", "body": "- 修好\n- 加速",
+                 "assets": [{"name": "Inspectr-windows.zip", "size": 1000, "browser_download_url": "https://x/w.zip",
+                             "digest": "sha256:" + "c" * 64},
+                            {"name": "Inspectr-macos.zip", "size": 2000, "browser_download_url": "https://x/m.zip"}]},
+                {"tag_name": "v1.5.3", "published_at": "2026-11-01T00:00:00Z", "body": "舊的", "assets": []},
+                {"tag_name": "v2.0.0-beta", "prerelease": True, "assets": []}]
+        fake = FakeNet(releases={"Yeep112/inspectr-launcher": rels})
+        p = sources.published(app, fake, "windows")
+        self.assertEqual(p["version"], "1.5.4")
+        self.assertEqual(p["download"]["url"], "https://x/w.zip")
+        self.assertEqual(p["download"]["sha256"], "c" * 64)
+        self.assertEqual(p["history"][0][0], "1.5.3")
+        self.assertEqual(sources.published(app, fake, "mac")["download"]["url"], "https://x/m.zip")
+        self.assertEqual(sources.published(app, fake, "linux")["download"]["kind"], "none")
+
+    def test_tallomi_is_website_only(self):
+        app = app_cfg("tallomi")
+        man = json.dumps({"version": "1.81.23", "released": "2026-12-13", "notes": ["修正"], "size": 3000}).encode()
+        p = sources.published(app, FakeNet(raw={("Yeep112/tallomi", "main", "manifest.json"): man}))
+        self.assertEqual(p["version"], "1.81.23")
+        self.assertEqual(p["download"]["kind"], "website")
+
+
+class PendingTest(unittest.TestCase):
+    def test_branch_pending_with_ci(self):
+        app = app_cfg("magictool")
+        runs = [{"name": "windows", "status": "completed", "conclusion": "failure"}]
+        fake = FakeNet(refs={"Yeep112/MagicTool": {"main": SHA_MAIN, "pending": SHA_PEND}},
+                       raw={("Yeep112/MagicTool", SHA_PEND, "release.json"): rel("0.64.0")},
+                       runs={("Yeep112/MagicTool", SHA_PEND): runs})
+        p = sources.pending(app, fake)
+        self.assertEqual((p["version"], p["ci_state"], p["same_as_main"]), ("0.64.0", "failure", False))
+
+    def test_no_pending(self):
+        fake = FakeNet(refs={"Yeep112/MagicTool": {"main": SHA_MAIN}})
+        self.assertIsNone(sources.pending(app_cfg("magictool"), fake))
+
+    def test_tallomi_update_json(self):
+        app = app_cfg("tallomi")
+        for result, state in (("passed", "success"), ("no_cloud", "no_cloud"), ("failed", "failure")):
+            upd = json.dumps({"version": "1.81.24", "ci": {"result": result, "passed": 900}}).encode()
+            fake = FakeNet(refs={"Yeep112/tallomi": {"main": SHA_MAIN, "pending": SHA_PEND}},
+                           raw={("Yeep112/tallomi", SHA_PEND, "update.json"): upd})
+            p = sources.pending(app, fake)
+            self.assertEqual((p["version"], p["ci_state"]), ("1.81.24", state))
+
+    def test_newer(self):
+        self.assertTrue(sources.newer("1.10.0", "1.9.9"))
+        self.assertTrue(sources.newer("1.0.0", None))
+        self.assertFalse(sources.newer("1.0.0", "1.0.0"))
+        self.assertFalse(sources.newer(None, "1.0.0"))
+
+
+if __name__ == "__main__":
+    unittest.main()

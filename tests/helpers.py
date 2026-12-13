@@ -1,0 +1,145 @@
+"""測試共用：暫存資料夾（用完一定刪掉）、做 zip、測試用的簽章（臨時金鑰，用完就丟）、假的網路。"""
+import contextlib
+import copy
+import hashlib
+import io
+import json
+import os
+import shutil
+import tempfile
+import zipfile
+
+from yeephub import config, signing
+from yeephub.net import NetError
+
+ROOT = config.ROOT
+
+
+@contextlib.contextmanager
+def tempdir():
+    d = tempfile.mkdtemp(prefix="yeephub-test-")
+    try:
+        yield d
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    mode = "wb" if isinstance(text, bytes) else "w"
+    with open(path, mode, **({} if isinstance(text, bytes) else {"encoding": "utf-8"})) as f:
+        f.write(text)
+
+
+def make_zip(path, files, top="repo-abc123"):
+    """files = {相對路徑: 文字或 bytes}。像 GitHub 的 zip 一樣包在一個資料夾裡（top=None 就不包）。"""
+    with zipfile.ZipFile(path, "w") as z:
+        for rel, data in files.items():
+            name = f"{top}/{rel}" if top else rel
+            z.writestr(name, data.encode("utf-8") if isinstance(data, str) else data)
+    return path
+
+
+# ---- 測試用簽章（RFC 8032；只在測試裡，金鑰每次臨時產生） ----
+def _expand(secret):
+    h = hashlib.sha512(secret).digest()
+    a = int.from_bytes(h[:32], "little")
+    a &= (1 << 254) - 8
+    a |= 1 << 254
+    return a, h[32:]
+
+
+def public_key(secret):
+    a, _ = _expand(secret)
+    return signing._compress(signing._mul(a, signing._G))
+
+
+def sign(secret, msg):
+    a, prefix = _expand(secret)
+    A = public_key(secret)
+    r = int.from_bytes(hashlib.sha512(prefix + msg).digest(), "little") % signing._L
+    R = signing._compress(signing._mul(r, signing._G))
+    h = int.from_bytes(hashlib.sha512(R + A + msg).digest(), "little") % signing._L
+    s = (r + h * a) % signing._L
+    return R + int.to_bytes(s, 32, "little")
+
+
+def signed_files(files, secret, version="1.0.0"):
+    """在 files（bytes）裡加上 release_manifest.json / .sig。"""
+    body = {"app": "Test", "version": version,
+            "files": {k: signing.file_hash(v) for k, v in sorted(files.items())}}
+    manifest = json.dumps(body, sort_keys=True, indent=1).encode("utf-8") + b"\n"
+    out = dict(files)
+    out[signing.MANIFEST] = manifest
+    out[signing.SIGNATURE] = (sign(secret, manifest).hex() + "\n").encode("ascii")
+    return out
+
+
+def app_cfg(app_id):
+    return copy.deepcopy(config.find(config.load(), app_id))
+
+
+class FakeNet:
+    """假的 GitHub。refs={repo: {branch: sha}}, raw={(repo, ref, path): bytes}, releases={repo: [...]},
+    runs={(repo, sha): [...]}, files={url: bytes}（下載用）。offline=True → 全部說沒網路。"""
+
+    def __init__(self, refs=None, raw=None, releases=None, runs=None, files=None, tree=None, offline=False):
+        self.refs_ = refs or {}
+        self.raw_ = raw or {}
+        self.releases_ = releases or {}
+        self.runs_ = runs or {}
+        self.files = files or {}
+        self.tree = tree or {}
+        self.offline = offline
+        self.calls = []
+        self.api_calls = 0
+
+    def _check(self, what):
+        self.calls.append(what)
+        if self.offline:
+            raise NetError("沒有網路", offline=True)
+
+    def refs(self, repo):
+        self._check(("refs", repo))
+        return dict(self.refs_.get(repo, {}))
+
+    def raw(self, repo, ref, path, timeout=15):
+        self._check(("raw", repo, ref, path))
+        key = (repo, ref, path)
+        if key not in self.raw_:
+            raise NetError("404", status=404)
+        return self.raw_[key]
+
+    def raw_json(self, repo, ref, path, timeout=15):
+        return json.loads(self.raw(repo, ref, path).decode("utf-8"))
+
+    def releases(self, repo, n=10):
+        self._check(("releases", repo))
+        return self.releases_.get(repo, [])
+
+    def check_runs(self, repo, sha):
+        self._check(("runs", repo, sha))
+        return self.runs_.get((repo, sha), [])
+
+    def tree_size(self, repo, sha):
+        self._check(("tree", repo, sha))
+        if (repo, sha) not in self.tree:
+            raise NetError("no tree")
+        return self.tree[(repo, sha)]
+
+    def download(self, url, path, progress=None, expected_sha256=None, expected_size=None, timeout=60, cancel=None):
+        self._check(("download", url))
+        data = self.files[url]
+        if expected_sha256 and hashlib.sha256(data).hexdigest() != expected_sha256:
+            raise NetError("SHA-256 不符")
+        with open(path, "wb") as f:
+            f.write(data)
+        if progress:
+            progress(len(data), len(data))
+        return len(data), 0.5
+
+
+def zip_bytes(files, top="repo-abc"):
+    buf = io.BytesIO()
+    make_zip(buf, files, top)
+    return buf.getvalue()
