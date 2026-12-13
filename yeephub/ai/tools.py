@@ -59,6 +59,8 @@ def app_state(win, app, detail=False):
            "folder": hub.display_folder(v.get("folder")) if v.get("folder") else None,
            "latest_version": pub.get("version"), "latest_date": pub.get("date") or None,
            "update_available": bool(v.get("update")), "skipped_version": v.get("skipped"),
+           "paused_until": _when(v.get("paused_until")) if v.get("paused_until") else None,
+           "last_opened": _when(hub.last_opened(app["id"])) if hub.last_opened(app["id"]) else None,
            "checked_at": _when(v.get("checked_at")),
            "busy": bool(card is not None and card.busy),
            "activity": (card.activity if card is not None else None) or None,
@@ -70,7 +72,8 @@ def app_state(win, app, detail=False):
         out["owner_dev_folder"] = True
         out["pending"] = None if not pend or pend.get("same_as_main") else {
             "version": pend.get("version"), "cloud_tests": pend.get("ci_state"), "cloud_tests_text": pend.get("ci_text"),
-            "can_receive": bool(v.get("can_receive")), "note": v.get("receive_note") or ""}
+            "can_receive": bool(v.get("can_receive")), "note": v.get("receive_note") or "",
+            "worklog": pend.get("worklog")}
         if card is not None:
             out["receive_button"] = bool(card.receive_btn is not None and not card.receive_btn.instate(["disabled"]))
     if detail:

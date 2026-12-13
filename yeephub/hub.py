@@ -135,7 +135,8 @@ class Hub:
                     break                    # 沒網路：其他軟體也不用試了
             if self.owners.get(app["id"]):
                 try:
-                    self.store.put_cache(app["id"], "pending", sources.pending(app, self.net))
+                    self.store.put_cache(app["id"], "pending", sources.pending(
+                        app, self.net, self.store.section("worklogs")))
                 except NetError as e:
                     errors[app["id"] + ":pending"] = str(e)
                     if e.offline:
@@ -167,7 +168,8 @@ class Hub:
         dl = (pub or {}).get("download") or {}
         v["website_only"] = dl.get("kind") == "website"
         v["update"] = bool(latest and sources.newer(latest, cur) and v["is_installed"])
-        v["hidden"] = (v["skipped"] == latest) or aid in self.later
+        v["paused_until"] = self.paused_until(aid)
+        v["hidden"] = (v["skipped"] == latest) or aid in self.later or bool(v["paused_until"])
         size = dl.get("size") or dl.get("size_estimate")
         v["download_size"] = size
         v["download_size_exact"] = bool(dl.get("size"))
@@ -202,6 +204,37 @@ class Hub:
 
     def snooze(self, app_id):
         self.later.add(app_id)
+
+    PAUSE_DAYS = 7
+
+    def pause(self, app_id, days=None, now=None):
+        """暫停更新：這段時間不提醒（卡片上看得到暫停到哪天，隨時可以恢復）。回傳暫停到的時間。"""
+        until = (now or time.time()) + (days or self.PAUSE_DAYS) * 86400
+        self.store.section("pause")[app_id] = until
+        self.store.save()
+        return until
+
+    def unpause(self, app_id):
+        self.store.section("pause").pop(app_id, None)
+        self.store.save()
+
+    def paused_until(self, app_id, now=None):
+        until = self.store.section("pause").get(app_id)
+        if until and float(until) > (now or time.time()):
+            return float(until)
+        return None
+
+    def recent(self, n=6, now=None, days=30):
+        """最近開過的軟體（新的在前）：[app_id]；太久沒開的不算。"""
+        now = now or time.time()
+        opens = self.store.section("opens")
+        ids = {a["id"] for a in self.apps()}
+        rows = [(float(r.get("at", 0)), aid) for aid, r in opens.items()
+                if aid in ids and isinstance(r, dict) and now - float(r.get("at", 0)) < days * 86400]
+        return [aid for _at, aid in sorted(rows, reverse=True)[:n]]
+
+    def last_opened(self, app_id):
+        return (self.store.section("opens").get(app_id) or {}).get("at")
 
     # ---- 更新前的檢查 ----
     def preflight(self, app, folder=None):

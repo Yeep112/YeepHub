@@ -20,6 +20,7 @@ class Done:
 class RecentTest(unittest.TestCase):
     def setUp(self):
         self.hub, self.root = demo.make(owner_mode=False)
+        self.hub.store.section("opens").clear()     # 示範資料本來有「最近開過」兩個；這裡自己設
 
     def tearDown(self):
         demo.cleanup(self.root)

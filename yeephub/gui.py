@@ -32,6 +32,7 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 from . import ROOT, __version__, estimate, procs, textfix
+from . import hotkey as HK
 from . import jumplist, looks, media, shortcuts
 from .taskbar import set_app_id
 from .hub import Hub
@@ -121,8 +122,31 @@ def asset(rel):
     return p if os.path.isfile(p) else None
 
 
+def _ago(ts, now=None):
+    """多久以前：「剛剛」「5 分鐘前」「3 小時前」「昨天」「4 天前」。"""
+    if not ts:
+        return ""
+    secs = max(0, (now or time.time()) - float(ts))
+    if secs < 90:
+        return "剛剛"
+    if secs < 3600:
+        return f"{int(secs // 60)} 分鐘前"
+    if secs < 86400:
+        return f"{int(secs // 3600)} 小時前"
+    days = int(secs // 86400)
+    return "昨天" if days == 1 else f"{days} 天前"
+
+
+def _day(ts):
+    """時間 → 「12/20（六）」。"""
+    if not ts:
+        return ""
+    t = time.localtime(float(ts))
+    return f"{t.tm_mon}/{t.tm_mday}（{'一二三四五六日'[t.tm_wday]}）"
+
+
 def card_status(v):
-    """卡片的狀態：update / skipped / latest / missing / dev / website / unknown。"""
+    """卡片的狀態：update / skipped / paused / latest / missing / dev / website / unknown。"""
     pub = v.get("published") or {}
     if v["dev_folder"]:
         return "dev"
@@ -133,6 +157,8 @@ def card_status(v):
     if v["update"]:
         if v["skipped"] == pub.get("version"):
             return "skipped"
+        if v.get("paused_until"):
+            return "paused"
         if v["hidden"]:
             return "latest"
         return "update"
@@ -645,6 +671,7 @@ class Card(tk.Frame):
             self.chip(f"v{v['installed']}")
         tone, text = {"update": ("warn", f"有新版 v{pub.get('version')}"), "latest": ("good", "最新"),
                       "missing": ("muted", "還沒裝"), "skipped": ("muted", f"已略過 v{pub.get('version')}"),
+                      "paused": ("muted", f"暫停到 {_day(v.get('paused_until'))}"),
                       "dev": ("info", "開發資料夾"), "website": ("info", "在網站更新"),
                       "unknown": ("muted", "還沒檢查")}[status]
         self.chip(text, tone)
@@ -743,12 +770,18 @@ class Card(tk.Frame):
             if self.busy:
                 self.update_btn.state(["disabled"])
             fl.add(Btn(fl, self.win, "稍後", command=self.on_later))
-            fl.add(Btn(fl, self.win, "略過這一版", command=self.on_skip))
-        elif status == "skipped":
+            fl.add(Btn(fl, self.win, "先不要這一版", command=self.on_skip))
+            fl.add(Btn(fl, self.win, "暫停更新 1 週", command=self.on_pause))
+        elif status in ("skipped", "paused"):
             row = tk.Frame(self.body, bg=self.t["surface"])
             row.grid(row=r, column=0, sticky="ew", pady=(4, 0))
-            self.label(row, f"已略過 v{pub['version']}", "muted").grid(row=0, column=0, sticky="w")
-            self.link(row, "取消略過", self.on_unskip).grid(row=0, column=1, sticky="w", padx=(8, 0))
+            if status == "skipped":
+                self.label(row, f"先不要 v{pub['version']}", "muted").grid(row=0, column=0, sticky="w")
+                self.link(row, "取消", self.on_unskip).grid(row=0, column=1, sticky="w", padx=(8, 0))
+            else:
+                self.label(row, f"v{pub['version']} 暫停到 {_day(v['paused_until'])}", "muted").grid(
+                    row=0, column=0, sticky="w")
+                self.link(row, "恢復更新", self.on_unpause).grid(row=0, column=1, sticky="w", padx=(8, 0))
             r += 1
         rb = v.get("rollback")
         if rb and not v["dev_folder"]:
@@ -895,7 +928,16 @@ class Card(tk.Frame):
     def on_skip(self):
         ver = (self.v.get("published") or {}).get("version")
         self.win.hub.skip(self.app["id"], ver)
-        self.say(f"已略過 v{ver}；有更新的版本時會再提醒")
+        self.say(f"先不要 v{ver}；有更新的版本時會再提醒")
+        self.win.after_change(self)
+
+    def on_pause(self):
+        until = self.win.hub.pause(self.app["id"])
+        self.say(f"暫停更新到 {_day(until)}；之後有新版會再提醒，想早點更新按「恢復更新」")
+        self.win.after_change(self)
+
+    def on_unpause(self):
+        self.win.hub.unpause(self.app["id"])
         self.win.after_change(self)
 
     def on_unskip(self):
@@ -919,7 +961,11 @@ class Card(tk.Frame):
         if v.get("rollback") and not v.get("dev_folder"):
             items.append(("還原上一版…", self.on_rollback))
         if v.get("skipped"):
-            items.append(("取消略過", self.on_unskip))
+            items.append(("取消「先不要這一版」", self.on_unskip))
+        if v.get("paused_until"):
+            items.append((f"恢復更新（暫停到 {_day(v['paused_until'])}）", self.on_unpause))
+        elif self.app.get("role") != "hub" and v.get("is_installed") and not v.get("dev_folder"):
+            items.append(("暫停更新 1 週", self.on_pause))
         items += [None, ("換卡片圖片…（PNG、GIF）", self.on_choose_picture)]
         if self.win.hub.ui_get("card_pics", {}).get(self.app["id"]):
             items.append(("用回軟體截圖", self.on_clear_picture))
@@ -969,23 +1015,29 @@ class Card(tk.Frame):
 class DockTile(tk.Frame):
     """「常用」列的一格：左邊一條軟體顏色、圖示、名字、狀態點。點一下打開；右鍵可以排順序、取消釘選。"""
 
-    def __init__(self, master, win, app, name_px=200):
+    def __init__(self, master, win, app, name_px=200, sub="", shelf="pins"):
         t = win.t
         super().__init__(master, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"],
                          cursor="hand2")
-        self.win, self.app = win, app
-        tk.Frame(self, bg=app.get("color") or t["accent"], width=4).grid(row=0, column=0, sticky="ns")
+        self.win, self.app, self.shelf, self.sub = win, app, shelf, sub
+        tk.Frame(self, bg=app.get("color") or t["accent"], width=4).grid(row=0, column=0, rowspan=2, sticky="ns")
         icon = win.img.fit(asset(app.get("icon")), 28)
         if icon is not None:
             ic = tk.Label(self, image=icon, bg=t["surface"], bd=0)
         else:
             ic = tk.Label(self, text=app["name"][:1], font=win.f.h3, fg="#ffffff",
                           bg=app.get("color") or t["accent"], width=2)
-        ic.grid(row=0, column=1, padx=(10, 8), pady=8)
+        ic.grid(row=0, column=1, rowspan=2, padx=(10, 8), pady=8)
         # 名字太長就截短（常用列要放得下很多個；完整的名字在卡片上）
         name = looks.clip_text(win.f.bold, app["name"], name_px)
         self.name_lbl = tk.Label(self, text=name, font=win.f.bold, fg=t["text"], bg=t["surface"], anchor="w")
-        self.name_lbl.grid(row=0, column=2, sticky="w", padx=(0, 6))
+        self.name_lbl.grid(row=0, rowspan=1 if sub else 2, column=2, sticky="sw" if sub else "w",
+                           padx=(0, 6), pady=(6, 0) if sub else 0)
+        self.sub_lbl = None
+        if sub:
+            self.sub_lbl = tk.Label(self, text=looks.clip_text(win.f.small, sub, name_px), font=win.f.small,
+                                    fg=t["muted"], bg=t["surface"], anchor="w")
+            self.sub_lbl.grid(row=1, column=2, sticky="nw", padx=(0, 6), pady=(0, 6))
         v = win.hub.view(app)
         st = card_status(v)
         dot = {"update": t["warn"], "missing": t["muted"]}.get(st)
@@ -994,26 +1046,36 @@ class DockTile(tk.Frame):
         self.dot = tk.Canvas(self, width=8, height=8, bg=t["surface"], highlightthickness=0, bd=0)
         if dot:
             self.dot.create_oval(0, 0, 7, 7, fill=dot, outline=dot)
-        self.dot.grid(row=0, column=3, padx=(0, 10))
+        self.dot.grid(row=0, column=3, rowspan=2, padx=(0, 10))
         tip = {"update": "有新版", "missing": "還沒裝"}.get(st, "")
         self.tip = tip
         for w in [self] + self.winfo_children():
-            w.bind("<ButtonRelease-1>", lambda e: self.win.dock_open(self.app["id"]))
+            w.bind("<ButtonRelease-1>", lambda e: self.on_click())
             w.bind("<Button-3>", self.on_menu)
             w.bind("<Button-2>", self.on_menu)        # Mac 的右鍵
             w.bind("<Enter>", lambda e: self.configure(highlightbackground=self.win.t["accent"]))
             w.bind("<Leave>", lambda e: self.configure(highlightbackground=self.win.t["border"]))
 
+    def on_click(self):
+        if self.shelf == "updates":            # 「有新版」列：跳到卡片（更新、收更新的按鈕在卡片上）
+            self.win.jump_to(self.app["id"])
+        else:
+            self.win.dock_open(self.app["id"])
+
     def on_menu(self, e=None):
         m = tk.Menu(self, tearoff=0)
         aid = self.app["id"]
         m.add_command(label="打開", command=lambda: self.win.dock_open(aid))
-        m.add_command(label="跳到卡片", command=lambda: self.win.scroll_to(self.win.cards[aid])
-                      if aid in self.win.cards else None)
+        m.add_command(label="跳到卡片", command=lambda: self.win.jump_to(aid))
         m.add_separator()
-        m.add_command(label="往前移", command=lambda: self.win.move_pin(aid, -1))
-        m.add_command(label="往後移", command=lambda: self.win.move_pin(aid, 1))
-        m.add_command(label="取消釘選", command=lambda: self.win.unpin(aid))
+        if self.shelf == "pins":
+            m.add_command(label="往前移", command=lambda: self.win.move_pin(aid, -1))
+            m.add_command(label="往後移", command=lambda: self.win.move_pin(aid, 1))
+            m.add_command(label="取消釘選", command=lambda: self.win.unpin(aid))
+        elif aid in self.win.pins:
+            m.add_command(label="取消釘選", command=lambda: self.win.unpin(aid))
+        else:
+            m.add_command(label="釘選到常用", command=lambda: self.win.pin(aid))
         try:
             m.tk_popup(e.x_root if e else self.winfo_rootx(), e.y_root if e else self.winfo_rooty())
         finally:
@@ -1059,8 +1121,17 @@ class HubWindow:
         self.ai = None                  # AI 連線（ai/bridge.py）；預設關閉，按標題列的「AI」開
         self.ai_events = []             # 最近 AI 做了什麼：[(時間, 文字)]
         self.ai_dlg = None
+        self.palette = self.versions_dlg = None
+        self.hotkey = None              # Ctrl+Alt+Y（只有 Windows、只在 Yeep Hub 開著時；hotkey.py）
         self.build()
         root.bind("<Control-f>", lambda e: self.focus_search())
+        root.bind("<Control-k>", lambda e: self.open_palette())
+        if sys.platform == "darwin":
+            root.bind("<Command-k>", lambda e: self.open_palette())
+        root.bind("<KeyPress>", self.on_key, add="+")
+        if HK.GlobalHotkey.supported() and not getattr(hub, "demo_root", None) and hub.ui_get("hotkey", True):
+            self.hotkey = HK.GlobalHotkey(lambda: self.q.put(("hotkey",)))
+            self.hotkey.start()
         root.bind("<F5>", lambda e: self.start_refresh(auto=False))
         self._after = root.after(100, self._poll)
 
@@ -1109,7 +1180,7 @@ class HubWindow:
                                      relief="flat", bg="#ffffff", fg="#111827", insertbackground="#111827",
                                      highlightthickness=0)
         self.search_entry.grid(row=0, column=1, sticky="ew", ipady=7)
-        self.search_hint = tk.Label(self.search_box, text="Ctrl+F 搜尋・Enter 開啟", font=self.f.small,
+        self.search_hint = tk.Label(self.search_box, text="Enter 開啟・Ctrl+K 指令", font=self.f.small,
                                     fg="#8a92a0", bg="#ffffff")
         self.search_hint.grid(row=0, column=2, padx=(6, 10))
         self.search_entry.bind("<Return>", lambda e: self.open_first())
@@ -1390,10 +1461,19 @@ class HubWindow:
         if self.hub.ui_get("header_pic"):
             m.add_command(label="拿掉標題列的圖片", command=lambda: self.set_header_picture(None))
         m.add_command(label="卡片的圖片：在卡片的「⋯ 更多」裡換", state="disabled")
+        m.add_separator()
+        self._shelf_vars = {}
+        for key, label in (("shelf_updates", "上面顯示「有新版」列"), ("shelf_recent", "上面顯示「最近開過」列")):
+            var = self._shelf_vars[key] = tk.BooleanVar(self.root, value=bool(self.hub.ui_get(key, True)))
+            m.add_checkbutton(label=label, variable=var, command=lambda k=key: self.toggle_shelf(k))
         try:
             m.tk_popup(self.looks_btn.winfo_rootx(), self.looks_btn.winfo_rooty() + self.looks_btn.winfo_height())
         finally:
             m.grab_release()
+
+    def toggle_shelf(self, key):
+        self.hub.ui_set(key, not self.hub.ui_get(key, True))
+        self.draw_dock()
 
     def set_theme(self, key):
         if key not in THEMES:
@@ -1456,6 +1536,30 @@ class HubWindow:
         return None
 
     # ---- 常用（最上面一列） ----
+    SHELVES = (("updates", "↑ 有新版"), ("recent", "◷ 最近開過"), ("pins", "★ 常用"))
+
+    def shelf_apps(self):
+        """首頁上面的幾列：[(列的 id, 標題, [(軟體, 小字)])]。有新版（和等你收）的在最上面，再來最近開過，再來釘選。
+        沒有東西的列不顯示（常用列例外：沒釘選時顯示怎麼釘選）。"""
+        apps = {a["id"]: a for a in self.hub.apps()}
+        out = []
+        ups = []
+        for a in self.hub.apps():
+            v = self.hub.view(a)
+            st = card_status(v)
+            if has_pending(v) and self.hub.owner_mode:
+                ups.append((a, f"待收 v{v['pending']['version']}"))
+            elif st == "update":
+                ups.append((a, f"v{v['installed'] or '?'} → v{(v.get('published') or {}).get('version')}"))
+        if ups and self.hub.ui_get("shelf_updates", True):
+            out.append(("updates", ups))
+        rec = [(apps[i], _ago(self.hub.last_opened(i))) for i in self.hub.recent(6) if i in apps]
+        if rec and self.hub.ui_get("shelf_recent", True):
+            out.append(("recent", rec))
+        out.append(("pins", [(apps[p], "") for p in self.pins if p in apps]))
+        names = dict(self.SHELVES)
+        return [(k, names[k], items) for k, items in out]
+
     def draw_dock(self):
         d = self.dock
         try:
@@ -1464,26 +1568,61 @@ class HubWindow:
         except tk.TclError:
             return
         t = self.t
-        apps = {a["id"]: a for a in self.hub.apps()}
-        pins = [apps[p] for p in self.pins if p in apps]
-        tk.Label(d, text=f"★ 常用　{len(pins)}" if pins else "★ 常用", font=self.f.h3, fg=t["sub"], bg=t["bg"],
-                 anchor="w").grid(row=0, column=0, sticky="w")
         self._dock_w = self.scroll.canvas.winfo_width()
         avail = (self._dock_w if self._dock_w > 1 else self.root.winfo_width() - 20) - 2 * PAD
         name_px = max(60, min(self.f.bold.measure("字" * 9), avail - 120))
-        if pins:
-            self.dock_tiles = Flow(d, t["bg"], hgap=10, vgap=10)
-            self.dock_tiles.grid(row=1, column=0, sticky="ew", pady=(8, 0))
-            for app in pins:
-                self.dock_tiles.add(DockTile(self.dock_tiles, self, app, name_px))
-        else:
-            self.dock_tiles = None
-            hint = tk.Label(d, text="按卡片右上角的 ☆，常用的軟體會排在這一列，點一下就打開（軟體多的時候最好找）。",
-                            font=self.f.small, fg=t["muted"], bg=t["bg"], anchor="w", justify="left",
-                            wraplength=600)
-            hint.grid(row=1, column=0, sticky="ew", pady=(4, 0))
-            d.bind("<Configure>", lambda e: _wrap(hint, e.width - 12))
+        self.dock_tiles = None
+        self.shelf_tiles = {}
+        r = 0
+        shelves = self.shelf_apps()
+        side = avail >= 760            # 寬的視窗：標題放左邊、同一行接軟體（少佔高度）；窄的放上面
+        title_w = max(self.f.h3.measure(f"{title}　99") for _k, title, _i in shelves) + 16
+        d.columnconfigure(0, weight=0 if side else 1, minsize=title_w if side else 0)
+        d.columnconfigure(1, weight=1 if side else 0)
+        for key, title, items in shelves:
+            gap = 0 if r == 0 else (10 if side else 12)
+            tk.Label(d, text=f"{title}　{len(items)}" if items else title, font=self.f.h3, fg=t["sub"], bg=t["bg"],
+                     anchor="w").grid(row=r, column=0, sticky="nw", pady=(gap + (12 if side and items else 0), 0))
+            if not side:
+                r += 1
+            if items:
+                fl = Flow(d, t["bg"], hgap=10, vgap=10)
+                fl.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 8, 0))
+                self.shelf_tiles[key] = [fl.add(DockTile(fl, self, app, name_px, sub=sub, shelf=key))
+                                         for app, sub in items]
+                if key == "pins":
+                    self.dock_tiles = fl
+            else:
+                hint = tk.Label(d, text="按卡片右上角的 ☆，常用的軟體會排在這一列，點一下就打開；"
+                                        "鍵盤按 1 到 9 打開第幾個（軟體多的時候最好找）。",
+                                font=self.f.small, fg=t["muted"], bg=t["bg"], anchor="w", justify="left",
+                                wraplength=600)
+                hint.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 4, 0))
+                d.bind("<Configure>", lambda e, h=hint: _wrap(h, e.width - (title_w if side else 0) - 12))
+            r += 1
         d.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(14, 0))
+
+    def jump_to(self, aid):
+        """捲到軟體的卡片（看不到就先清掉搜尋和篩選）。"""
+        card = self.cards.get(aid)
+        if card is None or not card.winfo_ismapped():
+            self.search.set("")
+            self.filter = "all"
+            self.layout()
+            self.root.update_idletasks()
+            card = self.cards.get(aid)
+        if card is not None:
+            self.scroll_to(card)
+        return card
+
+    def pin(self, aid):
+        if aid not in self.pins:
+            self.hub.toggle_pin(aid)
+        self.pins = self.hub.pins()
+        card = self.cards.get(aid)
+        if card is not None:
+            card.pin_btn.configure(text="★")
+        self.draw_dock()
 
     def dock_open(self, aid):
         """點了常用列的軟體：可以開就打開，不然捲到它的卡片。"""
@@ -1545,8 +1684,8 @@ class HubWindow:
         self._layout_job = None
         if self.columns() != self._cols:
             self.layout()
-        if self.pins and abs(self.scroll.canvas.winfo_width() - getattr(self, "_dock_w", 0)) > 40:
-            self.draw_dock()            # 視窗寬度變很多：常用列的名字重新截
+        if abs(self.scroll.canvas.winfo_width() - getattr(self, "_dock_w", 0)) > 40:
+            self.draw_dock()            # 視窗寬度變很多：上面幾列的名字重新截、標題改放左邊或上面
 
     def columns(self):
         width = self.scroll.canvas.winfo_width()
@@ -1737,6 +1876,8 @@ class HubWindow:
                                  command=lambda k=key: self.set_filter(k)))
         self.filters.add(Btn(self.filters, self, "排序：常用的在前" if self.sort == "used" else "排序：名稱",
                              kind="chip", command=self.toggle_sort))
+        self.filters.add(Btn(self.filters, self, "☰ 版本紀錄", kind="chip", command=self.open_versions))
+        self.filters.add(Btn(self.filters, self, "⌘ 指令　Ctrl+K", kind="chip", command=self.open_palette))
 
     def set_filter(self, key):
         self.filter = key
@@ -1774,20 +1915,137 @@ class HubWindow:
                     return "break"
         return "break"
 
+    # ---- 指令面板、數字鍵、全域快捷鍵、版本紀錄 ----
+    def on_key(self, e):
+        """數字鍵 1–9：打開常用列的第幾個（游標在輸入框裡時不算，才能打字）。"""
+        if e.char and e.char in "123456789" and len(e.char) == 1:
+            try:
+                cls = e.widget.winfo_class()
+            except (tk.TclError, AttributeError):
+                return None
+            if cls in ("Entry", "TEntry", "Text", "Spinbox", "TCombobox"):
+                return None
+            if e.widget.winfo_toplevel() is not self.root:
+                return None
+            if int(e.state) & 0x0004:            # Ctrl 按著
+                return None
+            pins = [p for p in self.pins if self.hub.app(p)]
+            i = int(e.char) - 1
+            if i < len(pins):
+                self.dock_open(pins[i])
+                return "break"
+        return None
+
+    def summon(self):
+        """全域快捷鍵：把 Yeep Hub 叫到前面，打開指令面板。"""
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.attributes("-topmost", True)
+            self.root.after(300, lambda: self.root.attributes("-topmost", False))
+            self.root.focus_force()
+        except tk.TclError:
+            return
+        self.open_palette()
+
+    def open_palette(self):
+        if self.palette is not None:
+            try:
+                self.palette.top.lift()
+                self.palette.entry.focus_force()
+                return "break"
+            except tk.TclError:
+                self.palette = None
+        self.palette = Palette(self)
+        return "break"
+
+    def open_versions(self, tab="released"):
+        if self.versions_dlg is not None:
+            self.versions_dlg.close()
+        self.versions_dlg = VersionsDialog(self, tab)
+
+    def _card_do(self, aid, fn):
+        """指令面板要對某張卡片做事：先讓卡片出現（捲過去），再按它的按鈕。"""
+        def go():
+            card = self.jump_to(aid)
+            if card is not None:
+                fn(card)
+        return go
+
+    def palette_items(self):
+        """指令面板的項目：[{text, hint, keys, run}]。最近開過的、釘選的軟體排前面。"""
+        items, acts = [], []
+        apps = self.hub.apps()
+        first = self.hub.recent(9) + [p for p in self.pins if p not in self.hub.recent(9)]
+        order = {aid: i for i, aid in enumerate(first)}
+        apps = sorted(apps, key=lambda a: (order.get(a["id"], 99), apps.index(a)))
+        for a in apps:
+            aid, name = a["id"], a["name"]
+            v = self.hub.view(a)
+            st = card_status(v)
+            keys = f"{aid} {a.get('tagline', '')} open 開"
+            if v["is_installed"] and not v["website_only"] or a.get("role") == "hub":
+                pin = self.pins.index(aid) + 1 if aid in self.pins and self.pins.index(aid) < 9 else None
+                items.append({"text": f"打開 {name}", "keys": keys,
+                              "hint": f"按 {pin}" if pin else (_ago(self.hub.last_opened(aid)) or ""),
+                              "run": lambda i=aid: self.dock_open(i)})
+            else:
+                items.append({"text": f"看 {name}", "keys": keys, "hint": "還沒裝" if st == "missing" else "",
+                              "run": lambda i=aid: self.jump_to(i)})
+            pub = (v.get("published") or {}).get("version")
+            if st == "update":
+                acts.append({"text": f"更新 {name} 到 v{pub}", "keys": f"{aid} update 更新", "hint": "有新版",
+                             "run": self._card_do(aid, lambda c: self.start_update(c))})
+                acts.append({"text": f"暫停更新 {name} 1 週", "keys": f"{aid} pause 暫停 略過", "hint": "",
+                             "run": self._card_do(aid, lambda c: c.on_pause())})
+            if has_pending(v) and self.hub.owner_mode and v.get("owner"):
+                acts.append({"text": f"收更新 {name} v{v['pending']['version']}", "keys": f"{aid} receive 收",
+                             "hint": "擁有者・會先確認", "run": self._card_do(aid, lambda c: c.on_receive())})
+        acts += [
+            {"text": "檢查更新", "keys": "check refresh F5 查", "hint": "F5", "run": lambda: self.start_refresh(auto=False)},
+            {"text": "版本紀錄：已發佈", "keys": "versions notes worklog 版本 紀錄", "hint": "",
+             "run": lambda: self.open_versions("released")},
+        ]
+        if self.hub.owner_mode:
+            acts.append({"text": "版本紀錄：待收", "keys": "versions pending worklog 版本 待收", "hint": "擁有者",
+                         "run": lambda: self.open_versions("pending")})
+        acts += [{"text": f"外觀：{nm}", "keys": f"theme look {k} 外觀 主題", "hint": "現在用的" if k == self.theme else "",
+                  "run": lambda k=k: self.set_theme(k)} for k, nm in THEME_ORDER]
+        acts += [
+            {"text": "精簡排法" if not self.compact else "完整排法", "keys": "compact view 排法 精簡 完整", "hint": "",
+             "run": self.toggle_view},
+            {"text": "AI 連線…", "keys": "ai mcp claude 連線", "hint": "", "run": self.on_ai},
+            {"text": "搜尋卡片", "keys": "search find 找", "hint": "Ctrl+F", "run": self.focus_search},
+        ]
+        for key, nm in self.FILTERS:
+            if key == "receive" and not self.hub.owner_mode:
+                continue
+            acts.append({"text": f"只看：{nm}" if key != "all" else "看全部", "keys": f"filter 篩選 {key}", "hint": "",
+                         "run": lambda k=key: self.set_filter(k)})
+        # 有東西要處理時，動作排在前面
+        urgent = [x for x in acts if x["hint"] in ("有新版", "擁有者・會先確認")]
+        rest = [x for x in acts if x not in urgent]
+        return urgent + items + rest
+
     def visible_cards(self):
         return [c for c in self.cards.values() if c.winfo_ismapped()]
 
     def after_change(self, card):
         card.refresh(self.hub.view(card.app))
         self.draw_filters()
-        if card.app["id"] in self.pins:
-            self.draw_dock()
+        self.draw_dock()                # 有新版、最近開過、常用三列都可能變
         self.island_changed()
         self._queue_header()
 
     def close(self):
         self._closed = True
         self.ai_stop()
+        if self.hotkey is not None:
+            self.hotkey.stop()
+            self.hotkey = None
+        for dlg in (self.palette, self.versions_dlg):
+            if dlg is not None:
+                dlg.close()
         self._stop_header_anim()
         if self.island is not None:
             self.island.stop()
@@ -1848,6 +2106,9 @@ class HubWindow:
                     continue
                 if item[0] == "aievent":
                     self._ai_show_event(*item[1:])
+                    continue
+                if item[0] == "hotkey":
+                    self.summon()
                     continue
                 if item[0] == "openfail":
                     _, card, code, log = item
@@ -2139,6 +2400,241 @@ class AiDialog:
         self.perm = None        # 在畫面執行緒放掉（Tk 的變數不能在別的執行緒被回收）
 
 
+class Palette:
+    """指令面板（Ctrl+K；Windows 在任何地方按 Ctrl+Alt+Y）：打字找軟體或動作，Enter 執行。
+    動作都是畫面上本來就有的按鈕（收更新一樣先跳確認、擁有者才有），面板只是更快找到它。"""
+
+    ROWS = 9
+
+    def __init__(self, win):
+        self.win = win
+        root, t, f = win.root, win.t, win.f
+        self.items = win.palette_items()
+        self.shown, self.sel = [], 0
+        self.top = top = tk.Toplevel(root, bg=t["surface"], highlightthickness=1, highlightbackground=t["accent"])
+        top.title(f"{win.hub.name}：指令")
+        top.transient(root)
+        top.resizable(False, False)
+        top.columnconfigure(0, weight=1)
+        top.protocol("WM_DELETE_WINDOW", self.close)
+        box = tk.Frame(top, bg=t["surface2"])
+        box.grid(row=0, column=0, sticky="ew", padx=14, pady=(14, 8))
+        box.columnconfigure(1, weight=1)
+        tk.Label(box, text="⌘", font=f.h3, fg=t["accent"], bg=t["surface2"]).grid(row=0, column=0, padx=(10, 6))
+        self.text = tk.StringVar(top)
+        self.entry = tk.Entry(box, textvariable=self.text, font=f.h3, bd=0, relief="flat", bg=t["surface2"],
+                              fg=t["text"], insertbackground=t["text"], highlightthickness=0, width=34)
+        self.entry.grid(row=0, column=1, sticky="ew", ipady=8, padx=(0, 10))
+        self.list = tk.Frame(top, bg=t["surface"])
+        self.list.grid(row=1, column=0, sticky="ew", padx=10)
+        self.list.columnconfigure(0, weight=1)
+        self.rows = []
+        for i in range(self.ROWS):
+            fr = tk.Frame(self.list, bg=t["surface"], cursor="hand2")
+            fr.columnconfigure(1, weight=1)
+            num = tk.Label(fr, font=f.small, fg=t["muted"], bg=t["surface"], width=2)
+            num.grid(row=0, column=0, padx=(6, 2), pady=5)
+            main = tk.Label(fr, font=f.body, fg=t["text"], bg=t["surface"], anchor="w")
+            main.grid(row=0, column=1, sticky="w")
+            hint = tk.Label(fr, font=f.small, fg=t["muted"], bg=t["surface"], anchor="e")
+            hint.grid(row=0, column=2, sticky="e", padx=(8, 8))
+            for w in (fr, num, main, hint):
+                w.bind("<ButtonRelease-1>", lambda e, k=i: self.run(k))
+                w.bind("<Enter>", lambda e, k=i: self.select(k))
+            self.rows.append((fr, num, main, hint))
+        self.empty = tk.Label(self.list, text="找不到。可以打軟體名字，或「收更新」「更新」「外觀」「版本」「AI」。",
+                              font=f.small, fg=t["muted"], bg=t["surface"], wraplength=420, justify="left")
+        foot = "↑↓ 選・Enter 執行・Esc 關"
+        hk = win.hotkey
+        if hk is not None and hk.ok:
+            foot += f"・在任何地方按 {HK.KEY_TEXT} 叫出來"
+        elif hk is not None and hk.error and HK.GlobalHotkey.supported():
+            foot += f"・{hk.error}"
+        tk.Label(top, text=foot, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w").grid(
+            row=2, column=0, sticky="ew", padx=16, pady=(6, 12))
+        self.text.trace_add("write", lambda *a: self.filter())
+        self.entry.bind("<Down>", lambda e: self.move(1))
+        self.entry.bind("<Up>", lambda e: self.move(-1))
+        self.entry.bind("<Return>", lambda e: self.run(self.sel))
+        top.bind("<Escape>", lambda e: self.close())
+        self.filter()
+        top.update_idletasks()
+        x = root.winfo_rootx() + max(0, (root.winfo_width() - top.winfo_reqwidth()) // 2)
+        y = root.winfo_rooty() + 80
+        top.geometry(f"+{x}+{y}")
+        top.lift()
+        self.entry.focus_force()
+
+    def matches(self, q):
+        q = q.strip().lower()
+        if not q:
+            return list(self.items)
+        words = q.split()
+        out = []
+        for it in self.items:
+            hay = (it["text"] + " " + it.get("keys", "")).lower()
+            if all(w in hay for w in words):
+                out.append((0 if it["text"].lower().startswith(words[0]) or
+                            (" " + words[0]) in (" " + it["text"].lower()) else 1, it))
+        return [it for _r, it in sorted(out, key=lambda x: x[0])]
+
+    def filter(self):
+        try:
+            self.shown = self.matches(self.text.get())[:self.ROWS]
+        except tk.TclError:
+            return
+        self.sel = 0
+        for i, (fr, num, main, hint) in enumerate(self.rows):
+            if i < len(self.shown):
+                it = self.shown[i]
+                num.configure(text=str(i + 1))
+                main.configure(text=it["text"])
+                hint.configure(text=it.get("hint", ""))
+                fr.grid(row=i, column=0, sticky="ew")
+            else:
+                fr.grid_remove()
+        if self.shown:
+            self.empty.grid_remove()
+        else:
+            self.empty.grid(row=self.ROWS, column=0, sticky="ew", padx=8, pady=10)
+        self.select(0)
+
+    def select(self, k):
+        t = self.win.t
+        self.sel = k
+        for i, (fr, num, main, hint) in enumerate(self.rows):
+            bg = t["accent"] if i == k and i < len(self.shown) else t["surface"]
+            fg = t["on_accent"] if i == k else None
+            for w in (fr, num, main, hint):
+                w.configure(bg=bg)
+            main.configure(fg=fg or t["text"])
+            num.configure(fg=fg or t["muted"])
+            hint.configure(fg=fg or t["muted"])
+
+    def move(self, d):
+        if self.shown:
+            self.select((self.sel + d) % len(self.shown))
+        return "break"
+
+    def run(self, k):
+        if not (0 <= k < len(self.shown)):
+            return "break"
+        fn = self.shown[k]["run"]
+        self.close()
+        self.win.root.after(10, fn)
+        return "break"
+
+    def close(self):
+        self.win.palette = None
+        try:
+            self.top.destroy()
+        except tk.TclError:
+            pass
+        self.text = None        # 在畫面執行緒放掉
+
+
+class VersionsDialog:
+    """版本紀錄：「已發佈」和「待收」兩個分頁；每個軟體這一版的重點（已發佈看 release notes，待收看 worklog 那一段）。"""
+
+    def __init__(self, win, tab="released"):
+        self.win = win
+        root, t, f = win.root, win.t, win.f
+        self.top = top = tk.Toplevel(root, bg=t["surface"])
+        top.title(f"{win.hub.name}：版本紀錄")
+        top.transient(root)
+        top.geometry("680x560")
+        top.minsize(420, 300)
+        top.columnconfigure(0, weight=1)
+        top.rowconfigure(1, weight=1)
+        top.protocol("WM_DELETE_WINDOW", self.close)
+        top.bind("<Escape>", lambda e: self.close())
+        self.tabs = tk.Frame(top, bg=t["surface"])
+        self.tabs.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 8))
+        body = tk.Frame(top, bg=t["surface"])
+        body.grid(row=1, column=0, sticky="nsew", padx=(16, 6), pady=(0, 14))
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+        self.txt = tk.Text(body, wrap="word", bd=0, highlightthickness=0, bg=t["surface"], fg=t["text"],
+                           font=f.body, padx=4, pady=4, cursor="arrow", spacing1=2, spacing3=2)
+        bar = ttk.Scrollbar(body, orient="vertical", command=self.txt.yview, style="Hub.Vertical.TScrollbar")
+        self.txt.configure(yscrollcommand=bar.set)
+        self.txt.grid(row=0, column=0, sticky="nsew")
+        bar.grid(row=0, column=1, sticky="ns")
+        self.txt.tag_configure("app", font=f.h3, foreground=t["text"], spacing1=12)
+        self.txt.tag_configure("ver", font=f.bold, foreground=t["accent"])
+        self.txt.tag_configure("owner", font=f.bold, foreground=t["owner"])
+        self.txt.tag_configure("title", font=f.bold, foreground=t["sub"])
+        self.txt.tag_configure("muted", font=f.small, foreground=t["muted"])
+        self.txt.tag_configure("point", lmargin1=14, lmargin2=28)
+        self.txt.tag_configure("link", foreground=t["accent"], underline=True)
+        self.show(tab if tab == "released" or win.hub.owner_mode else "released")
+
+    def show(self, tab):
+        self.tab = tab
+        win, t = self.win, self.win.t
+        for w in self.tabs.winfo_children():
+            w.destroy()
+        rel, pend = self.rows()
+        Btn(self.tabs, win, f"已發佈　{len(rel)}", kind="chip_on" if tab == "released" else "chip",
+            command=lambda: self.show("released")).grid(row=0, column=0)
+        if win.hub.owner_mode:
+            Btn(self.tabs, win, f"待收　{len(pend)}", kind="chip_on" if tab == "pending" else "chip",
+                command=lambda: self.show("pending")).grid(row=0, column=1, padx=(6, 0))
+        tx = self.txt
+        tx.configure(state="normal")
+        tx.delete("1.0", "end")
+        rows = rel if tab == "released" else pend
+        if not rows:
+            tx.insert("end", "沒有等你收的版本。Claude 推好新版時，這裡會列出每一版的重點。" if tab == "pending" else
+                      "還沒有資料：按「檢查更新」。", "muted")
+        for i, r in enumerate(rows):
+            tag = f"go{i}"
+            tx.insert("end", r["name"] + "　", ("app", tag))
+            tx.insert("end", r["version"], ("owner" if tab == "pending" else "ver",))
+            if r.get("date"):
+                tx.insert("end", "　" + r["date"], ("muted",))
+            tx.insert("end", "　跳到卡片\n", ("link", tag))
+            tx.tag_bind(tag, "<ButtonRelease-1>", lambda e, a=r["id"]: self.go(a))
+            if r.get("title"):
+                tx.insert("end", r["title"] + "\n", ("title",))
+            for p in r.get("points", []):
+                tx.insert("end", "・" + p + "\n", ("point",))
+            if r.get("extra"):
+                tx.insert("end", r["extra"] + "\n", ("muted",))
+        tx.configure(state="disabled")
+
+    def rows(self):
+        """(已發佈, 待收)：[{id, name, version, date, title, points, extra}]。"""
+        rel, pend = [], []
+        hub = self.win.hub
+        for a in hub.apps():
+            v = hub.view(a)
+            pub = v.get("published") or {}
+            if pub.get("version"):
+                extra = f"你裝的是 v{v['installed']}" if v.get("installed") and v["installed"] != pub["version"] else ""
+                rel.append({"id": a["id"], "name": a["name"], "version": "v" + pub["version"],
+                            "date": pub.get("date", ""), "points": list(pub.get("notes") or [])[:8], "extra": extra})
+            if has_pending(v):
+                p = v["pending"]
+                wl = p.get("worklog") or {}
+                pend.append({"id": a["id"], "name": a["name"], "version": "v" + p["version"],
+                             "title": wl.get("title", ""), "points": list(wl.get("points") or []),
+                             "extra": "　".join(x for x in (p.get("ci_text"), "" if wl else
+                                                            "（worklog 裡沒有找到這一版的說明）") if x)})
+        return rel, pend
+
+    def go(self, aid):
+        self.close()
+        self.win.jump_to(aid)
+
+    def close(self):
+        self.win.versions_dlg = None
+        try:
+            self.top.destroy()
+        except tk.TclError:
+            pass
+
+
 def ask_running(win, name):
     """軟體正開著：關掉並更新 / 下次開啟時更新 / 取消。回傳 "close" / "next" / None。"""
     root, t, f = win.root, win.t, win.f
@@ -2329,6 +2825,22 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                         if win.visible_cards() or not win.empty.winfo_ismapped():
                             problems.append("搜尋不到東西時應該顯示「沒有符合的軟體」")
                         win.search.set("")
+                        if scale == 1.0:
+                            # 指令面板、版本紀錄：開得起來、有東西、關得掉
+                            win.open_palette()
+                            _pump(root)
+                            if not win.palette or not win.palette.shown:
+                                problems.append(f"{theme}：指令面板沒有東西")
+                            elif shot_dir:
+                                _shot(root, os.path.join(shot_dir, f"{'owner' if owner_mode else 'user'}-{theme}"
+                                                                   "-palette.png"), win.palette.top)
+                            if win.palette:
+                                win.palette.close()
+                            win.open_versions("pending" if owner_mode else "released")
+                            _pump(root)
+                            if not win.versions_dlg.txt.get("1.0", "end").strip():
+                                problems.append(f"{theme}：版本紀錄是空的")
+                            win.versions_dlg.close()
                         if hub.pins():
                             n_tiles = len(win.dock_tiles.items) if win.dock_tiles else 0
                             if n_tiles != len(hub.pins()):
@@ -2381,14 +2893,16 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
     return problems
 
 
-def _shot(root, path):
-    """有 Pillow 才截圖（雲端 CI 才裝；使用者電腦不需要）。"""
+def _shot(root, path, top=None):
+    """有 Pillow 才截圖（雲端 CI 才裝；使用者電腦不需要）。top：疊在上面的小視窗（指令面板等），也要拍進去。"""
     try:
         from PIL import ImageGrab
     except Exception:  # noqa: BLE001
         return
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     root.lift()
+    if top is not None:
+        top.lift()
     _pump(root, 2)
     x, y = root.winfo_rootx(), root.winfo_rooty()
     try:
@@ -2424,6 +2938,30 @@ def shot_main(argv):
                     win.close()
                 root.destroy()
     finally:
+        demo.cleanup(root_dir)
+    # 指令面板和版本紀錄（擁有者的示範資料：看得到「收更新」和「待收」）：只給回報看
+    hub, root_dir = demo.make(owner_mode=True)
+    hub.folder_alias = demo.short_paths(hub)
+    root, win = tk.Tk(), None
+    try:
+        hub.ui_set("theme", "anime")
+        win = HubWindow(root, hub)
+        root.geometry("1280x800+0+0")
+        _pump(root, 8)
+        win.open_palette()
+        _pump(root, 6)
+        time.sleep(0.3)
+        _shot(root, os.path.join(out, "hub-palette.png"), win.palette.top)
+        win.palette.close()
+        win.open_versions("pending")
+        win.versions_dlg.top.geometry("+300+120")
+        _pump(root, 6)
+        time.sleep(0.3)
+        _shot(root, os.path.join(out, "hub-versions.png"), win.versions_dlg.top)
+    finally:
+        if win:
+            win.close()
+        root.destroy()
         demo.cleanup(root_dir)
     return 0
 

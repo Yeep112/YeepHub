@@ -83,6 +83,12 @@
     加新工具時：只看的標 read，會改東西的標 write（自動變成只有擁有者能用），並加測試。
 19. **收更新視窗留著**：Windows 用 `cmd /d /s /c "call "<bat>" & echo. & echo 收更新結束… & pause >nul"`，bat 本身還是不帶參數（第 12 條）；
     跑完要按任意鍵才關，沒發佈時看得到原因。
+20. **首頁三列、指令面板、快捷鍵**（v0.5.0）：有新版／最近開過／常用三列（`shelf_apps`、`draw_dock`）；Ctrl+K 指令面板（`Palette`、`palette_items`）
+    裡的動作**只能是畫面上本來就有的按鈕**（收更新一樣跳確認、擁有者才有），不要加面板才有的危險動作。數字鍵 1–9 只在焦點不在輸入框時有用。
+    全域快捷鍵 Ctrl+Alt+Y（`hotkey.py`）只有 Windows、只在 Yeep Hub 開著時（關掉就 UnregisterHotKey），被別的程式用了就不搶。
+21. **暫停更新**：「先不要這一版」（skip，只略過這一版）和「暫停更新 1 週」（pause，存到期時間，過期自動恢復）分開存；都只影響提醒，不影響收更新。
+22. **版本紀錄**：待收的重點從 pending 那個 commit 的 `docs/worklog.md` 抓（`sources.worklog_points`，同一個 sha 只抓一次、存在 state.json 的 worklogs）。
+    所以每一版的 worklog 標題一定要有版本號（`## v0.5.0（日期）— 重點｜狀態：…`），條列寫重點。
 
 ## 架構
 
@@ -90,7 +96,7 @@
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
 - `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它；`procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
 - `looks.py` 動態島、圖片、漸層、裝飾；`media.py` 使用者自己的圖片；`jumplist.py` 工作列最近用過；`shortcuts.py` 舊捷徑檢查；
-  `ai/` AI 連線（bridge、tools、mcp_server；`python -m yeephub mcp`）。
+  `ai/` AI 連線（bridge、tools、mcp_server；`python -m yeephub mcp`）；`hotkey.py` 全域快捷鍵（Windows）。
 - `docs/` 是網站（`app.js` 的純函式在 `tests/site.test.js` 測）。
 - 資料放在 `%LOCALAPPDATA%\YeepHub`（state.json、rollback/、downloads/、logs/、media/、ai_bridge.json）。
 

@@ -139,7 +139,53 @@ def already_released(net, repo, main, sha):
         return False
 
 
-def pending(app, net):
+WORKLOG = "docs/worklog.md"
+
+
+def worklog_points(text, version, limit=8):
+    """從 docs/worklog.md 找這一版的那一段，回傳 {title, points}；找不到 → None。
+    標題是含版本號的 # 行（例如「## v0.4.0（2026-12-14）— 常用列…｜狀態：已推 pending」），重點是那一段的條列（- 或 *）。"""
+    if not text or not version:
+        return None
+    pat = re.compile(r"(?<![0-9A-Za-z.])v?" + re.escape(str(version)) + r"(?![0-9.])")
+    lines = text.splitlines()
+    start = level = None
+    for i, line in enumerate(lines):
+        m = re.match(r"^(#+)\s+(.*)", line)
+        if m and pat.search(m.group(2)):
+            start, level = i, len(m.group(1))
+            break
+    if start is None:
+        return None
+    head = re.match(r"^#+\s+(.*)", lines[start]).group(1)
+    title = re.split(r"[｜|]\s*狀態", head)[0]
+    title = re.sub(r"^v?" + re.escape(str(version)) + r"\s*(（[^）]*）)?\s*[—–-]*\s*", "", title).strip()
+    points, para = [], []
+    for line in lines[start + 1:]:
+        m = re.match(r"^(#+)\s", line)
+        if m and len(m.group(1)) <= level:
+            break
+        if line.strip() == "---":
+            break
+        b = re.match(r"^[-*]\s+(.*)", line)
+        if b:
+            points.append(b.group(1))
+        elif points and line.startswith("  ") and line.strip():
+            points[-1] += " " + line.strip()        # 條列的下一行（縮排）接在同一點
+        elif not points and line.strip() and not line.startswith(" "):
+            para.append(_plain(line))
+    pts = [_plain(p) for p in points if p.strip()][:limit] or [p for p in para if p][:3]
+    return {"title": title, "points": pts}
+
+
+def _plain(s, n=140):
+    s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
+    s = re.sub(r"`([^`]*)`", r"\1", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def pending(app, net, worklogs=None):
     """Claude 準備好、還沒收的版本：None（沒有）或 {version, sha, ci_state, ci_text, ci_seconds}。
     ci_state：success（全部通過）/ running / failure / none（還沒紀錄）/ no_cloud（雲端額度用完，只有本機測過）。"""
     spec = (app.get("owner") or {}).get("pending")
@@ -157,8 +203,10 @@ def pending(app, net):
         except NetError:
             text = None
         state, text_ci, secs = summarize_runs(net.check_runs(repo, sha))
-        return {"version": read_version_from(text, src), "sha": sha, "ci_state": state, "ci_text": text_ci,
-                "ci_seconds": secs, "same_as_main": already_released(net, repo, refs.get("main"), sha)}
+        version = read_version_from(text, src)
+        return {"version": version, "sha": sha, "ci_state": state, "ci_text": text_ci,
+                "ci_seconds": secs, "same_as_main": already_released(net, repo, refs.get("main"), sha),
+                "worklog": _worklog(net, repo, sha, version, worklogs)}
     if spec["kind"] == "tallomi_update_json":
         repo = app["repo"]
         refs = net.refs(repo)
@@ -176,6 +224,24 @@ def pending(app, net):
             state, text_ci = "failure", f"雲端測試沒有通過（{result}）"
         else:
             state, text_ci = "none", "還沒有雲端測試紀錄"
+        notes = _clean_notes(info.get("notes") or [], 8) if isinstance(info.get("notes"), list) else []
         return {"version": str(info.get("version", "")), "sha": sha, "ci_state": state, "ci_text": text_ci,
-                "ci_seconds": 0.0, "same_as_main": False}
+                "ci_seconds": 0.0, "same_as_main": False,
+                "worklog": {"title": "", "points": notes} if notes else None}
     return None
+
+
+def _worklog(net, repo, sha, version, cache=None):
+    """pending 這一版在 worklog 裡的重點；同一個 sha 只抓一次（cache：{sha: 結果}）。抓不到 → None（不算錯）。"""
+    if cache is not None and sha in cache:
+        return cache[sha]
+    try:
+        text = net.raw(repo, sha, WORKLOG).decode("utf-8", "replace")
+    except NetError:
+        return None
+    out = worklog_points(text, version)
+    if cache is not None:
+        cache[sha] = out
+        for k in list(cache)[:-30]:
+            cache.pop(k, None)
+    return out
