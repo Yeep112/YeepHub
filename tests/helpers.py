@@ -5,11 +5,10 @@ import hashlib
 import io
 import json
 import os
-import shutil
 import tempfile
 import zipfile
 
-from yeephub import config, signing
+from yeephub import config, fsutil, signing
 from yeephub.net import NetError
 
 ROOT = config.ROOT
@@ -21,7 +20,7 @@ def tempdir():
     try:
         yield d
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        fsutil.rmtree(d)
 
 
 def write(path, text):

@@ -16,7 +16,7 @@ import shutil
 import time
 import zipfile
 
-from . import signing
+from . import fsutil, signing
 from .sources import read_version_from
 
 
@@ -193,7 +193,7 @@ class Installer:
         os.makedirs(folder, exist_ok=True)
 
         rb = self.rollback_dir(app["id"])
-        shutil.rmtree(rb, ignore_errors=True)
+        fsutil.rmtree(rb)
         os.makedirs(os.path.join(rb, "files"), exist_ok=True)
         prev_marker = None
         if marker:
@@ -237,7 +237,7 @@ class Installer:
                     f.write(sha)
         except Exception as e:  # noqa: BLE001 — 任何錯誤都要先恢復原狀
             self._restore(app, folder, info)
-            shutil.rmtree(rb, ignore_errors=True)
+            fsutil.rmtree(rb)
             if isinstance(e, PermissionError):
                 raise InstallError("有檔案正在使用中，寫不進去（軟體是不是還開著？）已經恢復原狀")
             raise InstallError(f"安裝到一半失敗，已經恢復原狀：{e}")
@@ -284,5 +284,5 @@ class Installer:
             self._restore(app, folder, info)
         except PermissionError:
             raise InstallError("有檔案正在使用中（軟體是不是還開著？）先關掉再還原")
-        shutil.rmtree(self.rollback_dir(app["id"]), ignore_errors=True)
+        fsutil.rmtree(self.rollback_dir(app["id"]))
         return info.get("version")

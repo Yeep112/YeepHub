@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 
 from yeephub import estimate, net, owner, procs
@@ -128,3 +129,19 @@ class NetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FsutilTest(unittest.TestCase):
+    def test_rmtree_removes_read_only_files(self):
+        """Windows 上 git 的檔案是唯讀的；刪資料夾一定要連唯讀檔一起刪掉（雲端 Windows 曾經留下暫存資料夾）。"""
+        import stat
+        from yeephub import fsutil
+        d = tempfile.mkdtemp(prefix="yeephub-test-")
+        p = os.path.join(d, "sub", "ro.txt")
+        os.makedirs(os.path.dirname(p))
+        with open(p, "w") as f:
+            f.write("x")
+        os.chmod(p, stat.S_IREAD)
+        self.assertTrue(fsutil.rmtree(d))
+        self.assertFalse(os.path.exists(d))
+        self.assertTrue(fsutil.rmtree(d))  # 已經不在也沒關係

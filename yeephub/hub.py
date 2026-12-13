@@ -9,11 +9,10 @@
 from __future__ import annotations
 
 import os
-import shutil
 import tempfile
 import time
 
-from . import config, estimate, installer, owner, procs, sources
+from . import config, estimate, fsutil, installer, owner, procs, sources
 from .net import Net, NetError
 from .store import Store
 from .yeep_core import netstate
@@ -336,4 +335,4 @@ def _remove(path):
     try:
         os.remove(path)
     except OSError:
-        shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else None
+        fsutil.rmtree(path) if os.path.isdir(path) else None

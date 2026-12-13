@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import tempfile
 import time
 
-from . import config
+from . import config, fsutil
 from .hub import Hub
 from .installer import Installer
 from .net import NetError
@@ -78,4 +77,4 @@ def make(owner_mode=True, root=None):
 
 
 def cleanup(root):
-    shutil.rmtree(root, ignore_errors=True)
+    fsutil.rmtree(root)

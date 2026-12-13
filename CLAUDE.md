@@ -19,6 +19,7 @@
 - **每個文字輸入框：點進去時游標放在文字最後**（不全選、不跑到最前面）。`yeephub/textfix.py` 的 `install(root)` 已經套到整個程式；新視窗也要呼叫。
 - **測試完一定刪掉暫存資料**：測試只能寫在暫存資料夾（`tempfile`），用完自己刪；`tests/__init__.py` 把 Yeep Hub 的資料夾指到暫存，
   `tests/test_zz_cleanup.py` 會檢查有沒有留下來。Claude 自己手動測試產生的暫存檔也要清掉。程式本身的下載暫存放在資料夾的 `downloads/`，裝完或失敗都刪掉。
+  刪資料夾一律用 `yeephub/fsutil.py` 的 `rmtree`，不要用 `shutil.rmtree(..., ignore_errors=True)`：Windows 上 git 的檔案是唯讀的，後者會默默刪不乾淨。
 - **更新相關的東西都要寫進 repo**：改到更新流程（`tools/receive.py`、`收更新.bat`、版本號、release.json）時，
   同時更新 `發佈與更新.md`、README 的「怎麼更新」和 `docs/worklog.md`；每一版的 release.json 要寫給使用者看的更新說明（Yeep Hub 會顯示）。
 - **會在量測電腦上跑：Python 3.9 起都要能跑**（qcodes 0.38.1 + Python 3.9）。不能用 match、`X | Y` 型別等新語法（測試會檢查）。

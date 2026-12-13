@@ -36,6 +36,7 @@
   `installer.py`、`signing.py` 之後適合搬進 yeep-core（LowTempAnalysis 的 lta/signing.py 也能一起換成共用的）。
 - **multi-chat 規則**寫進 CLAUDE.md。這一版**沒有推 `claim/v0.1.0`**：repo 原本是空的，第一個推上去的分支會變成 GitHub 的預設分支，
   所以第一版直接推 pending；之後的版本照規則先推 claim/。
+- 第二個 commit：雲端 Windows 測試留下 5 個暫存資料夾（收更新測試用的 git repo，裡面的檔案是唯讀，`shutil.rmtree(ignore_errors=True)` 刪不掉）。新增 `yeephub/fsutil.py` 的 `rmtree`（先拿掉唯讀再刪，刪不掉重試），測試、示範資料、安裝程式的還原備份都改用它，並加測試。
 - 測試：tests/（config、sources、installer＋簽章、hub 流程、procs／store／estimate／owner／net、視窗、收更新（用暫存的 git repo）、repo 規則、暫存清理）；網站 `tests/site.test.js`、雲端截圖 `tests/site_shots.js`。
 - 還沒做：
   - 網站卡片的截圖（`apps.json` 的 `screenshot` 欄位已經支援，放 `docs/screens/<id>.png` 再填進去）。
