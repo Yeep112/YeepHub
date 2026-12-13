@@ -1,6 +1,6 @@
 # 截圖：幫每個軟體拍一張介面截圖（Yeep Hub 卡片和網站用）。
-# 什麼時候跑：在 Actions → 截圖 → Run workflow；或推到 pending 的 commit 訊息裡有 [shots]。
-# 其他推送這個工作會顯示「略過」（收更新把略過當成沒問題）。拍不到也不會變成失敗，不擋收更新。
+# 什麼時候跑：在 Actions → 截圖 → Run workflow；或推到 pending 的 commit 第一行（Summary）有 [shots]。
+# 內文裡提到 [shots] 不算。其他推送「拍截圖」會顯示「略過」（收更新把略過當成沒問題）。拍不到也不會變成失敗，不擋收更新。
 # 拍好之後：python tools/shots_from_log.py <這個工作的 log> 把圖放進 docs/shots，再看過一次才 commit。
 name: 截圖
 
@@ -19,9 +19,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gate:
+    name: 要不要拍
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          first=$(printf '%s\n' "$MESSAGE" | head -n 1)
+          if [ "$EVENT" = "workflow_dispatch" ] || [[ "$first" == *"[shots]"* ]]; then run=true; else run=false; fi
+          echo "commit 第一行：$first → 拍：$run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   shots:
     name: 拍截圖
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[shots]')
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     env:

@@ -1,0 +1,231 @@
+"""AI 可以用的工具。每個工具：perm（read 只看 / write 操作，只有擁有者的電腦能用）、說明、參數、run(ctx, args)。
+
+操作類的工具只做「按 Yeep Hub 上同一個按鈕」：按鈕現在不能按（灰色）就不做，並說明原因。
+收更新（receive_update）跟你按「收更新」一模一樣：先跳確認視窗，確定後開收更新視窗，
+發佈前還要你在那個視窗按 Y。AI 沒辦法替你按確定、也沒辦法替你按 Y。
+"""
+import json
+import time
+
+
+class ToolError(Exception):
+    pass
+
+
+NOT_OWNER = ("這台電腦不是軟體擁有者的電腦：AI 只能看（軟體清單、版本、更新、紀錄），"
+             "不能打開軟體、不能收更新，也不能改任何東西。更新只有擁有者本人能收。")
+
+
+def _text(obj):
+    if isinstance(obj, str):
+        return [{"type": "text", "text": obj}]
+    return [{"type": "text", "text": json.dumps(obj, ensure_ascii=False, indent=1)}]
+
+
+def _when(ts):
+    if not ts:
+        return None
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+
+
+def _find(ctx, args):
+    """app_id 可以是 id（magictool）或名字（Magic Tool），大小寫、空白不管。"""
+    key = str(args.get("app_id") or "").strip()
+    if not key:
+        raise ToolError("要給 app_id（用 get_state 看有哪些）")
+    norm = key.lower().replace(" ", "")
+    for app in ctx.hub.apps():
+        if norm in (app["id"].lower(), app["name"].lower().replace(" ", "")):
+            return app
+    ids = "、".join(a["id"] for a in ctx.hub.apps())
+    raise ToolError(f"找不到「{key}」。有的軟體：{ids}")
+
+
+def _card_text(card):
+    try:
+        return card.msg.cget("text") or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def app_state(win, app, detail=False):
+    hub = win.hub
+    v = hub.view(app)
+    card = win.cards.get(app["id"])
+    pub = v.get("published") or {}
+    out = {"id": app["id"], "name": app["name"], "group": app.get("group"),
+           "pinned": app["id"] in hub.pins(), "role": app.get("role") or "app",
+           "installed": bool(v.get("is_installed")), "installed_version": v.get("installed"),
+           "folder": hub.display_folder(v.get("folder")) if v.get("folder") else None,
+           "latest_version": pub.get("version"), "latest_date": pub.get("date") or None,
+           "update_available": bool(v.get("update")), "skipped_version": v.get("skipped"),
+           "checked_at": _when(v.get("checked_at")),
+           "busy": bool(card is not None and card.busy),
+           "activity": (card.activity if card is not None else None) or None,
+           "card_message": _card_text(card) if card is not None else ""}
+    if card is not None:
+        out["open_button"] = bool(card.open_btn is not None and not card.open_btn.instate(["disabled"]))
+    if v.get("owner"):
+        pend = v.get("pending")
+        out["owner_dev_folder"] = True
+        out["pending"] = None if not pend or pend.get("same_as_main") else {
+            "version": pend.get("version"), "cloud_tests": pend.get("ci_state"), "cloud_tests_text": pend.get("ci_text"),
+            "can_receive": bool(v.get("can_receive")), "note": v.get("receive_note") or ""}
+        if card is not None:
+            out["receive_button"] = bool(card.receive_btn is not None and not card.receive_btn.instate(["disabled"]))
+    if detail:
+        out["release_notes"] = pub.get("notes") or []
+        out["history"] = (pub.get("history") or [])[:10]
+        out["repo"] = f"https://github.com/{app['repo']}"
+        out["entries"] = [{"label": e.get("label"), "note": e.get("note")} for e in app.get("entries", [])]
+        fail = getattr(card, "fail", None) if card is not None else None
+        if fail:
+            out["last_open_failed"] = {"exit_code": fail.get("code"), "log_tail": fail.get("tail")}
+        out["receive_log"] = [_log_line(hub, r) for r in hub.receive_log() if r.get("app") == app["id"]][-5:]
+    return out
+
+
+def _log_line(hub, r):
+    try:
+        name = hub.app(r.get("app"))["name"]
+    except KeyError:
+        name = r.get("app")
+    return {"app": name, "version": r.get("version"), "at": _when(r.get("at")),
+            "result": "已發佈" if r.get("done") else "沒有發佈（原因在收更新視窗最後幾行）",
+            "seconds": r.get("secs")}
+
+
+def state(win):
+    hub = win.hub
+    from .. import __version__
+    return {"hub": hub.name, "version": __version__,
+            "owner_computer": bool(hub.ai_owner), "status_line": _safe(lambda: win.status.cget("text")),
+            "apps": [app_state(win, a) for a in hub.apps()]}
+
+
+def _safe(fn):
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+# ---- 只看 ----
+def t_get_state(ctx, args):
+    return _text(ctx.main(lambda: state(ctx.win)))
+
+
+def t_get_app(ctx, args):
+    def go():
+        return app_state(ctx.win, _find(ctx, args), detail=True)
+    return _text(ctx.main(go))
+
+
+def t_receive_log(ctx, args):
+    def go():
+        hub = ctx.hub
+        rows = hub.receive_log()
+        if args.get("app_id"):
+            aid = _find(ctx, args)["id"]
+            rows = [r for r in rows if r.get("app") == aid]
+        if not rows:
+            return "還沒有收更新的紀錄（從 Yeep Hub 按過「收更新」之後才有）。"
+        return [_log_line(hub, r) for r in rows[-10:]]
+    return _text(ctx.main(go))
+
+
+def t_open_log(ctx, args):
+    from .. import procs
+
+    def go():
+        app = _find(ctx, args)
+        path = ctx.hub.log_path(app["id"], new=False)
+        n = max(5, min(200, int(args.get("lines") or 40)))
+        text = procs.tail(path, n)
+        return text or f"{app['name']} 還沒有開啟紀錄（從 Yeep Hub 打開過一次之後才有），或紀錄是空的。"
+    return _text(ctx.main(go))
+
+
+def t_check_updates(ctx, args):
+    def go():
+        win = ctx.win
+        if win.check_btn.instate(["disabled"]):
+            return "正在檢查更新中，過一下再用 get_state 看結果。"
+        win.start_refresh(auto=False)
+        return "已經按下「檢查更新」，過幾秒再用 get_state 看結果。"
+    return _text(ctx.main(go))
+
+
+# ---- 操作（只有擁有者的電腦）----
+def t_open_app(ctx, args):
+    def go():
+        app = _find(ctx, args)
+        card = ctx.win.cards.get(app["id"])
+        if card is None or card.open_btn is None:
+            raise ToolError(f"{app['name']} 沒有「開啟」按鈕")
+        if card.open_btn.instate(["disabled"]):
+            raise ToolError(f"{app['name']} 的「開啟」現在不能按（還沒安裝，或正在更新）")
+        card.on_open()
+        return f"已經按下 {app['name']} 的「開啟」：會在背景打開，視窗幾秒內出現。打不開時用 get_app 看原因。"
+    return _text(ctx.main(go))
+
+
+def t_receive_update(ctx, args):
+    def go():
+        app = _find(ctx, args)
+        hub = ctx.hub
+        if not hub.owners.get(app["id"]):
+            raise ToolError(f"這台電腦沒有 {app['name']} 的開發資料夾，不能收它的更新")
+        card = ctx.win.cards.get(app["id"])
+        if card is None or card.receive_btn is None:
+            raise ToolError(f"{app['name']} 目前沒有 Claude 準備好、還沒收的版本")
+        if card.receive_btn.instate(["disabled"]):
+            why = (card.v or {}).get("receive_note") or ("正在忙" if card.busy else "")
+            raise ToolError(f"{app['name']} 的「收更新」現在不能按" + (f"：{why}" if why else ""))
+        card.on_receive()                       # 跟你按一樣：先跳確認視窗
+        if card.busy:
+            return (f"使用者在確認視窗按了確定，{app['name']} 的收更新視窗已經打開。發佈前要使用者自己在那個視窗按 Y；"
+                    "跑完 Yeep Hub 會更新卡片。之後用 get_receive_log 看結果。")
+        return f"使用者在確認視窗按了取消：{app['name']} 沒有收更新。"
+    return _text(ctx.main(go, timeout=600))
+
+
+def _schema(props=None, required=()):
+    return {"type": "object", "properties": props or {}, "required": list(required), "additionalProperties": False}
+
+
+APP_ID = {"app_id": {"type": "string", "description": "軟體的 id（例如 magictool）或名字（get_state 列出的）"}}
+
+TOOLS = {
+    "get_state": {"perm": "read", "run": t_get_state, "schema": _schema(),
+                  "desc": "Yeep Hub 目前的畫面：每個軟體裝了哪一版、最新版、有沒有更新、正在做什麼、卡片上的訊息；"
+                          "擁有者的電腦上還有 Claude 準備好、還沒收的版本和雲端測試結果。"},
+    "get_app": {"perm": "read", "run": t_get_app, "schema": _schema(APP_ID, ["app_id"]),
+                "desc": "一個軟體的詳細資料：這版改了什麼、以前的版本、上次打不開的原因、收更新紀錄。"},
+    "get_receive_log": {"perm": "read", "run": t_receive_log,
+                        "schema": _schema({"app_id": dict(APP_ID["app_id"], description="只看這個軟體（可以不填）")}),
+                        "desc": "最近從 Yeep Hub 收更新的紀錄（哪一版、有沒有發佈、花多久）。"},
+    "get_open_log": {"perm": "read", "run": t_open_log,
+                     "schema": _schema(dict(APP_ID, lines={"type": "integer", "description": "最後幾行（預設 40）"}),
+                                       ["app_id"]),
+                     "desc": "一個軟體上次從 Yeep Hub 打開時的輸出紀錄最後幾行（打不開時看錯誤訊息）。"},
+    "check_updates": {"perm": "read", "run": t_check_updates, "schema": _schema(),
+                      "desc": "按「檢查更新」，到 GitHub 看各軟體有沒有新版（不會下載、不會安裝）。"},
+    "open_app": {"perm": "write", "run": t_open_app, "schema": _schema(APP_ID, ["app_id"]),
+                 "desc": "按某個軟體的「開啟」（跟使用者自己按一樣，在背景打開）。只有擁有者的電腦、使用者開放操作時能用。"},
+    "receive_update": {"perm": "write", "run": t_receive_update, "confirms": True,
+                       "schema": _schema(APP_ID, ["app_id"]),
+                       "desc": "按某個軟體的「收更新」（只有擁有者的電腦能用）。跟使用者自己按一模一樣：會先跳確認視窗，"
+                               "確定後開收更新視窗，發佈前要使用者自己按 Y。雲端測試沒過時按鈕不能按，這個工具也不會做。"},
+}
+
+
+def specs(perm, owner):
+    """給 AI 看的工具清單。不是擁有者、或只開放「只能看」時，只列出看的工具。"""
+    out = []
+    for name, t in TOOLS.items():
+        if t["perm"] == "write" and (not owner or perm == "read"):
+            continue
+        out.append({"name": name, "description": t["desc"], "inputSchema": t["schema"],
+                    "annotations": {"readOnlyHint": t["perm"] == "read"}})
+    return out

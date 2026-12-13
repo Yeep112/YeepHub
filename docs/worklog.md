@@ -10,7 +10,46 @@
 
 ---
 
-## v0.3.0（2026-12-13）— 工作列自己一格、Inspectr 截圖、截圖工具進 repo｜狀態：已推 pending
+## v0.4.0（2026-12-14）— 常用列、四種外觀、動態島、自己的圖片、工作列最近用過、AI 連線、修收更新誤判｜狀態：已推 pending
+
+使用者提的（2026-12-13，都經過主對話轉來）：
+v0.3.0 報告的 5 項（重拍 Yeep Hub 截圖、拍照模式用簡短路徑、舊捷徑提醒、工作列右鍵最近用過、`[shots]` 只看第一行）；
+「介面像 Tallomi 一樣可以放圖片影片、卡片再美觀（日式動漫風、韓風）、最上面一列釘選常用的軟體、想想怎麼更吸引人」；
+「卡片可以用漸層色、動態島」；LowTempAnalysis 收更新後卡片說「pending 還在」；
+「讓 AI 看得到、操作這個軟體，跟其他一樣」，接著更正：「所有的更新都只有擁有者，也就是我才可以更新，使用者的 AI 只能閱讀」。
+接在 v0.3.0（main = pending = 0dce1bd）後面，沒有別的對話在改 YeepHub。
+
+- **常用列**（`gui.DockTile`、`HubWindow.draw_dock`、`hub.move_pin`）：釘選的軟體放在標題下面一列，點一下打開（裝了才開，沒裝跳到卡片），
+  右鍵：打開／跳到卡片／往前移／往後移／取消釘選。名字依視窗寬度截短，狀態點（有更新、沒裝、等你收）。分組裡不再有「釘選」區。
+- **外觀**（`THEMES`、`THEME_ORDER`、「✿ 外觀」選單）：清爽、深色、日系動漫（粉紫漸層＋星星）、韓系（奶茶色＋圓點），存在 ui.theme。
+  卡片頂端一條軟體顏色→主題色的漸層（忙的時候變進度條）。裝飾都是程式畫的（`looks.draw_deco`），不用任何圖片素材。
+- **動態島**（`looks.Island`）：標題列的黑色膠囊，平常是狀態一行；下載、收更新、打開時顯示每一件事和進度，滑過去展開、寬度有動畫。
+- **自己的圖片**（`media.py`、`looks.Picture`、`looks.Anim`）：標題列、每張卡片都能換成自己的 PNG／GIF（GIF 會動，最多 90 張、20 MB），
+  JPG／WebP／BMP 要有 Pillow（沒有就說明）。影片（mp4 等）Tk 放不了：說明可以用免費的 ScreenToGif 轉成 GIF。
+  圖片複製到 `%LOCALAPPDATA%\YeepHub\media`，repo 不放任何有著作權的圖片。測試用 `demo.demo_gif()` 自己產生 GIF。
+- **工作列最近用過**（`jumplist.py`、`jumplist.ps1`）：打開軟體後在背景更新 Windows 的跳躍清單；點了用 `YeepHub.pyw --open <id>` 在背景打開，不開 Hub 視窗；
+  打不開才開視窗並在卡片寫原因。示範資料不碰真的清單。
+- **舊捷徑提醒**（`shortcuts.py` 直接讀 .lnk，只讀不改）：打開時檢查桌面、開始功能表、工作列釘選的捷徑有沒有帶 AppUserModelID，沒有就在上面提醒，「重建捷徑」／「不再提醒」。
+- **截圖**：拍照模式卡片顯示 apps.json 的預設資料夾（`demo.short_paths`），不露出暫存路徑；`shots.yml` 加 `gate` 工作，只看 commit 第一行有沒有 `[shots]`；
+  capture_shots 另外印四種外觀的預覽（`preview-yeephub-<外觀>.png`，給回報用，不放進 repo）。
+- **修收更新誤判**（`sources.already_released`、`net.compare`）：LowTempAnalysis 發佈時在 pending 上面多一個「vX 簽章」commit 才放上 main，pending 不刪；
+  舊版只比 sha，以為還沒收（12/13 使用者收 v2.51.0 後看到「pending 還在」，其實已發佈：main 048816d 在 pending 679cee4 上面）。
+  現在 sha 不同時問 GitHub compare（同一組只問一次），pending 落後或等於 main 就算發佈過了；問不到就照舊只比 sha。
+- **收更新視窗留著**（`owner.receive_command`）：Windows 改成 `cmd /d /s /c "call "<bat>" & echo. & echo 收更新結束… & pause >nul"`，
+  bat 本身還是不帶參數；跑完印一行、按任意鍵才關，沒發佈時看得到原因。卡片訊息也改成說「原因在收更新視窗最後幾行」。收更新紀錄存在 state.json 的 receive_log（最近 20 筆）。
+- **AI 連線**（`yeephub/ai/`，照 LowTempAnalysis 的 lta/ai）：
+  - `bridge.py`：只聽 127.0.0.1、每次開啟新的隨機金鑰（`ai_bridge.json`，Yeep Hub 資料夾），預設關閉；標題列「AI 連線」開／關，關掉 Yeep Hub 就斷。
+  - `mcp_server.py`：`python -m yeephub mcp`（stdio MCP），「加進 Claude Desktop」（先備份 .bak，保留其他設定）、「複製 Claude Code 指令」。
+  - `tools.py`：只看的有 get_state、get_app、get_receive_log、get_open_log、check_updates；操作的有 open_app、receive_update。
+  - **只有擁有者的電腦能操作**（使用者 12/13）：`hub.ai_owner` = 有開發資料夾，而且有一個軟體的發佈私鑰是真的（`owner.key_verified`：私鑰算出的公鑰要等於 apps.json 的公鑰，
+    跟 LowTempAnalysis 的 `is_owner` 一樣；私鑰只在這台電腦讀、不存不傳）。不是擁有者：工具清單沒有操作類、呼叫也會被擋、權限固定「只能看」。
+    擁有者：只能看／每次先問／不用問。操作都是按同一個按鈕：按鈕灰色就不做；收更新一樣跳確認視窗，發佈前要使用者在收更新視窗按 Y（AI 不能代替）。
+  - 測試 `tests/test_ai.py`：RFC 8032 公鑰、假金鑰不算、非擁有者不能收更新也不能打開（經過真的本機連線和 MCP）、權限三種、金鑰錯誤 403、
+    `python -m yeephub mcp`、Claude Desktop 設定保留其他伺服器；真的開視窗從另一個執行緒呼叫工具（非擁有者被擋、擁有者按確定／取消、灰色按鈕不做）。
+- 規則寫進 CLAUDE.md 第 6、16～19 條；README、發佈與更新.md 補說明。
+- 還沒做：AI 看畫面截圖（Tk 沒有內建截圖，要 Pillow 或 Windows API）、影片（Tk 放不了）。
+
+## v0.3.0（2026-12-13）— 工作列自己一格、Inspectr 截圖、截圖工具進 repo｜狀態：已發佈（使用者 12/13 收了）
 
 使用者說（2026-12-13）：把 v0.2.0 報告裡「還可以改進的地方」直接做成下一版。接在 v0.2.0 後面（v0.2.0 已推 pending、使用者還沒收，pending 只疊不蓋）。
 沒推 `claim/v0.3.0`：這個環境刪不掉 GitHub 的分支（`claim/v0.2.0`、`shots/1` 還留著，請使用者在 Branches 頁刪），只有這一個對話在改 YeepHub。
@@ -31,7 +70,7 @@
 - **Inspectr 截圖**：`docs/shots/inspectr.png` 換成有量測清單的畫面（第一個 commit 帶 `[shots]`，雲端 Windows 拍了全部 7 張，都看過；只換 Inspectr，其他和 v0.2.0 的一樣就沒換）。
 - 規則寫進 CLAUDE.md 第 14、15 條；README、發佈與更新.md 加工作列和重拍截圖的說明。
 
-## v0.2.0（2026-12-13）— 背景開啟、修收更新、新介面｜狀態：已推 pending（還沒收，v0.3.0 疊在後面，一起收）
+## v0.2.0（2026-12-13）— 背景開啟、修收更新、新介面｜狀態：已發佈（和 v0.3.0 一起收）
 
 使用者提的（2026-12-13）：開軟體會一起跳出黑色執行視窗；介面太單調，要美觀、實用、有新意；卡片放各軟體截圖；下載到一半可以取消；
 Inspectr、Notebook Launcher 按「收更新」失敗（無法處理 MaxWaitSeconds 參數）；以後軟體會越來越多，要注意排版。

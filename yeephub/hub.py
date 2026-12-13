@@ -37,6 +37,7 @@ class Hub:
         self.later = set()                  # 「稍後」：這次打開 Yeep Hub 不再提醒
         self.last_offline = False
         self.owners = {a["id"]: owner.detect(a, self.exists) for a in self.apps()}
+        self._ai_owner = None
 
     # ---- 清單 ----
     @property
@@ -53,6 +54,18 @@ class Hub:
     def owner_mode(self):
         return any(self.owners.values())
 
+    @property
+    def ai_owner(self):
+        """AI 連線用的「擁有者的電腦」：有開發資料夾，而且有一個軟體的發佈私鑰是真的（見 owner.key_verified）。
+        只有這樣 AI 才能打開軟體、收更新；其他電腦的 AI 只能看。算一次就記住（私鑰換了要重開 Yeep Hub）。"""
+        if self._ai_owner is None:
+            self._ai_owner = self.owner_mode and any(owner.key_verified(a, self.exists) for a in self.apps())
+        return self._ai_owner
+
+    def receive_log(self):
+        """最近的收更新紀錄（新的在後面）：[{app, version, at, done, secs}]。"""
+        return list(self.store.section("receive_log").get("items", []))
+
     def offline_mode(self):
         if self._offline_mode is not None:
             return self._offline_mode
@@ -62,6 +75,14 @@ class Hub:
             return False
 
     # ---- 安裝資料夾 ----
+    folder_alias = None   # {真的資料夾: 顯示的文字}；只有截圖模式用（顯示簡短的示範路徑）
+
+    def display_folder(self, path):
+        """卡片上顯示的資料夾文字。"""
+        if path and self.folder_alias:
+            return self.folder_alias.get(os.path.normcase(os.path.abspath(path)), path)
+        return path
+
     def folder(self, app):
         chosen = self.store.section("dirs").get(app["id"])
         if chosen:
@@ -365,6 +386,19 @@ class Hub:
         self.store.save()
         return app_id in pins
 
+    def move_pin(self, app_id, delta):
+        """常用列的順序：往前（-1）或往後（+1）移一格。"""
+        ui = self.store.section("ui")
+        pins = list(ui.get("pins", []))
+        if app_id not in pins:
+            return pins
+        i = pins.index(app_id)
+        j = min(len(pins) - 1, max(0, i + delta))
+        pins.insert(j, pins.pop(i))
+        ui["pins"] = pins
+        self.store.save()
+        return pins
+
     def ui_get(self, key, default=None):
         return self.store.section("ui").get(key, default)
 
@@ -385,7 +419,11 @@ class Hub:
         done = bool(before) and (not after or bool(after.get("same_as_main")))
         if done:
             self.store.add_timing(app_id, "receive_s", secs)
-            self.store.save()
+        items = self.store.section("receive_log").setdefault("items", [])
+        items.append({"app": app_id, "version": (before or {}).get("version"), "at": time.time(), "done": done,
+                      "secs": round(secs, 1), "still_pending": bool(after and not after.get("same_as_main"))})
+        del items[:-20]
+        self.store.save()
         return done, secs
 
 

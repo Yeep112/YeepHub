@@ -103,6 +103,150 @@ class GuiTest(unittest.TestCase):
             root.destroy()
             demo.cleanup(d)
 
+    # ---- v0.4.0：外觀、常用列、自己的圖片、動態島、舊捷徑提醒 ----
+    def _win(self, owner_mode=False, **ui):
+        from yeephub import demo, gui
+        hub, d = demo.make(owner_mode=owner_mode)
+        for k, v in ui.items():
+            hub.ui_set(k, v)
+        root = tk.Tk()
+        root.geometry("1100x760")
+        win = gui.HubWindow(root, hub)
+        gui._pump(root)
+
+        def done():
+            win.close()
+            root.destroy()
+            demo.cleanup(d)
+        self.addCleanup(done)
+        return hub, d, root, win
+
+    def test_every_style_builds(self):
+        from yeephub import gui
+        hub, _d, root, win = self._win()
+        for key, _name in gui.THEME_ORDER:
+            win.set_theme(key)
+            gui._pump(root)
+            self.assertEqual(win.theme, key)
+            self.assertEqual(hub.ui_get("theme"), key)
+            box = win.island.box()
+            self.assertIsNotNone(box)
+            self.assertGreaterEqual(box[0], 0)
+            self.assertLessEqual(box[2], win.header.winfo_width())
+        win.toggle_theme()
+        self.assertEqual(win.theme, "dark")
+        win.toggle_theme()
+        self.assertEqual(win.theme, "light")
+
+    def test_dock_pin_open_move_unpin(self):
+        from yeephub import gui
+        hub, _d, root, win = self._win()
+        self.assertIsNone(win.dock_tiles)                 # 還沒釘：顯示提示
+        win.cards["magpie"].on_pin()
+        win.cards["magictool"].on_pin()
+        gui._pump(root)
+        self.assertEqual([t.app["id"] for t in win.dock_tiles.items], ["magpie", "magictool"])
+        self.assertEqual(win.cards["magpie"].pin_btn.cget("text"), "★")
+        win.move_pin("magictool", -1)
+        self.assertEqual([t.app["id"] for t in win.dock_tiles.items], ["magictool", "magpie"])
+        self.assertEqual(hub.pins(), ["magictool", "magpie"])
+        opened = []
+        win.open_app = lambda card: opened.append(card.app["id"])
+        win.search.set("tallomi")                         # 被搜尋藏起來的也打得開
+        gui._pump(root)
+        win.dock_open("magpie")
+        self.assertEqual(opened, ["magpie"])
+        self.assertEqual(win.search.get(), "")
+        win.unpin("magpie")
+        self.assertEqual([t.app["id"] for t in win.dock_tiles.items], ["magictool"])
+        self.assertEqual(win.cards["magpie"].pin_btn.cget("text"), "☆")
+        # 釘選的卡片還是在自己的組裡（不再另外有一組「釘選」）
+        self.assertNotIn(gui.PINNED, [g for g, _l, _a in win.groups()[0]])
+
+    def test_own_pictures_animated(self):
+        from yeephub import demo, gui, media
+        hub, d, root, win = self._win()
+        gif = demo.demo_gif(os.path.join(d, "pics", "a.gif"), frames=3)
+        self.assertIsNone(win.set_header_picture(gif))
+        gui._pump(root)
+        saved = hub.ui_get("header_pic")
+        self.assertTrue(saved.startswith(media.folder(hub.data_dir)))
+        pic = win.header_picture()
+        self.assertTrue(pic.ok and pic.animated)
+        self.assertEqual(len(pic.frames), 3)
+        self.assertIsNotNone(win._hdr_anim)
+        self.assertEqual(len(win.header.find_withtag("hdrpic")), 1)
+        self.assertIsNone(win.set_card_picture("magpie", gif))
+        card = win.cards["magpie"]
+        card.fit()
+        gui._pump(root)
+        self.assertIsNotNone(card._anim)
+        self.assertTrue(str(card.thumb.cget("image")))
+        self.assertIn("用回軟體截圖", [it[0] for it in card.more_items() if it])
+        video = os.path.join(d, "pics", "clip.mp4")
+        open(video, "wb").close()
+        self.assertIn("GIF", win.set_card_picture("magpie", video))
+        self.assertIsNone(win.set_card_picture("magpie", None))
+        self.assertNotIn("magpie", hub.ui_get("card_pics"))
+        self.assertIsNone(win.set_header_picture(None))
+        self.assertIsNone(win.header_picture())
+        self.assertFalse(os.path.exists(saved))
+
+    def test_island_shows_progress(self):
+        from yeephub import gui
+        hub, _d, root, win = self._win()
+        self.assertEqual(len(win.island.lines), 1)        # 平常：一行總覽
+        card = win.cards["magictool"]
+        card.busy = True
+        card.start_stage("download")
+        card.progress("download", 45, 100)
+        lines = win.island.lines
+        self.assertEqual(lines[0][0], "busy")
+        self.assertIn("Magic Tool", lines[0][1])
+        self.assertAlmostEqual(lines[0][2], 0.45)
+        other = win.cards["magpie"]
+        other.busy, other.activity = True, "打開中…"
+        win.island_changed()
+        self.assertEqual(len(win.island.lines), 2)
+        self.assertEqual(win.island.lines[1][2], None)
+        win.island._hover(True)
+        gui._pump(root)
+        self.assertGreater(win.island.height(), win.island.base_h)
+        card.set_busy(False)
+        other.set_busy(False)
+        win.show_flash("Magpie 已在背景打開")
+        self.assertEqual(win.island.lines, [("done", "Magpie 已在背景打開", None)])
+        win._end_flash()
+        self.assertEqual(len(win.island.lines), 1)
+        self.assertNotEqual(win.island.lines[0][0], "done")
+
+    def test_old_shortcut_notice(self):
+        from yeephub import gui
+        hub, _d, root, win = self._win()
+        self.assertIsNone(win.check_shortcuts(platform="linux"))   # 只有 Windows 才看
+        result = {"old": [("desktop", "C:\\Users\\x\\Desktop\\Yeep Hub.lnk")], "pinned": True, "found": 1}
+        win.check_shortcuts(result=result, platform="win32")
+        gui._pump(root)
+        self.assertTrue(win.notice.winfo_ismapped())
+        texts = [str(w.cget("text")) for w in _all(win.notice) if w.winfo_class() == "Label"]
+        self.assertTrue(any("重建捷徑" in t for t in texts))
+        win.stop_shortcut_nag()
+        gui._pump(root)
+        self.assertFalse(win.notice.winfo_ismapped())
+        self.assertEqual(hub.ui_get("shortcut_nag"), "off")
+        win.check_shortcuts(result=result, platform="win32")
+        self.assertIsNone(win.notice_state)                # 說了不再提醒就不提醒
+
+    def test_shot_mode_shows_short_paths(self):
+        from yeephub import demo, gui
+        hub, _d, root, win = self._win()
+        hub.folder_alias = demo.short_paths(hub)
+        win.refresh_cards()
+        gui._pump(root)
+        texts = [str(w.cget("text")) for w in _all(win.cards["magictool"]) if w.winfo_class() == "Label"]
+        self.assertFalse(any("yeephub-demo" in t for t in texts), texts)
+        self.assertTrue(any(t.startswith("D:") or t.startswith("C:") for t in texts), texts)
+
 
 def _all(w):
     for c in w.winfo_children():

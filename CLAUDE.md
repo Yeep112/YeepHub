@@ -47,8 +47,9 @@
 4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
 5. **簽章**：LowTempAnalysis 的公鑰以電腦上已經裝的那一份為準，第一次才用 apps.json 寫的；下載的 zip 自己帶的公鑰不算。
    Yeep Hub 只驗證、不簽章；**私鑰永遠不離開使用者電腦**，不要索取、不要上傳。
-6. **擁有者模式**只看檔案在不在（開發資料夾、收更新 bat、簽章金鑰檔），**不讀金鑰內容、不要密碼**。「收更新」就是在新視窗執行那個資料夾的收更新 bat。
-   雲端測試沒過時按鈕不能按。
+6. **擁有者模式**（收更新按鈕）只看檔案在不在（開發資料夾、收更新 bat、簽章金鑰檔），不要密碼。「收更新」就是在新視窗執行那個資料夾的收更新 bat。
+   雲端測試沒過時按鈕不能按。pending 已經包含在 main 裡（LowTempAnalysis 發佈時 main 多一個簽章 commit）就算發佈過了（`sources.already_released`）。
+   唯一會讀金鑰內容的地方是 AI 連線的擁有者判斷（第 18 條）：只在這台電腦算公鑰比對，不存、不傳、不印。
 7. 不放個人資料（公開 repo）：`owner_profile.json`、`credentials.json`、`token.json`、`.db`、備份永遠不進 repo（測試會檢查）。
 8. **網站**：沒有帳號、不收集任何資料；所有從 GitHub 讀到的文字都先跳脫（`esc`），連結只接受 https；圖只接受 https 或網站自己的 `icons/`、`shots/` 簡單路徑（`assetUrl`）。
 9. 畫面改了要跑排版自我測試（`python YeepHub.pyw --selftest`；雲端會在 Windows、Mac、Linux 跑並上傳截圖），不能有東西被切掉，放不下的要能捲動。
@@ -61,7 +62,7 @@
 10. 測試不能連網（`YEEPHUB_TEST_NO_NETWORK`），不能碰使用者真的軟體或正在跑的程式。
 11. **打開軟體不跳黑色視窗**：Windows 用 `cmd /d /c <bat>` 加 `CREATE_NO_WINDOW`，輸出寫到 `logs/`；20 秒內結束就在卡片上顯示「開啟失敗」和紀錄最後幾行，
     另外給「用一般視窗開」。**不要用 `start`**：`start` 會把第一個加引號的字串當成視窗標題，沒加引號時後面的字全部變成 bat 的參數。
-12. **收更新不帶任何參數**：就是在新視窗跑 `cmd /d /c <收更新.bat>`（跟雙擊一樣）。別的軟體的收更新會把 `%*` 傳給 PowerShell，多一個字就會失敗。
+12. **收更新不帶任何參數**：就是在新視窗跑那個收更新 bat（`call "<bat>"`，後面不加任何字，跟雙擊一樣；見第 19 條）。別的軟體的收更新會把 `%*` 傳給 PowerShell，多一個字就會失敗。
     `tests/test_launch.py` 檢查 apps.json 的每個軟體，並用 Inspectr／Notebook Launcher 一樣的 param 區塊在 Windows 真的跑；它們的 param 改了要同步更新 `tests/fixtures/receive_signature/`。
 13. **tkinter 小心**：繼承 Tk 元件的類別不能用 `self._w` 這種名字（那是 Tk 自己的元件路徑，蓋掉會出錯）；`after`／`after_idle` 排的工作在 `destroy()` 時要取消。
 14. **工作列身分**：Yeep Hub 用自己的 AppUserModelID（`yeephub.APP_ID` = `Yeep112.YeepHub`）。`gui.main()` 開 Tk 視窗**之前**呼叫 `taskbar.set_app_id()`，
@@ -71,14 +72,27 @@
     或 Actions → 截圖 → Run workflow（可以只拍幾個）；拍完 `python tools/shots_from_log.py <log>` 放進 docs/shots，**每張都打開看過**才 commit。
     截圖工作拍不到也不會失敗（不擋收更新）。加新軟體時在 `tools/capture_shots.py` 加一步（測試會檢查每個軟體都有）。
 
+16. **外觀**：四種（`THEMES`／`THEME_ORDER`：清爽、深色、日系動漫、韓系）。加新外觀要把 `THEMES` 的每個顏色都填好，自我測試每種外觀都會跑。
+    裝飾一律用程式畫（`looks.draw_deco`），**repo 不放任何有著作權的圖片、字型**；要放圖只用自己做的或授權清楚免費的。
+    使用者自己的圖片（標題列、卡片）只存在 `%LOCALAPPDATA%\YeepHub\media`，不進 repo。Tk 只能放 PNG／GIF（JPG 等要 Pillow，沒有就說明），**影片放不了**。
+17. **常用列和動態島**：釘選的軟體在標題下一列（`draw_dock`），名字依寬度截短；動態島（`looks.Island`）顯示進行中的工作。軟體再多、視窗再窄都不能被切掉（自我測試會量）。
+18. **AI 連線**（`yeephub/ai/`，跟 LowTempAnalysis 一樣的做法）：預設關閉、只聽 127.0.0.1、每次新的隨機金鑰。
+    **更新只有擁有者本人能收；其他人的電腦上 AI 只能看**（使用者 2026-12-13）。擁有者的電腦 = 有開發資料夾，而且有一個軟體的發佈私鑰是真的
+    （`owner.key_verified`）。不是擁有者：工具清單沒有操作類，呼叫也擋（`tests/test_ai.py` 檢查）。
+    操作類工具只能「按 Yeep Hub 上同一個按鈕」：按鈕灰色就不做，收更新一樣跳確認視窗、發佈前要使用者自己按 Y。**不要加 AI 能刪檔、執行任意指令、改設定或跳過確認的工具。**
+    加新工具時：只看的標 read，會改東西的標 write（自動變成只有擁有者能用），並加測試。
+19. **收更新視窗留著**：Windows 用 `cmd /d /s /c "call "<bat>" & echo. & echo 收更新結束… & pause >nul"`，bat 本身還是不帶參數（第 12 條）；
+    跑完要按任意鍵才關，沒發佈時看得到原因。
 
 ## 架構
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
 - `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它；`procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
+- `looks.py` 動態島、圖片、漸層、裝飾；`media.py` 使用者自己的圖片；`jumplist.py` 工作列最近用過；`shortcuts.py` 舊捷徑檢查；
+  `ai/` AI 連線（bridge、tools、mcp_server；`python -m yeephub mcp`）。
 - `docs/` 是網站（`app.js` 的純函式在 `tests/site.test.js` 測）。
-- 資料放在 `%LOCALAPPDATA%\YeepHub`（state.json、rollback/、downloads/）。
+- 資料放在 `%LOCALAPPDATA%\YeepHub`（state.json、rollback/、downloads/、logs/、media/、ai_bridge.json）。
 
 ## 發佈流程
 

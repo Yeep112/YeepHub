@@ -5,6 +5,8 @@
 log 取得方式：Actions → 截圖 → 點那一次 → 拍截圖 → 右上角齒輪 → Download log；
 或 gh api repos/Yeep112/YeepHub/actions/jobs/<job id>/logs > log.txt。
 只收 tools/capture_shots.py 印出來、名字是 <id>.png、640×400 的 PNG；其他一律不寫。
+名字是 preview-… 的是給人看的大張預覽（例如 Yeep Hub 各種風格），尺寸照標頭寫的；
+只有用 --only 指名時才寫出來（平常不會跑進 docs/shots）。
 """
 import base64
 import os
@@ -13,7 +15,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAMP = re.compile(r"^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z ")
-HEAD = re.compile(r"==SHOT ([a-z0-9][a-z0-9_\-]*)\.png 640x400 (\d+)==$")
+HEAD = re.compile(r"==SHOT ([a-z0-9][a-z0-9_\-]*)\.png (\d+)x(\d+) (\d+)==$")
+PREVIEW = "preview-"
 B64 = re.compile(r"[A-Za-z0-9+/=]+")
 
 
@@ -30,13 +33,16 @@ def extract(lines):
         line = STAMP.sub("", line.rstrip("\r\n"))
         m = HEAD.search(line)
         if m:
-            name, buf, want = m.group(1), [], int(m.group(2))
+            name, buf, want = m.group(1), [], int(m.group(4))
+            size = (int(m.group(2)), int(m.group(3)))
+            if size != (640, 400) and not name.startswith(PREVIEW):
+                name = None
             continue
         if line.endswith("==END=="):
             text = "".join(buf)
             if name and len(text) == want:
                 data = base64.b64decode(text)
-                if png_size(data) == (640, 400):
+                if png_size(data) == size and (size == (640, 400) or name.startswith(PREVIEW)):
                     found[name] = data
             name = None
             continue
@@ -64,6 +70,8 @@ def main(argv=None):
         shots = extract(f)
     if only:
         shots = {k: v for k, v in shots.items() if k in only}
+    else:
+        shots = {k: v for k, v in shots.items() if not k.startswith(PREVIEW)}
     if not shots:
         print("log 裡沒有找到截圖")
         return 1

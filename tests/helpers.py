@@ -82,7 +82,8 @@ class FakeNet:
     """假的 GitHub。refs={repo: {branch: sha}}, raw={(repo, ref, path): bytes}, releases={repo: [...]},
     runs={(repo, sha): [...]}, files={url: bytes}（下載用）。offline=True → 全部說沒網路。"""
 
-    def __init__(self, refs=None, raw=None, releases=None, runs=None, files=None, tree=None, offline=False):
+    def __init__(self, refs=None, raw=None, releases=None, runs=None, files=None, tree=None, offline=False,
+                 compare=None):
         self.refs_ = refs or {}
         self.raw_ = raw or {}
         self.releases_ = releases or {}
@@ -90,6 +91,7 @@ class FakeNet:
         self.files = files or {}
         self.tree = tree or {}
         self.offline = offline
+        self.compare_ = compare or {}
         self.calls = []
         self.api_calls = 0
 
@@ -119,6 +121,12 @@ class FakeNet:
     def check_runs(self, repo, sha):
         self._check(("runs", repo, sha))
         return self.runs_.get((repo, sha), [])
+
+    def compare(self, repo, base, head):
+        self._check(("compare", repo, base, head))
+        if (repo, base, head) not in self.compare_:
+            raise NetError("compare 404", status=404)
+        return self.compare_[(repo, base, head)]
 
     def tree_size(self, repo, sha):
         self._check(("tree", repo, sha))

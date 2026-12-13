@@ -31,6 +31,25 @@ def detect(app, exists=os.path.exists):
     return {"clone": clone, "receive": receive, "key": bool(key)}
 
 
+def key_verified(app, exists=os.path.exists):
+    """這台電腦有沒有這個軟體「真的」發佈私鑰：私鑰算出的公鑰要和 apps.json 寫的公鑰一樣
+    （只放一個同名的假檔案不算；跟 LowTempAnalysis 判斷擁有者的方式一樣）。
+    給 AI 連線判斷「是不是擁有者的電腦」用：只有擁有者的 AI 能打開軟體、收更新，其他人的 AI 只能看。
+    私鑰只在這台電腦上讀、算完就丟，不存、不傳出去。"""
+    own = app.get("owner") or {}
+    pub = (((app.get("published") or {}).get("signature")) or {}).get("pubkey")
+    path = config.expand(own.get("signing_key", ""))
+    if not pub or not path or not exists(path):
+        return False
+    from . import signing
+    try:
+        with open(path, encoding="utf-8") as f:
+            secret = signing.read_pubkey_text(f.read())      # 同樣是「第一個不是 # 的那行，32 bytes 的 hex」
+        return bool(secret) and signing.public_key(secret) == bytes.fromhex(pub)
+    except (OSError, ValueError):
+        return False
+
+
 def can_receive(pend):
     """(可以按嗎, 原因)。雲端測試沒過 → 不能按。"""
     if not pend:
@@ -49,17 +68,24 @@ def can_receive(pend):
     return True, ""
 
 
+RECEIVE_END = "===== 收更新結束。看完上面的訊息後，按任意鍵關閉這個視窗 ====="
+
+
 def receive_command(info, platform=None):
-    """收更新要跑的指令 → (指令清單, Popen 的額外參數)。
+    """收更新要跑的指令 → (指令, Popen 的額外參數)。
 
     只跑 bat 本身、不帶任何參數（跟你雙擊一樣）。v0.1.0 用 `start 收更新 /wait ...`：start 把沒加引號的
     「收更新」當成要執行的程式，後面的 /wait cmd /c ... 全部變成 bat 的參數，Inspectr、Notebook Launcher
     的收更新（PowerShell，會讀參數）就因為參數不對而停下來。
+
+    Windows 上 bat 跑完後視窗不會馬上關掉（v0.4.0）：多印一行「收更新結束」再等你按任意鍵，
+    沒發佈成功時看得到最後的訊息。cmd /s /c 會拿掉最外面一對引號，其他照原樣執行。
     """
     platform = platform or sys.platform
     bat = info["receive"]
     if platform.startswith("win"):
-        return ["cmd", "/d", "/c", bat], {"creationflags": CREATE_NEW_CONSOLE}
+        line = f'cmd /d /s /c "call "{bat}" & echo. & echo {RECEIVE_END} & pause >nul"'
+        return line, {"creationflags": CREATE_NEW_CONSOLE}
     if platform == "darwin":
         return ["open", "-W", "-a", "Terminal", bat], {}
     return ["bash", bat], {}

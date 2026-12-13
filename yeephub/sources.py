@@ -123,6 +123,22 @@ def published(app, net, platform="windows", sizes=None):
     raise NetError(f"不認得的發佈方式：{kind}")
 
 
+def already_released(net, repo, main, sha):
+    """pending 這一版是不是已經在 main 裡（發佈過了）。
+
+    LowTempAnalysis 發佈時會在 pending 上面多一個「vX 簽章」commit 才放上 main，pending 分支不刪：
+    main 和 pending 的 sha 不一樣，但 pending 已經包含在 main 裡。只比 sha 會以為還沒收（v0.3.0 的誤判）。
+    問 GitHub 比較兩個 commit：pending 落後或等於 main → 發佈過了。問不到（沒網路、額度用完）就只比 sha。"""
+    if not main or not sha:
+        return False
+    if main == sha:
+        return True
+    try:
+        return net.compare(repo, main, sha) in ("behind", "identical")
+    except NetError:
+        return False
+
+
 def pending(app, net):
     """Claude 準備好、還沒收的版本：None（沒有）或 {version, sha, ci_state, ci_text, ci_seconds}。
     ci_state：success（全部通過）/ running / failure / none（還沒紀錄）/ no_cloud（雲端額度用完，只有本機測過）。"""
@@ -142,7 +158,7 @@ def pending(app, net):
             text = None
         state, text_ci, secs = summarize_runs(net.check_runs(repo, sha))
         return {"version": read_version_from(text, src), "sha": sha, "ci_state": state, "ci_text": text_ci,
-                "ci_seconds": secs, "same_as_main": refs.get("main") == sha}
+                "ci_seconds": secs, "same_as_main": already_released(net, repo, refs.get("main"), sha)}
     if spec["kind"] == "tallomi_update_json":
         repo = app["repo"]
         refs = net.refs(repo)

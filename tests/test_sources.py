@@ -93,6 +93,41 @@ class PendingTest(unittest.TestCase):
         p = sources.pending(app, fake)
         self.assertEqual((p["version"], p["ci_state"], p["same_as_main"]), ("0.64.0", "failure", False))
 
+    def test_pending_already_in_main_counts_as_released(self):
+        """LowTempAnalysis：main 在 pending 上面多一個簽章 commit，pending 沒刪 → 算發佈過了（v0.3.0 誤判）。"""
+        app = app_cfg("lowtempanalysis")
+        repo = app["repo"]
+        src = app["owner"]["pending"]["version_from"]["file"]
+        base = dict(refs={repo: {"main": SHA_MAIN, "pending": SHA_PEND}},
+                    raw={(repo, SHA_PEND, src): rel("2.51.0")},
+                    runs={(repo, SHA_PEND): [{"name": "w", "status": "completed", "conclusion": "success"}]})
+        for status, released in (("behind", True), ("identical", True), ("ahead", False), ("diverged", False)):
+            fake = FakeNet(compare={(repo, SHA_MAIN, SHA_PEND): status}, **base)
+            self.assertEqual(sources.pending(app, fake)["same_as_main"], released, status)
+        # 問不到 GitHub（額度用完等）→ 只比 sha，當成還沒收，不會擋住真的新版
+        self.assertFalse(sources.pending(app, FakeNet(**base))["same_as_main"])
+        # 一樣的 sha 不用問
+        fake = FakeNet(refs={repo: {"main": SHA_PEND, "pending": SHA_PEND}}, raw=base["raw"], runs=base["runs"])
+        self.assertTrue(sources.pending(app, fake)["same_as_main"])
+        self.assertFalse([c for c in fake.calls if c[0] == "compare"])
+
+    def test_net_compare_asks_once(self):
+        from yeephub import net as netmod
+        seen = []
+
+        class R:
+            def __init__(self, b): self.b = b
+            def read(self): return self.b
+
+        def opener(req, timeout):
+            seen.append(req.full_url)
+            return R(b'{"status": "behind"}')
+        n = netmod.Net(opener=opener)
+        self.assertEqual(n.compare("Yeep112/X", "a" * 40, "b" * 40), "behind")
+        self.assertEqual(n.compare("Yeep112/X", "a" * 40, "b" * 40), "behind")
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0].endswith("/repos/Yeep112/X/compare/" + "a" * 40 + "..." + "b" * 40))
+
     def test_no_pending(self):
         fake = FakeNet(refs={"Yeep112/MagicTool": {"main": SHA_MAIN}})
         self.assertIsNone(sources.pending(app_cfg("magictool"), fake))

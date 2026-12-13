@@ -130,6 +130,17 @@ def keep(app_id, files, out):
     path = os.path.join(out, app_id + ".png")
     docs_image(files[0]).save(path, optimize=True)
     print_b64(app_id + ".png", path, DOCS_SIZE)
+    if app_id == "yeephub":
+        # 各種風格的大張預覽（給人看；shots_from_log 只有指名時才寫出來）
+        from PIL import Image
+        for f in files:
+            theme = os.path.splitext(os.path.basename(f))[0].replace("hub-", "")
+            prev = os.path.join(out, f"preview-yeephub-{theme}.png")
+            img = Image.open(f).convert("RGB")
+            if img.width > RAW_WIDTH:
+                img = img.resize((RAW_WIDTH, round(img.height * RAW_WIDTH / img.width)), Image.LANCZOS)
+            img.save(prev, optimize=True)
+            print_b64(os.path.basename(prev), prev, img.size)
     return True
 
 

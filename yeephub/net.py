@@ -5,6 +5,7 @@
   Net.raw(repo, ref, path)        分支或 commit 上的某個檔案（raw.githubusercontent.com，也不算額度）
   Net.releases(repo)              GitHub Releases（API）
   Net.check_runs(repo, sha)       雲端測試結果（API）→ summarize_runs
+  Net.compare(repo, base, head)   head 跟 base 比是 ahead / behind / identical / diverged（API；同一組只問一次）
   Net.tree_size(repo, sha)        那一版所有檔案加起來多大（API；同一個 sha 只問一次，結果存快取）
   Net.download(url, path, ...)    下載到檔案，邊下載邊算 SHA-256，回傳 (位元組, 秒)
 """
@@ -43,6 +44,7 @@ class Net:
         self.opener = opener or _default_opener
         self.user_agent = user_agent
         self.api_calls = 0
+        self._compare = {}
 
     def _open(self, url, timeout=15, accept=None):
         headers = {"User-Agent": self.user_agent, "Cache-Control": "no-cache"}
@@ -95,6 +97,14 @@ class Net:
     def check_runs(self, repo, sha):
         data = self.get_json(f"{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100")
         return data.get("check_runs", [])
+
+    def compare(self, repo, base, head):
+        """head 跟 base 比：ahead / behind / identical / diverged。sha 不會變，所以同一組只問 GitHub 一次。"""
+        key = (repo, base, head)
+        if key not in self._compare:
+            data = self.get_json(f"{API}/repos/{repo}/compare/{base}...{head}")
+            self._compare[key] = str(data.get("status", ""))
+        return self._compare[key]
 
     def tree_size(self, repo, sha):
         data = self.get_json(f"{API}/repos/{repo}/git/trees/{sha}?recursive=1")

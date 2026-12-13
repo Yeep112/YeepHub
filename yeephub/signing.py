@@ -102,6 +102,17 @@ def verify(public: bytes, msg: bytes, signature: bytes) -> bool:
 
 
 
+def public_key(secret: bytes) -> bytes:
+    """私鑰（32 bytes）→ 公鑰。只用來確認「這台電腦的私鑰是不是真的」（AI 連線判斷擁有者），不簽章。"""
+    if len(secret) != 32:
+        raise ValueError("私鑰長度不對（應該是 32 bytes）")
+    h = _H(secret)
+    a = int.from_bytes(h[:32], "little")
+    a &= (1 << 254) - 8
+    a |= 1 << 254
+    return _compress(_mul(a, _G))
+
+
 def file_hash(data: bytes) -> str:
     """換行一律當成 LF 再算（Windows / GitHub 的換行轉換不影響結果）。"""
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()

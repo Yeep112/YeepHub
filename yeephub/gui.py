@@ -8,6 +8,12 @@
     擁有者區（Claude 準備好的版本＋雲端測試＋收更新）、按鈕（開啟、更多 ⋯）。
   ‧ 兩種排法：卡片（有截圖，視窗寬就多欄）和精簡（沒有截圖，軟體很多時一眼看完）。
   ‧ 淺色／深色：跟著 Windows 的設定，也可以自己切換（會記住）。
+  v0.4.0：
+  ‧ 外觀選單：清爽、深色、日系動漫、韓系四種風格；標題列和卡片可以換成自己的圖片（會動的 GIF 也可以）。
+  ‧ 最上面一列「常用」：釘選 ☆ 的軟體排成一列小圖示，點一下就打開（軟體多的時候最好找）。
+  ‧ 卡片上緣是軟體顏色的漸層；下載、安裝時這條漸層就是進度條。
+  ‧ 動態島：標題列中間的黑色膠囊，平常是總覽，有事在跑時會伸長顯示進度（滑過去看全部）。
+  ‧ 畫面由上到下：0 標題列、1 提醒（舊捷徑）、2 常用、3 篩選、4 起是各組的卡片。
   ‧ 軟體變多也不擠：欄數跟著視窗寬度走，按鈕放不下會換行，內容超出可以捲動；自我測試會用 40 個假軟體檢查。
 花時間的事（查版本、下載、安裝、收更新）都在背景執行緒做，畫面不會卡住；結果用 queue 傳回畫面。
 """
@@ -26,6 +32,7 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 from . import ROOT, __version__, estimate, procs, textfix
+from . import jumplist, looks, media, shortcuts
 from .taskbar import set_app_id
 from .hub import Hub
 
@@ -43,6 +50,7 @@ THEMES = {
         "bad": "#c93636", "bad_bg": "#fde8e8", "owner": "#7448d8", "owner_bg": "#f1ebff",
         "info_bg": "#edf1ff", "grad": ("#4f6bed", "#8b5cf6"), "on_grad": "#ffffff", "on_grad2": "#e4e8ff",
         "glass": "#ffffff", "glass_fg": "#3d57d6", "glass_hover": "#eef1ff",
+        "band": "#8b5cf6", "deco": "orbs",
     },
     "dark": {
         "bg": "#11141b", "surface": "#1a1f2b", "surface2": "#232a38", "border": "#2c3445",
@@ -51,8 +59,31 @@ THEMES = {
         "bad": "#ff7a7a", "bad_bg": "#3a1c1f", "owner": "#b79bff", "owner_bg": "#2a2240",
         "info_bg": "#1f2742", "grad": ("#3046b8", "#6a3fc9"), "on_grad": "#ffffff", "on_grad2": "#d6dcff",
         "glass": "#ffffff", "glass_fg": "#3046b8", "glass_hover": "#e9ecff",
+        "band": "#6a3fc9", "deco": "orbs",
+    },
+    # 日系動漫：櫻花粉到天空藍，標題列有星星
+    "anime": {
+        "bg": "#fff5f9", "surface": "#ffffff", "surface2": "#fdedf4", "border": "#f5d3e3",
+        "text": "#3a2232", "sub": "#694558", "muted": "#8c6a7d", "accent": "#d63f86", "accent2": "#bb2e70",
+        "on_accent": "#ffffff", "good": "#13865a", "good_bg": "#e3f6ec", "warn": "#a65c00", "warn_bg": "#fff0dc",
+        "bad": "#c9314a", "bad_bg": "#fde6ea", "owner": "#7448d8", "owner_bg": "#f1ebff",
+        "info_bg": "#fff0f6", "grad": ("#e9579c", "#5b8def"), "on_grad": "#ffffff", "on_grad2": "#fff3f9",
+        "glass": "#ffffff", "glass_fg": "#c23779", "glass_hover": "#fff0f6",
+        "band": "#8fd3ff", "deco": "sparkle",
+    },
+    # 韓系：奶茶米色、鼠尾草綠，簡單乾淨
+    "korean": {
+        "bg": "#f7f3ee", "surface": "#fffdf9", "surface2": "#f1ebe3", "border": "#e6ddd1",
+        "text": "#2f2a25", "sub": "#5c544b", "muted": "#7b7166", "accent": "#5f7550", "accent2": "#4f6342",
+        "on_accent": "#ffffff", "good": "#2f7a4f", "good_bg": "#e6f1e6", "warn": "#97560a", "warn_bg": "#fbefdc",
+        "bad": "#b23a3a", "bad_bg": "#f9e5e2", "owner": "#6d4fb5", "owner_bg": "#efe9f8",
+        "info_bg": "#eef2ea", "grad": ("#eadccd", "#d5e0cc"), "on_grad": "#2f2a25", "on_grad2": "#4a433b",
+        "glass": "#fffdf9", "glass_fg": "#4f6342", "glass_hover": "#f1ebe3",
+        "band": "#b5c7a8", "deco": "soft",
     },
 }
+THEME_ORDER = [("light", "清爽"), ("dark", "深色"), ("anime", "日系動漫"), ("korean", "韓系")]
+BAND = 6                # 卡片上緣漸層的高度（下載時就是進度條）
 
 GROUP_OTHER = "其他"
 PINNED = "★"
@@ -360,6 +391,15 @@ class ScrollFrame(tk.Frame):
         self._scroll(step * 3)
 
 
+def _wrap(lbl, width):
+    """跟著寬度換行（元件已經被換掉就不管）。"""
+    try:
+        if lbl.winfo_exists():
+            lbl.configure(wraplength=max(200, width))
+    except tk.TclError:
+        pass
+
+
 def _descendants(w):
     for c in w.winfo_children():
         yield c
@@ -398,11 +438,20 @@ class Card(tk.Frame):
         self.prog = self.prog_lbl = None
         self._width = 0
         self._fit_job = None
+        self._anim = None          # 卡片圖片是會動的 GIF 時
+        self.activity = None       # 正在做什麼（動態島顯示用）：打開中、收更新中…
         self.columnconfigure(0, weight=1)
         S = self.t["surface"]
+        # 上緣：軟體顏色的漸層（下載、安裝時是進度條）＋截圖或自己的圖片
+        self.top = tk.Frame(self, bg=S)
+        self.top.grid(row=0, column=0, sticky="ew")
+        self.top.columnconfigure(0, weight=1)
+        self.band = tk.Canvas(self.top, height=BAND, highlightthickness=0, bd=0, bg=S)
+        self.band.grid(row=0, column=0, sticky="ew")
+        self.band.bind("<Configure>", lambda e: self.draw_band())
         # 截圖（精簡排法時藏起來；沒有截圖就用它的顏色畫一塊）
         self.shot_path = asset(app.get("screenshot"))
-        self.thumb = tk.Label(self, bg=self.t["surface2"], bd=0, cursor="hand2")
+        self.thumb = tk.Label(self.top, bg=self.t["surface2"], bd=0, cursor="hand2")
         self.thumb.wrap = False
         self.thumb.bind("<Double-Button-1>", lambda e: self.on_open())
         # 標題列
@@ -469,7 +518,33 @@ class Card(tk.Frame):
             except tk.TclError:
                 pass
             self._fit_job = None
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim = None
         super().destroy()
+
+    def draw_band(self):
+        """上緣的漸層：軟體的顏色 → 這個風格的顏色。下載、安裝時：已完成的部分是漸層，其餘是淡灰。"""
+        c = self.band
+        try:
+            w = c.winfo_width()
+        except tk.TclError:
+            return
+        if w <= 1:
+            return
+        t = self.t
+        c.delete("all")
+        a = self.app.get("color") or t["accent"]
+        b = _mix(a, t.get("band", t["accent2"]), 0.75)
+        end = w
+        if self.busy:
+            end = max(int(w * 0.04), int(w * min(100, self.stage_pct or 0) / 100)) if self.stage else w
+            c.create_rectangle(0, 0, w, BAND, fill=t["surface2"], outline=t["surface2"])
+        steps = 32
+        for i in range(steps):
+            x0, x1 = end * i / steps, end * (i + 1) / steps + 1
+            col = _mix(a, b, i / (steps - 1)) if not (self.busy and not self.stage) else t["accent"]
+            c.create_rectangle(x0, 0, x1, BAND, fill=col, outline=col)
 
     def fit(self):
         """截圖和文字寬度跟著卡片走：視窗變窄時換行，不會被切掉。"""
@@ -483,18 +558,28 @@ class Card(tk.Frame):
         if width <= 1:
             return
         width = min(width, self.win.card_width())   # 卡片被撐寬時，照欄寬重算，下一輪就縮回來
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim = None
+        pic = self.win.card_picture(self.app["id"])
         if self.win.compact:
             self.thumb.grid_remove()
+        elif pic is not None:
+            frames = pic.fit(width - 2, int(width * 0.62))
+            self.thumb.configure(text="", height=0)
+            self._anim = looks.Anim(self.thumb, frames, pic.delays,
+                                    lambda f: self.thumb.configure(image=f))
+            self.thumb.grid(row=1, column=0, sticky="ew")
         elif self.shot_path:
             img = self.win.img.fit(self.shot_path, width - 2, int(width * 0.62))
             if img is not None:
                 self.thumb.configure(image=img, text="")
-                self.thumb.grid(row=0, column=0, sticky="ew")
+                self.thumb.grid(row=1, column=0, sticky="ew")
         else:
             self.thumb.configure(image="", text=self.app["name"], font=self.f.h1, fg="#ffffff",
                                  bg=self.app.get("color") or self.t["accent"], height=3,
                                  wraplength=max(120, width - 60))
-            self.thumb.grid(row=0, column=0, sticky="ew")
+            self.thumb.grid(row=1, column=0, sticky="ew")
         left = self.winfo_rootx()
         side = self.icon_lbl.winfo_reqwidth() + 10 + self.pin_btn.winfo_reqwidth() + 8
         self.title_lbl.configure(wraplength=max(80, width - 2 * PAD - side - 12))
@@ -597,7 +682,7 @@ class Card(tk.Frame):
             fl.add(Btn(fl, self.win, "看紀錄", command=self.on_show_log))
             fl.add(Btn(fl, self.win, "知道了", command=self.on_clear_fail, kind="ghost"))
         # 位置
-        loc = v["folder"] or ""
+        loc = self.win.hub.display_folder(v["folder"]) or ""
         if compact:
             pass
         elif v["website_only"]:
@@ -720,6 +805,7 @@ class Card(tk.Frame):
             if e.get("url"):
                 self.actions.add(Btn(self.actions, self.win, e["label"], command=lambda u=e["url"]: webbrowser.open(u)))
         self.more_btn = self.actions.add(Btn(self.actions, self.win, "⋯ 更多", command=self.on_more, kind="ghost"))
+        self.draw_band()
         self.queue_fit()
 
     def status(self, v=None):
@@ -736,13 +822,16 @@ class Card(tk.Frame):
         self.busy = on
         if not on:
             self.stage, self.cancel, self.stage_pct, self.stage_text = None, None, 0, ""
+            self.activity = None
         if text:
             self.say(text)
         self.refresh(self.win.hub.view(self.app))
+        self.win.island_changed()
 
     def start_stage(self, stage, cancel=None):
         self.stage, self.cancel, self.stage_pct, self.stage_text = stage, cancel, 0, ""
         self.refresh(self.win.hub.view(self.app))
+        self.win.island_changed()
 
     def progress(self, stage, done, total):
         if stage != self.stage:
@@ -757,6 +846,8 @@ class Card(tk.Frame):
             self.prog_lbl.configure(text=self.stage_text)
         except (AttributeError, tk.TclError):
             pass
+        self.draw_band()
+        self.win.island_changed()
 
     # ---- 按鈕 ----
     def on_open(self):
@@ -789,6 +880,8 @@ class Card(tk.Frame):
     def on_pin(self):
         self.win.hub.toggle_pin(self.app["id"])
         self.win.pins = self.win.hub.pins()
+        self.pin_btn.configure(text="★" if self.app["id"] in self.win.pins else "☆")
+        self.win.draw_dock()
         self.win.layout()
 
     def on_update(self):
@@ -827,6 +920,9 @@ class Card(tk.Frame):
             items.append(("還原上一版…", self.on_rollback))
         if v.get("skipped"):
             items.append(("取消略過", self.on_unskip))
+        items += [None, ("換卡片圖片…（PNG、GIF）", self.on_choose_picture)]
+        if self.win.hub.ui_get("card_pics", {}).get(self.app["id"]):
+            items.append(("用回軟體截圖", self.on_clear_picture))
         if self.app.get("role") != "hub":
             items += [None, ("看上次開啟的紀錄", self.on_show_log), ("用一般視窗開（看得到錯誤訊息）", self.on_open_visible)]
         items += [None, ("在 GitHub 上看", lambda: webbrowser.open(f"https://github.com/{self.app['repo']}"))]
@@ -844,6 +940,16 @@ class Card(tk.Frame):
         finally:
             m.grab_release()
 
+    def on_choose_picture(self):
+        path = filedialog.askopenfilename(title=f"{self.app['name']} 的卡片圖片", filetypes=media.FILETYPES)
+        if path:
+            err = self.win.set_card_picture(self.app["id"], path)
+            if err:
+                messagebox.showinfo(self.win.hub.name, err, parent=self.win.root)
+
+    def on_clear_picture(self):
+        self.win.set_card_picture(self.app["id"], None)
+
     def on_choose_folder(self):
         d = filedialog.askdirectory(title=f"{self.app['name']} 裝在哪個資料夾？", mustexist=True)
         if d:
@@ -858,6 +964,61 @@ class Card(tk.Frame):
         if not messagebox.askokcancel(self.win.hub.name, f"安裝到：\n{folder}", parent=self.win.root):
             return
         self.win.start_update(self, folder=folder, new=True)
+
+
+class DockTile(tk.Frame):
+    """「常用」列的一格：左邊一條軟體顏色、圖示、名字、狀態點。點一下打開；右鍵可以排順序、取消釘選。"""
+
+    def __init__(self, master, win, app, name_px=200):
+        t = win.t
+        super().__init__(master, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"],
+                         cursor="hand2")
+        self.win, self.app = win, app
+        tk.Frame(self, bg=app.get("color") or t["accent"], width=4).grid(row=0, column=0, sticky="ns")
+        icon = win.img.fit(asset(app.get("icon")), 28)
+        if icon is not None:
+            ic = tk.Label(self, image=icon, bg=t["surface"], bd=0)
+        else:
+            ic = tk.Label(self, text=app["name"][:1], font=win.f.h3, fg="#ffffff",
+                          bg=app.get("color") or t["accent"], width=2)
+        ic.grid(row=0, column=1, padx=(10, 8), pady=8)
+        # 名字太長就截短（常用列要放得下很多個；完整的名字在卡片上）
+        name = looks.clip_text(win.f.bold, app["name"], name_px)
+        self.name_lbl = tk.Label(self, text=name, font=win.f.bold, fg=t["text"], bg=t["surface"], anchor="w")
+        self.name_lbl.grid(row=0, column=2, sticky="w", padx=(0, 6))
+        v = win.hub.view(app)
+        st = card_status(v)
+        dot = {"update": t["warn"], "missing": t["muted"]}.get(st)
+        if has_pending(v) and win.hub.owner_mode:
+            dot = t["owner"]
+        self.dot = tk.Canvas(self, width=8, height=8, bg=t["surface"], highlightthickness=0, bd=0)
+        if dot:
+            self.dot.create_oval(0, 0, 7, 7, fill=dot, outline=dot)
+        self.dot.grid(row=0, column=3, padx=(0, 10))
+        tip = {"update": "有新版", "missing": "還沒裝"}.get(st, "")
+        self.tip = tip
+        for w in [self] + self.winfo_children():
+            w.bind("<ButtonRelease-1>", lambda e: self.win.dock_open(self.app["id"]))
+            w.bind("<Button-3>", self.on_menu)
+            w.bind("<Button-2>", self.on_menu)        # Mac 的右鍵
+            w.bind("<Enter>", lambda e: self.configure(highlightbackground=self.win.t["accent"]))
+            w.bind("<Leave>", lambda e: self.configure(highlightbackground=self.win.t["border"]))
+
+    def on_menu(self, e=None):
+        m = tk.Menu(self, tearoff=0)
+        aid = self.app["id"]
+        m.add_command(label="打開", command=lambda: self.win.dock_open(aid))
+        m.add_command(label="跳到卡片", command=lambda: self.win.scroll_to(self.win.cards[aid])
+                      if aid in self.win.cards else None)
+        m.add_separator()
+        m.add_command(label="往前移", command=lambda: self.win.move_pin(aid, -1))
+        m.add_command(label="往後移", command=lambda: self.win.move_pin(aid, 1))
+        m.add_command(label="取消釘選", command=lambda: self.win.unpin(aid))
+        try:
+            m.tk_popup(e.x_root if e else self.winfo_rootx(), e.y_root if e else self.winfo_rooty())
+        finally:
+            m.grab_release()
+        return "break"
 
 
 # ---------------------------------------------------------------------------
@@ -888,6 +1049,16 @@ class HubWindow:
         self.pins = hub.pins()
         self.search = tk.StringVar(root)
         self.search.trace_add("write", lambda *a: self.layout())
+        self.notice_state = None      # 畫面上方的提醒（舊捷徑）：{"text", "buttons": [(文字, 函式, 樣式)]}
+        self.pictures = {}            # 使用者的圖片：{路徑: looks.Picture}
+        self.flash = None             # 動態島上短暫顯示的一句話：(文字, 到什麼時候)
+        self._flash_job = None
+        self._hdr_anim = None
+        self.island = None
+        self._closed = False
+        self.ai = None                  # AI 連線（ai/bridge.py）；預設關閉，按標題列的「AI」開
+        self.ai_events = []             # 最近 AI 做了什麼：[(時間, 文字)]
+        self.ai_dlg = None
         self.build()
         root.bind("<Control-f>", lambda e: self.focus_search())
         root.bind("<F5>", lambda e: self.start_refresh(auto=False))
@@ -896,6 +1067,9 @@ class HubWindow:
     # ---- 建畫面（換主題時整個重建） ----
     def build(self):
         self.t = t = THEMES[self.theme]
+        self._stop_header_anim()
+        if self.island is not None:
+            self.island.stop()
         for w in self.root.winfo_children():
             w.destroy()
         self.cards, self.sections = {}, {}
@@ -910,6 +1084,8 @@ class HubWindow:
         self.header = tk.Canvas(self.inner, highlightthickness=0, bd=0, width=1, height=150, bg=t["grad"][0])
         self.header.grid(row=0, column=0, sticky="ew")
         self.header.bind("<Configure>", lambda e: self._queue_header())
+        self.island = looks.Island(self.header, self.f.bold, self.f.small, on_resize=self._queue_header)
+        self.island.lines = self.island_lines()
         self.hdr_icon = self.img.fit(asset("icons/yeephub.png"), 44)
         self.hdr_btns = tk.Frame(self.header, bg=t["grad"][1])
         self.check_btn = Btn(self.hdr_btns, self, "⟳ 檢查更新", command=lambda: self.start_refresh(auto=False),
@@ -917,9 +1093,10 @@ class HubWindow:
         self.check_btn.grid(row=0, column=0)
         self.view_btn = Btn(self.hdr_btns, self, self._view_text(), command=self.toggle_view, kind="glass")
         self.view_btn.grid(row=0, column=1, padx=(6, 0))
-        self.theme_btn = Btn(self.hdr_btns, self, "☾ 深色" if self.theme == "light" else "☀ 淺色",
-                             command=self.toggle_theme, kind="glass")
-        self.theme_btn.grid(row=0, column=2, padx=(6, 0))
+        self.looks_btn = Btn(self.hdr_btns, self, "✿ 外觀", command=self.on_looks, kind="glass")
+        self.looks_btn.grid(row=0, column=2, padx=(6, 0))
+        self.ai_btn = Btn(self.hdr_btns, self, self._ai_btn_text(), command=self.on_ai, kind="glass")
+        self.ai_btn.grid(row=0, column=3, padx=(6, 0))
         self.badge = None
         if self.hub.owner_mode:
             self.badge = tk.Label(self.header, text="擁有者模式", font=self.f.chip, fg=t["grad"][1], bg="#ffffff",
@@ -937,9 +1114,15 @@ class HubWindow:
         self.search_hint.grid(row=0, column=2, padx=(6, 10))
         self.search_entry.bind("<Return>", lambda e: self.open_first())
         self.search_entry.bind("<Escape>", lambda e: self.search.set(""))
+        # 提醒（舊捷徑）
+        self.notice = tk.Frame(self.inner, bg=t["warn_bg"], highlightthickness=1, highlightbackground=t["border"])
+        self.notice.columnconfigure(0, weight=1)
+        # 常用（釘選的軟體排成一列）
+        self.dock = tk.Frame(self.inner, bg=t["bg"])
+        self.dock.columnconfigure(0, weight=1)
         # 篩選
         self.filters = Flow(self.inner, t["bg"], hgap=6)
-        self.filters.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(12, 4))
+        self.filters.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(12, 4))
         self.scroll.canvas.bind("<Configure>", lambda e: self._queue_layout(), add="+")
         self.empty = tk.Label(self.inner, font=self.f.body, fg=t["muted"], bg=t["bg"], pady=40,
                               text="沒有符合的軟體。換個關鍵字，或點「全部」。")
@@ -951,6 +1134,8 @@ class HubWindow:
         self.root.rowconfigure(0, weight=1)
         self.root.bind("<Configure>", self._on_root_conf)
         self._cols = None
+        self.draw_notice()
+        self.draw_dock()
         self.layout()
         self.show_status(self.errors)
         self._draw_header()
@@ -978,7 +1163,7 @@ class HubWindow:
 
     # ---- 標題列 ----
     def _queue_header(self):
-        if self._header_job:
+        if self._header_job or self._closed:
             return
         self._header_job = self.root.after(30, self._draw_header)
 
@@ -1014,9 +1199,9 @@ class HubWindow:
             c.create_window(x0, y_text, window=self.hdr_btns, anchor="nw")
             self.hdr_btns.configure(bg=_mix(t["grad"][0], t["grad"][1], (x0 + btn_w / 2) / w))
             y_text += btn_h + 10
-        summ = c.create_text(x0, y_text, text=self.summary(), font=self.f.body, fill=t["on_grad2"], anchor="nw",
-                             width=w - 2 * x0)
-        y_search = c.bbox(summ)[3] + 12
+        # 動態島：平常是總覽，有軟體在下載、安裝、打開時會伸長顯示進度
+        self.island.place(w / 2, y_text, w - 2 * x0)
+        y_search = y_text + self.island.height() + 12
         c.create_window(x0, y_search, window=self.search_box, anchor="nw", width=w - 2 * x0)
         if w > 560:
             self.search_hint.grid()
@@ -1027,13 +1212,318 @@ class HubWindow:
         for i in range(steps):
             col = _mix(t["grad"][0], t["grad"][1], i / (steps - 1))
             c.create_rectangle(w * i / steps, 0, w * (i + 1) / steps + 1, h, fill=col, outline=col, tags="bg")
-        # 兩個淡淡的圓，讓標題列不那麼平
-        c.create_oval(w - 240, -140, w + 80, 150, fill=_mix(t["grad"][1], "#ffffff", 0.12), outline="", tags="bg")
-        c.create_oval(w * 0.42, h - 46, w * 0.42 + 280, h + 160, fill=_mix(t["grad"][0], "#ffffff", 0.08),
-                      outline="", tags="bg")
+        self._stop_header_anim()
+        pic = self.header_picture()
+        if pic is not None:
+            # 自己的圖片蓋滿標題列（會動的 GIF 一格一格換）；字加一點陰影才看得清楚
+            frames = pic.cover(w, h)
+            c.create_image(w / 2, h / 2, image=frames[0], anchor="center", tags=("bg", "hdrpic"))
+            self._hdr_anim = looks.Anim(c, frames, pic.delays, lambda f: c.itemconfigure("hdrpic", image=f))
+            self.hdr_btns.configure(bg=t["glass"])      # 按鈕之間的縫：圖片上用按鈕的顏色比較整齊
+            shadow = c.create_text(tx + 1, y + 3, text=self.hub.name, font=self.f.h1, fill="#000000", anchor="nw")
+            c.tag_lower(shadow)
+        else:
+            looks.draw_deco(c, t.get("deco", "orbs"), w, h, t["grad"])
         c.tag_lower("bg")
         if int(c.cget("height")) != h:
             c.configure(height=h)
+
+    def _stop_header_anim(self):
+        if self._hdr_anim is not None:
+            self._hdr_anim.stop()
+            self._hdr_anim = None
+
+    # ---- 動態島 ----
+    def activities(self):
+        """正在做的事：[(種類, 文字, 進度 0~1 或 None)]，下載、安裝的在前面。"""
+        out = []
+        for card in self.cards.values():
+            if not card.busy:
+                continue
+            name = card.app["name"]
+            if card.stage:
+                out.append(("busy", f"{name}　{card.stage_text or '準備中…'}", (card.stage_pct or 0) / 100))
+            else:
+                text = card.activity or card.msg.cget("text") or "處理中…"
+                out.append(("busy", f"{name}　{text}", None))
+        out.sort(key=lambda x: x[2] is None)
+        if self.flash and self.flash[1] > time.time():
+            out.append(("done", self.flash[0], None))
+        return out
+
+    def island_lines(self):
+        acts = self.activities()
+        if acts:
+            return acts
+        views = [self.hub.view(a) for a in self.hub.apps()]
+        n_up = sum(1 for v in views if card_status(v) == "update")
+        return [("update" if n_up else "ok", self.summary(), None)]
+
+    def island_changed(self):
+        if self.island is not None:
+            try:
+                self.island.set(self.island_lines())
+            except tk.TclError:
+                pass
+
+    # ---- AI 連線 ----
+    def _ai_btn_text(self):
+        return "AI 已連線" if self.ai is not None else "AI 連線"
+
+    def ai_run_on_main(self, fn, timeout=60):
+        """AI 連線的執行緒要動畫面時：交給畫面執行緒做，等它做完（Tk 只能在主執行緒動）。"""
+        if threading.current_thread() is threading.main_thread():
+            return fn()
+        box, ev = {}, threading.Event()
+        self.q.put(("ai", fn, box, ev))
+        if not ev.wait(timeout):
+            raise TimeoutError("Yeep Hub 沒有回應（畫面可能正在等你回答別的視窗）")
+        if "err" in box:
+            raise box["err"]
+        return box.get("val")
+
+    def _ai_call(self, fn, box, ev):
+        try:
+            box["val"] = fn()
+        except Exception as e:  # noqa: BLE001 — 交回給 AI 連線的執行緒
+            box["err"] = e
+        finally:
+            ev.set()
+
+    def ai_start(self):
+        from .ai import bridge as AB
+        if self.ai is not None:
+            return self.ai.port
+        self.ai = AB.Bridge(self, self.ai_run_on_main, perm=self.hub.ui_get("ai_perm", "read"),
+                            owner=self.hub.ai_owner, data_dir=self.hub.data_dir, version=__version__,
+                            on_event=lambda *a: self.q.put(("aievent",) + a), confirm=self.ai_confirm)
+        port = self.ai.start()
+        self._ai_note(f"開啟 AI 連線（{PERM_TEXT.get(self.ai.perm, '只能看')}）")
+        self._ai_refresh_ui()
+        return port
+
+    def ai_stop(self):
+        if self.ai is None:
+            return
+        self.ai.stop()
+        self.ai = None
+        if not self._closed:
+            self._ai_note("中斷 AI 連線")
+            self._ai_refresh_ui()
+
+    def ai_set_perm(self, perm):
+        if not self.hub.ai_owner:
+            perm = "read"
+        self.hub.ui_set("ai_perm", perm)
+        if self.ai is not None:
+            self.ai.set_perm(perm)
+        self._ai_refresh_ui()
+
+    def ai_confirm(self, name, args):
+        """「每次先問我」：AI 要按按鈕前問你。"""
+        from .ai import tools as AT
+        what = AT.TOOLS.get(name, {}).get("desc", name).split("（")[0]
+        target = args.get("app_id")
+        return messagebox.askyesno(self.hub.name, f"AI 想要：{what}" + (f"\n軟體：{target}" if target else "")
+                                   + "\n\n同意嗎？", parent=self.root)
+
+    def _ai_note(self, text):
+        self.ai_events.append((time.time(), text))
+        del self.ai_events[:-30]
+
+    def _ai_show_event(self, kind, name, args, result):
+        from .ai import tools as AT
+        target = (args or {}).get("app_id")
+        label = AI_TOOL_TEXT.get(name, name) + (f"：{target}" if target else "")
+        if kind == "denied":
+            self._ai_note(f"擋下 {label}（{result}）")
+        else:
+            self._ai_note(f"{label}" + ("" if result == "ok" else f"（{result}）"))
+            if AT.TOOLS.get(name, {}).get("perm") == "write" and result == "ok":
+                self.show_flash(f"AI 按了 {label}")
+        self._ai_refresh_ui()
+
+    def _ai_refresh_ui(self):
+        try:
+            self.ai_btn.configure(text=self._ai_btn_text())
+        except (AttributeError, tk.TclError):
+            pass
+        if self.ai_dlg is not None:
+            self.ai_dlg.refresh()
+
+    def on_ai(self):
+        if self.ai_dlg is not None and self.ai_dlg.top.winfo_exists():
+            self.ai_dlg.top.lift()
+            return
+        self.ai_dlg = AiDialog(self)
+
+    def show_flash(self, text, secs=6):
+        """在動態島上顯示一句話幾秒（例如「Tallomi 已在背景打開」）。"""
+        self.flash = (text, time.time() + secs)
+        self.island_changed()
+        if self._flash_job:
+            try:
+                self.root.after_cancel(self._flash_job)
+            except tk.TclError:
+                pass
+        self._flash_job = self.root.after(int(secs * 1000) + 50, self._end_flash)
+
+    def _end_flash(self):
+        if self._flash_job:
+            try:
+                self.root.after_cancel(self._flash_job)
+            except tk.TclError:
+                pass
+        self._flash_job = None
+        self.flash = None
+        self.island_changed()
+
+    # ---- 外觀：風格、自己的圖片 ----
+    def on_looks(self):
+        m = tk.Menu(self.root, tearoff=0)
+        self._look_var = tk.StringVar(self.root, value=self.theme)
+        for key, name in THEME_ORDER:
+            m.add_radiobutton(label=name, value=key, variable=self._look_var,
+                              command=lambda k=key: self.set_theme(k))
+        m.add_separator()
+        m.add_command(label="標題列換成自己的圖片…（PNG、GIF，會動的也可以）", command=self.on_choose_header)
+        if self.hub.ui_get("header_pic"):
+            m.add_command(label="拿掉標題列的圖片", command=lambda: self.set_header_picture(None))
+        m.add_command(label="卡片的圖片：在卡片的「⋯ 更多」裡換", state="disabled")
+        try:
+            m.tk_popup(self.looks_btn.winfo_rootx(), self.looks_btn.winfo_rooty() + self.looks_btn.winfo_height())
+        finally:
+            m.grab_release()
+
+    def set_theme(self, key):
+        if key not in THEMES:
+            return
+        self.theme = key
+        self.hub.ui_set("theme", key)
+        self.img = Images()
+        self.build()
+
+    def picture(self, path):
+        if not path or not os.path.isfile(path):
+            return None
+        if path not in self.pictures:
+            self.pictures[path] = looks.Picture(path)
+        pic = self.pictures[path]
+        return pic if pic.ok else None
+
+    def header_picture(self):
+        return self.picture(self.hub.ui_get("header_pic"))
+
+    def card_picture(self, aid):
+        return self.picture((self.hub.ui_get("card_pics") or {}).get(aid))
+
+    def on_choose_header(self):
+        path = filedialog.askopenfilename(title="標題列的圖片", filetypes=media.FILETYPES)
+        if path:
+            err = self.set_header_picture(path)
+            if err:
+                messagebox.showinfo(self.hub.name, err, parent=self.root)
+
+    def set_header_picture(self, src):
+        """換標題列的圖片（None 是拿掉）。回傳給使用者看的錯誤訊息，成功是 None。"""
+        if src is None:
+            media.forget(self.hub.data_dir, "header")
+            self.hub.ui_set("header_pic", None)
+        else:
+            try:
+                dest = media.import_picture(src, self.hub.data_dir, "header")
+            except media.MediaError as e:
+                return str(e)
+            self.hub.ui_set("header_pic", dest)
+        self._draw_header()
+        return None
+
+    def set_card_picture(self, aid, src):
+        """換某張卡片的圖片（None 是用回軟體截圖）。回傳錯誤訊息，成功是 None。"""
+        pics = dict(self.hub.ui_get("card_pics") or {})
+        if src is None:
+            media.forget(self.hub.data_dir, f"card-{aid}")
+            pics.pop(aid, None)
+        else:
+            try:
+                pics[aid] = media.import_picture(src, self.hub.data_dir, f"card-{aid}")
+            except media.MediaError as e:
+                return str(e)
+        self.hub.ui_set("card_pics", pics)
+        card = self.cards.get(aid)
+        if card is not None:
+            card.queue_fit()
+        return None
+
+    # ---- 常用（最上面一列） ----
+    def draw_dock(self):
+        d = self.dock
+        try:
+            for w in d.winfo_children():
+                w.destroy()
+        except tk.TclError:
+            return
+        t = self.t
+        apps = {a["id"]: a for a in self.hub.apps()}
+        pins = [apps[p] for p in self.pins if p in apps]
+        tk.Label(d, text=f"★ 常用　{len(pins)}" if pins else "★ 常用", font=self.f.h3, fg=t["sub"], bg=t["bg"],
+                 anchor="w").grid(row=0, column=0, sticky="w")
+        self._dock_w = self.scroll.canvas.winfo_width()
+        avail = (self._dock_w if self._dock_w > 1 else self.root.winfo_width() - 20) - 2 * PAD
+        name_px = max(60, min(self.f.bold.measure("字" * 9), avail - 120))
+        if pins:
+            self.dock_tiles = Flow(d, t["bg"], hgap=10, vgap=10)
+            self.dock_tiles.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+            for app in pins:
+                self.dock_tiles.add(DockTile(self.dock_tiles, self, app, name_px))
+        else:
+            self.dock_tiles = None
+            hint = tk.Label(d, text="按卡片右上角的 ☆，常用的軟體會排在這一列，點一下就打開（軟體多的時候最好找）。",
+                            font=self.f.small, fg=t["muted"], bg=t["bg"], anchor="w", justify="left",
+                            wraplength=600)
+            hint.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+            d.bind("<Configure>", lambda e: _wrap(hint, e.width - 12))
+        d.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(14, 0))
+
+    def dock_open(self, aid):
+        """點了常用列的軟體：可以開就打開，不然捲到它的卡片。"""
+        card = self.cards.get(aid)
+        if card is None or not card.winfo_ismapped():
+            self.search.set("")
+            self.filter = "all"
+            self.layout()
+            self.root.update_idletasks()
+            card = self.cards.get(aid)
+        if card is None:
+            return
+        if card.open_btn is not None and not card.open_btn.instate(["disabled"]):
+            self.open_app(card)
+        else:
+            self.scroll_to(card)
+
+    def scroll_to(self, card):
+        try:
+            self.root.update_idletasks()
+            total = max(1, self.inner.winfo_height())
+            y = card.winfo_rooty() - self.inner.winfo_rooty()
+            self.scroll.canvas.yview_moveto(max(0.0, (y - PAD) / total))
+            card.configure(highlightbackground=self.t["accent"])
+        except tk.TclError:
+            pass
+
+    def move_pin(self, aid, delta):
+        self.hub.move_pin(aid, delta)
+        self.pins = self.hub.pins()
+        self.draw_dock()
+
+    def unpin(self, aid):
+        if aid in self.pins:
+            self.hub.toggle_pin(aid)
+        self.pins = self.hub.pins()
+        card = self.cards.get(aid)
+        if card is not None:
+            card.pin_btn.configure(text="☆")
+        self.draw_dock()
 
     def summary(self):
         views = [self.hub.view(a) for a in self.hub.apps()]
@@ -1047,7 +1537,7 @@ class HubWindow:
 
     # ---- 篩選、排序、分組、排版 ----
     def _queue_layout(self):
-        if self._layout_job:
+        if self._layout_job or self._closed:
             return
         self._layout_job = self.root.after(60, self._relayout_cols)
 
@@ -1055,6 +1545,8 @@ class HubWindow:
         self._layout_job = None
         if self.columns() != self._cols:
             self.layout()
+        if self.pins and abs(self.scroll.canvas.winfo_width() - getattr(self, "_dock_w", 0)) > 40:
+            self.draw_dock()            # 視窗寬度變很多：常用列的名字重新截
 
     def columns(self):
         width = self.scroll.canvas.winfo_width()
@@ -1089,7 +1581,7 @@ class HubWindow:
         return sorted(apps, key=lambda a: (-self.hub.open_count(a["id"]), order[a["id"]]))
 
     def groups(self):
-        """[(組的 id, 組名, [軟體])]：釘選的最前面，接著照 apps.json 的 groups，沒分組的放「其他」。"""
+        """[(組的 id, 組名, [軟體])]：照 apps.json 的 groups，沒分組的放「其他」（釘選的在最上面的「常用」列）。"""
         gl = self.hub.cfg.get("hub", {}).get("groups", [])
         names = {g["id"]: g["name"] for g in gl}
         out, views = {}, {}
@@ -1097,11 +1589,85 @@ class HubWindow:
             v = views[app["id"]] = self.hub.view(app)
             if not self.matches(app, v):
                 continue
-            gid = PINNED if app["id"] in self.pins else (app.get("group") if app.get("group") in names else GROUP_OTHER)
+            gid = app.get("group") if app.get("group") in names else GROUP_OTHER
             out.setdefault(gid, []).append(app)
-        keys = [PINNED] + [g["id"] for g in gl] + [GROUP_OTHER]
-        label = dict(names, **{PINNED: "★ 釘選", GROUP_OTHER: GROUP_OTHER})
+        keys = [g["id"] for g in gl] + [GROUP_OTHER]
+        label = dict(names, **{GROUP_OTHER: GROUP_OTHER})
         return [(k, label[k], out[k]) for k in keys if k in out], views
+
+    # ---- 上方的提醒 ----
+    def set_notice(self, text=None, buttons=()):
+        self.notice_state = {"text": text, "buttons": list(buttons)} if text else None
+        self.draw_notice()
+        self._queue_layout()
+
+    def draw_notice(self):
+        n = self.notice
+        try:
+            for w in n.winfo_children():
+                w.destroy()
+        except tk.TclError:
+            return
+        st = self.notice_state
+        if not st:
+            n.grid_remove()
+            return
+        t = self.t
+        lbl = tk.Label(n, text=st["text"], font=self.f.body, fg=t["text"], bg=t["warn_bg"], anchor="w",
+                       justify="left", padx=14, pady=10, wraplength=600)
+        lbl.grid(row=0, column=0, sticky="ew")
+        n.bind("<Configure>", lambda e: _wrap(lbl, e.width - 40))
+        if st["buttons"]:
+            fl = Flow(n, t["warn_bg"])
+            fl.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 10))
+            for text, fn, kind in st["buttons"]:
+                fl.add(Btn(fl, self, text, command=fn, kind=kind))
+        n.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(12, 0))
+
+    def check_shortcuts(self, result=None, platform=None):
+        """Windows：桌面、開始功能表或工作列上的 Yeep Hub 捷徑是舊的（沒有工作列身分）就提醒。"""
+        if not (platform or sys.platform).startswith("win") or self.hub.ui_get("shortcut_nag") == "off":
+            return None
+        try:
+            result = result if result is not None else shortcuts.check()
+            msg = shortcuts.message(result)
+        except Exception:  # noqa: BLE001  — 讀不到捷徑就算了，不影響開軟體
+            return None
+        if not msg:
+            return None
+        text, can_rebuild = msg
+        buttons = []
+        if can_rebuild:
+            buttons.append(("重建捷徑", lambda: self.rebuild_shortcuts(result), "primary"))
+        else:
+            buttons.append(("知道了", lambda: self.set_notice(None), "secondary"))
+        buttons.append(("不再提醒", self.stop_shortcut_nag, "ghost"))
+        self.set_notice(text, buttons)
+        return result
+
+    def stop_shortcut_nag(self):
+        self.hub.ui_set("shortcut_nag", "off")
+        self.set_notice(None)
+
+    def rebuild_shortcuts(self, result, make=None, check=None):
+        self.set_notice("重建捷徑中…")
+
+        def work():
+            errors = shortcuts.rebuild(result, make=make)
+            return errors, (check or shortcuts.check)()
+
+        def done(_card, res, err):
+            if err:
+                self.set_notice(f"重建不了捷徑：{err}。可以雙擊 Yeep Hub 資料夾裡的「安裝捷徑.bat」。",
+                                [("知道了", lambda: self.set_notice(None), "secondary")])
+                return
+            errors, after = res
+            text = shortcuts.after_rebuild(after)
+            if errors:
+                text += "（" + "；".join(errors[:2]) + "）"
+            self.set_notice(text, [("知道了", lambda: self.set_notice(None), "secondary")])
+
+        self.run_bg(None, work, done)
 
     def layout(self):
         try:
@@ -1116,7 +1682,7 @@ class HubWindow:
         for sec in self.sections.values():
             sec["frame"].grid_remove()
         visible = set()
-        r = 2                   # 0 是標題列、1 是篩選
+        r = 4                   # 0 是標題列、1 是提醒、2 是常用、3 是篩選
         for gid, label, apps in groups:
             sec = self.sections.get(gid)
             if sec is None:
@@ -1191,10 +1757,7 @@ class HubWindow:
             card.refresh(self.hub.view(card.app))
 
     def toggle_theme(self):
-        self.theme = "dark" if self.theme == "light" else "light"
-        self.hub.ui_set("theme", self.theme)
-        self.img = Images()
-        self.build()
+        self.set_theme("dark" if self.theme != "dark" else "light")
 
     def focus_search(self):
         self.scroll.canvas.yview_moveto(0)
@@ -1217,16 +1780,27 @@ class HubWindow:
     def after_change(self, card):
         card.refresh(self.hub.view(card.app))
         self.draw_filters()
+        if card.app["id"] in self.pins:
+            self.draw_dock()
+        self.island_changed()
         self._queue_header()
 
     def close(self):
-        for job in (self._after, self._layout_job, self._header_job):
+        self._closed = True
+        self.ai_stop()
+        self._stop_header_anim()
+        if self.island is not None:
+            self.island.stop()
+        for card in self.cards.values():
+            if card._anim is not None:
+                card._anim.stop()
+        for job in (self._after, self._layout_job, self._header_job, self._flash_job):
             if job:
                 try:
                     self.root.after_cancel(job)
                 except Exception:  # noqa: BLE001
                     pass
-        self._after = self._layout_job = self._header_job = None
+        self._after = self._layout_job = self._header_job = self._flash_job = None
 
     def show_status(self, errors=None):
         self.errors = errors
@@ -1268,6 +1842,13 @@ class HubWindow:
                     if card.winfo_exists():
                         card.progress(stage, d, total)
                     continue
+                if item[0] == "ai":
+                    _, fn, box, ev = item
+                    self.root.after(0, lambda f=fn, b=box, e=ev: self._ai_call(f, b, e))
+                    continue
+                if item[0] == "aievent":
+                    self._ai_show_event(*item[1:])
+                    continue
                 if item[0] == "openfail":
                     _, card, code, log = item
                     if card.winfo_exists():
@@ -1296,6 +1877,8 @@ class HubWindow:
             card = self.cards.get(app["id"])
             if card is not None:
                 card.refresh(self.hub.view(app))
+        self.draw_dock()
+        self.island_changed()
         self.layout()
 
     def start_refresh(self, auto=True):
@@ -1321,13 +1904,18 @@ class HubWindow:
                                                                                       d, total)))
             return staged, self.hub.open(aid)
 
+        card.activity = "打開中…"
+
         def done(card, res, err):
             if err:
                 card.say(f"打不開：{err}", error=True)
             else:
                 staged, info = res
                 card.say((f"已先更新到 v{staged}，" if staged else "") + "已在背景打開，視窗幾秒內會出現")
+                self.show_flash(f"{card.app['name']} 已在背景打開，視窗幾秒內會出現")
                 self.watch_open(card, info)
+                if not getattr(self.hub, "demo_root", None):
+                    jumplist.update_in_background(self.hub)   # 工作列右鍵的「最近用過」跟著更新
             self.after_change(card)
 
         self.run_bg(card, go, done)
@@ -1429,7 +2017,7 @@ class HubWindow:
             else:
                 ok, secs = res
                 card.say(f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
-                         else "收更新視窗關了，但 pending 還在：看一下那個視窗最後的訊息", error=not ok)
+                         else "收更新沒有發佈：原因在收更新視窗最後幾行（視窗會留著，看完按任意鍵關）", error=not ok)
             self.after_change(card)
 
         self.run_bg(card, lambda: self.hub.receive(card.app["id"]), done, "收更新視窗執行中…（跑完會自動更新這張卡片）")
@@ -1439,6 +2027,116 @@ def columns_for(avail, compact):
     """可用寬度能放幾欄（軟體再多也一樣：欄數只看寬度，超出的往下排、可以捲動）。"""
     min_w = MIN_ROW if compact else MIN_CARD
     return max(1, min(MAX_COLS, (avail + GAP) // (min_w + GAP)))
+
+
+PERM_TEXT = {"read": "只能看", "ask": "可以操作（每次先問我）", "write": "可以操作（不用問）"}
+AI_TOOL_TEXT = {"get_state": "看畫面", "get_app": "看軟體詳細資料", "get_receive_log": "看收更新紀錄",
+                "get_open_log": "看開啟紀錄", "check_updates": "檢查更新", "open_app": "開啟",
+                "receive_update": "收更新"}
+
+
+class AiDialog:
+    """標題列「AI 連線」：開／關、權限、怎麼讓 Claude 連上、最近 AI 做了什麼。"""
+
+    def __init__(self, win):
+        self.win = win
+        root, t, f = win.root, win.t, win.f
+        self.top = top = tk.Toplevel(root, bg=t["surface"])
+        top.title(f"{win.hub.name}：AI 連線")
+        top.transient(root)
+        top.resizable(False, False)
+        top.columnconfigure(0, weight=1)
+        top.protocol("WM_DELETE_WINDOW", self.close)
+        lab = lambda text, fg="sub", font=f.body: tk.Label(top, text=text, font=font, fg=t[fg], bg=t["surface"],
+                                                           wraplength=460, justify="left", anchor="w")
+        lab("AI 連線", "text", f.h2).grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 4))
+        lab("讓 Claude Desktop 或 Claude Code 看得到 Yeep Hub：每個軟體的版本、有沒有更新、"
+            "Claude 準備好的版本、收更新和開啟的紀錄。只連這台電腦，關掉 Yeep Hub 就斷。").grid(
+            row=1, column=0, sticky="ew", padx=20)
+        if win.hub.ai_owner:
+            who = ("這台是擁有者的電腦：可以讓 AI 打開軟體、收更新。AI 按的都是同一個按鈕，"
+                   "收更新一樣先跳確認視窗，發佈前還要你在收更新視窗按 Y。")
+        else:
+            who = "這台不是擁有者的電腦：AI 只能看，不能打開軟體、不能收更新。更新只有擁有者本人能收。"
+        lab(who, "owner" if win.hub.ai_owner else "muted").grid(row=2, column=0, sticky="ew", padx=20, pady=(8, 0))
+        self.perm = tk.StringVar(value=win.hub.ui_get("ai_perm", "read") if win.hub.ai_owner else "read")
+        box = tk.Frame(top, bg=t["surface"])
+        box.grid(row=3, column=0, sticky="w", padx=16, pady=(8, 0))
+        self.radios = []
+        for i, key in enumerate(("read", "ask", "write")):   # 一行一個：字大、視窗窄也放得下
+            rb = tk.Radiobutton(box, text=PERM_TEXT[key], value=key, variable=self.perm, font=f.body,
+                                fg=t["text"], bg=t["surface"], activebackground=t["surface"],
+                                selectcolor=t["surface2"], command=lambda: win.ai_set_perm(self.perm.get()))
+            rb.grid(row=i, column=0, sticky="w")
+            if key != "read" and not win.hub.ai_owner:
+                rb.configure(state="disabled")
+            self.radios.append(rb)
+        self.state = lab("")
+        self.state.grid(row=4, column=0, sticky="ew", padx=20, pady=(10, 0))
+        fl = tk.Frame(top, bg=t["surface"])
+        fl.grid(row=5, column=0, sticky="w", padx=20, pady=(8, 0))
+        self.toggle = Btn(fl, win, "開啟", command=self.on_toggle, kind="primary")
+        self.toggle.grid(row=0, column=0, sticky="w")
+        tk.Label(fl, text="第一次用：讓 Claude 知道怎麼連到 Yeep Hub（擇一，做一次就好）", font=f.small, fg=t["muted"],
+                 bg=t["surface"], wraplength=460, justify="left").grid(row=1, column=0, sticky="w", pady=(8, 2))
+        fl2 = tk.Frame(fl, bg=t["surface"])
+        fl2.grid(row=2, column=0, sticky="w")
+        Btn(fl2, win, "加進 Claude Desktop", command=self.on_desktop).grid(row=0, column=0, padx=(0, 6))
+        Btn(fl2, win, "複製 Claude Code 指令", command=self.on_code).grid(row=0, column=1)
+        self.note = lab("", "muted", f.small)
+        self.note.grid(row=6, column=0, sticky="ew", padx=20, pady=(6, 0))
+        lab("最近 AI 做了什麼", "text", f.bold).grid(row=7, column=0, sticky="ew", padx=20, pady=(12, 2))
+        self.log = lab("", "muted", f.small)
+        self.log.grid(row=8, column=0, sticky="ew", padx=20, pady=(0, 18))
+        self.refresh()
+
+    def refresh(self):
+        win = self.win
+        try:
+            if not self.top.winfo_exists():
+                return
+            if win.ai is not None:
+                self.state.configure(text=f"已開啟（{PERM_TEXT.get(win.ai.perm, '只能看')}）。在 Claude 裡問 Yeep Hub "
+                                          "的事就會用到；按「中斷」或關掉 Yeep Hub 就斷。")
+                self.toggle.configure(text="中斷")
+            else:
+                self.state.configure(text="關閉中：Claude 現在看不到 Yeep Hub。")
+                self.toggle.configure(text="開啟")
+            rows = [f"{time.strftime('%H:%M', time.localtime(ts))}　{text}" for ts, text in win.ai_events[-8:]]
+            self.log.configure(text="\n".join(rows) or "還沒有")
+        except tk.TclError:
+            pass
+
+    def on_toggle(self):
+        if self.win.ai is not None:
+            self.win.ai_stop()
+        else:
+            self.win.ai_start()
+
+    def on_desktop(self):
+        from .ai import mcp_server as MS
+        try:
+            path = MS.add_to_desktop_config()
+            self.note.configure(text=f"已加進 {path}（原本的設定備份成 .bak）。重新打開 Claude Desktop 就會看到 Yeep Hub。")
+        except Exception as e:  # noqa: BLE001
+            self.note.configure(text=f"沒有加進去：{e}")
+
+    def on_code(self):
+        from .ai import mcp_server as MS
+        try:
+            self.win.root.clipboard_clear()
+            self.win.root.clipboard_append(MS.claude_code_command())
+            self.note.configure(text="已複製：貼到終端機執行一次，Claude Code 就會看到 Yeep Hub。")
+        except tk.TclError as e:
+            self.note.configure(text=f"沒有複製：{e}")
+
+    def close(self):
+        self.win.ai_dlg = None
+        try:
+            self.top.destroy()
+        except tk.TclError:
+            pass
+        self.perm = None        # 在畫面執行緒放掉（Tk 的變數不能在別的執行緒被回收）
 
 
 def ask_running(win, name):
@@ -1475,10 +2173,39 @@ def icon_path():
     return p if os.path.exists(p) else None
 
 
+def open_from_jumplist(aid, hub, refresh=None):
+    """工作列右鍵選單點了某個軟體：在背景打開它，不開 Yeep Hub 的視窗。回傳錯誤訊息（成功是 None）。"""
+    try:
+        app = hub.app(aid)
+    except Exception:  # noqa: BLE001
+        app = None
+    if not app:
+        return f"找不到「{aid}」這個軟體"
+    try:
+        hub.apply_staged(aid)
+        info = hub.open(aid)
+    except Exception as e:  # noqa: BLE001
+        return str(e)
+    code = procs.wait_early_exit(info.get("proc"), 20) if info.get("proc") is not None else None
+    if code:
+        return f"一打開就結束了（代碼 {code}），可以在卡片上按「看紀錄」"
+    if not getattr(hub, "demo_root", None):       # 示範資料（測試、截圖）不碰真的工作列選單
+        (refresh or jumplist.update)(hub)
+    return None
+
+
 def main(argv=None, hub=None):
     argv = argv or []
     if "--shot" in argv:
         return shot_main(argv[argv.index("--shot") + 1:])
+    open_error = None
+    if "--open" in argv and argv.index("--open") + 1 < len(argv):
+        aid = argv[argv.index("--open") + 1]
+        hub = hub or Hub()
+        err = open_from_jumplist(aid, hub)
+        if err is None:
+            return 0
+        open_error = (aid, err)       # 打不開：開 Yeep Hub 的視窗，卡片上寫原因
     set_app_id()
     root = tk.Tk()
     ico = icon_path()
@@ -1489,7 +2216,14 @@ def main(argv=None, hub=None):
             pass
     hub = hub or Hub()
     win = HubWindow(root, hub)
-    root.after(300, lambda: win.start_refresh(auto=True))      # 打開時查一次（離線模式就不連網）
+    if open_error:
+        card = win.cards.get(open_error[0])
+        if card is not None:
+            card.say(f"從工作列打不開：{open_error[1]}", error=True)
+    win.check_shortcuts()
+    if not getattr(hub, "demo_root", None):
+        jumplist.update_in_background(hub)
+    root.after(300, lambda: win.start_refresh(auto=True))
     root.mainloop()
     return 0
 
@@ -1526,25 +2260,55 @@ def check_window(root, win, where, problems):
             for it in fl.items:
                 if it.winfo_ismapped() and it.winfo_rootx() + it.winfo_width() > card.winfo_rootx() + card.winfo_width():
                     problems.append(f"{where}：{card.app['name']} 的「{it.cget('text')}」超出卡片")
+    tiles = win.dock_tiles.items if getattr(win, "dock_tiles", None) else []
+    for tile in tiles:
+        if tile.winfo_ismapped() and tile.winfo_rootx() + tile.winfo_width() > edge + 2:
+            problems.append(f"{where}：常用列的 {tile.app['name']} 超出右邊")
+    box = win.island.box() if win.island else None
+    if box and (box[0] < win.header.winfo_rootx() - win.header.winfo_rootx() or box[2] > win.header.winfo_width()):
+        problems.append(f"{where}：動態島超出標題列（{box}）")
 
 
 def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
     from . import demo
     problems = []
+    styles = {1.0: (("light", False), ("dark", True), ("anime", False), ("korean", True)),
+              1.25: (("light", False), ("dark", True), ("anime", True)),
+              1.5: (("light", False), ("dark", True), ("korean", False))}
     for owner_mode in (True, False):
         hub, root_dir = demo.make(owner_mode=owner_mode)
+        gif = demo.demo_gif(os.path.join(root_dir, "pics", "demo.gif"))
         try:
+            # 常用列：釘三個（其中一個名字最長的），看排起來不會超出
+            for aid in [a["id"] for a in hub.apps()][:3]:
+                if aid not in hub.pins():
+                    hub.toggle_pin(aid)
             for scale in scales:
-                for theme, compact in (("light", False), ("dark", True)):
+                for theme, compact in styles.get(scale, (("light", False), ("dark", True))):
                     root, win = tk.Tk(), None
                     try:
                         root.tk.call("tk", "scaling", scale * 96 / 72)
                         hub.ui_set("theme", theme)
                         hub.ui_set("compact", compact)
                         win = HubWindow(root, hub)
+                        if theme == "anime" and not owner_mode:
+                            # 自己的圖片（會動的 GIF）放在標題列和一張卡片上
+                            for err in (win.set_header_picture(gif),
+                                        win.set_card_picture(next(iter(win.cards)), gif)):
+                                if err:
+                                    problems.append(f"放圖片失敗：{err}")
                         first = next(c for c in win.cards.values() if card_status(c.v) == "update")
                         first.notes_open = True            # 有一張展開說明，看展開後也不會被切
                         first.refresh(hub.view(first.app))
+                        if theme in ("anime", "korean"):
+                            # 動態島：一張卡片下載到一半、另一張在打開
+                            first.busy, first.stage, first.stage_pct = True, "download", 45
+                            first.stage_text = "下載中 4.5 MB / 10 MB"
+                            other = [c for c in win.cards.values() if c is not first][0]
+                            other.busy, other.activity = True, "打開中…"
+                            win.island.expanded = True
+                            win.island_changed()
+                            win._draw_header()
                         for w, h in SIZES:
                             root.geometry(f"{w}x{h}")
                             _pump(root)
@@ -1565,6 +2329,10 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                         if win.visible_cards() or not win.empty.winfo_ismapped():
                             problems.append("搜尋不到東西時應該顯示「沒有符合的軟體」")
                         win.search.set("")
+                        if hub.pins():
+                            n_tiles = len(win.dock_tiles.items) if win.dock_tiles else 0
+                            if n_tiles != len(hub.pins()):
+                                problems.append(f"常用列應該有 {len(hub.pins())} 個，結果是 {n_tiles}")
                         win.set_filter("update")
                         _pump(root)
                         for c in win.visible_cards():
@@ -1575,6 +2343,8 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                         if win:
                             win.close()
                         root.destroy()
+            hub.ui_set("header_pic", None)
+            hub.ui_set("card_pics", {})
         finally:
             demo.cleanup(root_dir)
     if many:
@@ -1587,6 +2357,9 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                         root.tk.call("tk", "scaling", scale * 96 / 72)
                         hub.ui_set("compact", compact)
                         hub.ui_set("theme", "light")
+                        for aid in [a["id"] for a in hub.apps()][-9:]:   # 釘很多個：常用列要會換行
+                            if aid not in hub.pins():
+                                hub.toggle_pin(aid)
                         win = HubWindow(root, hub)
                         for w, h in ((560, 420), (1366, 768), (1920, 1040)):
                             root.geometry(f"{w}x{h}")
@@ -1629,8 +2402,12 @@ def shot_main(argv):
     from . import demo
     out = argv[0] if argv else "shots"
     hub, root_dir = demo.make(owner_mode=False)
+    hub.folder_alias = demo.short_paths(hub)     # 卡片上顯示 D:\MagicTool 這種平常的位置，不是暫存資料夾
     try:
-        for theme in ("light", "dark"):
+        for aid in ("tallomi", "magictool", "lowtempanalysis"):     # 常用列放三個
+            if hub.app(aid) and aid not in hub.pins():
+                hub.toggle_pin(aid)
+        for theme in [k for k, _name in THEME_ORDER]:
             root = tk.Tk()
             win = None
             try:

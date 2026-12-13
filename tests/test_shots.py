@@ -5,6 +5,8 @@ import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -106,10 +108,39 @@ class StepsTest(unittest.TestCase):
     def test_workflow_never_blocks_receive(self):
         with open(os.path.join(ROOT, ".github", "workflows", "shots.yml"), encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("contains(github.event.head_commit.message, '[shots]')", text)
+        self.assertIn("needs.gate.outputs.run == 'true'", text)
+        self.assertIn("head -n 1", text)
         self.assertIn("workflow_dispatch", text)
         self.assertEqual(text.count("continue-on-error: true"), 3)
         self.assertIn("python tools/capture_shots.py shots", text)
+
+    @unittest.skipUnless(shutil.which("bash") and not sys.platform.startswith("win"), "要有 bash")
+    def test_gate_only_reads_first_line(self):
+        """推送內容只有第一行（Summary）有 [shots] 才拍；內文裡提到不算。"""
+        with open(os.path.join(ROOT, ".github", "workflows", "shots.yml"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        start = next(i for i, ln in enumerate(lines) if ln.strip() == "run: |") + 1
+        script = []
+        for ln in lines[start:]:
+            if ln.strip() and not ln.startswith(" " * 10):
+                break
+            script.append(ln[10:])
+        script = "\n".join(script)
+        cases = [("push", "YeepHub v0.4.0：重拍 [shots]\n內文", "true"),
+                 ("push", "YeepHub v0.4.0：一般更新\n內文提到 [shots] 不算", "false"),
+                 ("push", "YeepHub v0.4.0：一般更新", "false"),
+                 ("workflow_dispatch", "", "true")]
+        d = tempfile.mkdtemp()
+        try:
+            for event, message, want in cases:
+                out = os.path.join(d, "out.txt")
+                env = dict(os.environ, EVENT=event, MESSAGE=message, GITHUB_OUTPUT=out)
+                subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
+                with open(out, encoding="utf-8") as f:
+                    self.assertIn(f"run={want}", f.read(), message)
+                os.remove(out)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
 
 if __name__ == "__main__":

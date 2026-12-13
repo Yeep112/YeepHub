@@ -53,7 +53,7 @@ class RepoTest(unittest.TestCase):
             "pathlib", "queue", "re", "shutil", "signal", "subprocess", "sys", "tempfile", "threading", "time",
             "tkinter", "typing", "unittest", "urllib", "webbrowser", "zipfile", "collections", "functools",
             "itertools", "math", "string", "struct", "datetime", "platform", "socket", "ssl", "errno", "stat",
-            "base64", "winreg", "msvcrt", "_winapi"}  # 只在 Windows 上 import（Linux 產生的清單裡沒有）
+            "base64", "secrets", "http", "winreg", "msvcrt", "_winapi"}  # 只在 Windows 上 import（Linux 產生的清單裡沒有）
         for p in files((".py", ".pyw")):
             if os.sep + "tests" + os.sep in p:
                 continue
@@ -69,7 +69,7 @@ class RepoTest(unittest.TestCase):
                     continue
                 for n in names:
                     top = n.split(".")[0]
-                    if top in ("yeephub", "PIL"):          # PIL：只在 CI 截圖時用，沒有就略過
+                    if top in ("yeephub", "tools", "PIL"):  # 自己的程式；PIL：只在 CI 截圖時用，沒有就略過
                         continue
                     self.assertIn(top, stdlib | allowed_third_party | extra, f"{p}: import {n}")
 

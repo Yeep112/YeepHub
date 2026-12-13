@@ -79,13 +79,18 @@ class ReceiveCommandTest(unittest.TestCase):
                 continue
             bat = os.path.join(config.expand(own["clone"]), own.get("receive", "收更新.bat"))
             info = {"clone": config.expand(own["clone"]), "receive": bat, "key": False}
-            for plat in ("win32", "darwin", "linux"):
+            for plat in ("darwin", "linux"):
                 cmd, extra = owner.receive_command(info, plat)
                 self.assertEqual(cmd[-1], bat, f"{app['id']} {plat}: {cmd}")
                 self.assertNotIn("/wait", cmd)
                 self.assertNotIn("start", [c.lower() for c in cmd])
             cmd, extra = owner.receive_command(info, "win32")
-            self.assertEqual(cmd, ["cmd", "/d", "/c", bat])
+            # bat 後面不能多參數；跑完印「收更新結束」再等按鍵，視窗留著看最後的訊息（v0.4.0）
+            self.assertEqual(cmd, f'cmd /d /s /c "call "{bat}" & echo. & echo {owner.RECEIVE_END} & pause >nul"')
+            self.assertNotIn("/wait", cmd)
+            self.assertNotIn("start ", cmd.lower())
+            for ch in "&|<>()^%!":
+                self.assertNotIn(ch, owner.RECEIVE_END)
             self.assertTrue(extra["creationflags"] & owner.CREATE_NEW_CONSOLE)   # 看得到、可以按 Y
             n += 1
         self.assertGreaterEqual(n, 6)

@@ -105,5 +105,52 @@ def make(owner_mode=True, root=None, extra=0):
     return hub, root
 
 
+def short_paths(hub):
+    """截圖用：卡片上不顯示暫存資料夾，改顯示每個軟體平常裝的位置（apps.json 的第一個 default_dirs）。"""
+    out = {}
+    for app in hub.apps(include_hub=True):
+        folder = hub.store.section("dirs").get(app["id"])
+        if not folder:
+            continue
+        dirs = app["install"].get("default_dirs") or ["D:\\Yeep\\" + app["name"].replace(" ", "")]
+        out[os.path.normcase(os.path.abspath(folder))] = dirs[0]
+    return out
+
+
 def cleanup(root):
     fsutil.rmtree(root)
+
+
+def demo_gif(path, width=48, height=24, frames=3, delay=12):
+    """自己做一張會動的小 GIF（彩色橫條往右移）：測試「放自己的圖片」用，不需要 Pillow，也沒有著作權問題。
+    每個像素前面都送一次 clear code，LZW 的碼長一直是 3 位元，寫起來最簡單（每個看圖程式都讀得懂）。"""
+    palette = [(255, 156, 199), (143, 211, 255), (255, 255, 255), (91, 141, 239)]
+    out = bytearray(b"GIF89a")
+    out += width.to_bytes(2, "little") + height.to_bytes(2, "little") + bytes([0xF1, 0, 0])
+    for r, g, b in palette:
+        out += bytes([r, g, b])
+    out += b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"        # 一直重播
+    for k in range(frames):
+        out += b"\x21\xf9\x04\x00" + delay.to_bytes(2, "little") + b"\x00\x00"
+        out += b"\x2c\x00\x00\x00\x00" + width.to_bytes(2, "little") + height.to_bytes(2, "little") + b"\x00"
+        pixels = [((x * 4 // width) + k) % 4 for _y in range(height) for x in range(width)]
+        bits, nbits, data = 0, 0, bytearray()
+        for code in [c for p in pixels for c in (4, p)] + [5]:
+            bits |= code << nbits
+            nbits += 3
+            while nbits >= 8:
+                data.append(bits & 0xFF)
+                bits >>= 8
+                nbits -= 8
+        if nbits:
+            data.append(bits & 0xFF)
+        out += b"\x02"
+        for i in range(0, len(data), 255):
+            chunk = data[i:i + 255]
+            out += bytes([len(chunk)]) + chunk
+        out += b"\x00"
+    out += b"\x3b"
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(bytes(out))
+    return path
