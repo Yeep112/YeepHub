@@ -39,7 +39,7 @@ Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程�
   產生一份：`python tools/make_yeep_json.py magictool`。
 - 其他的 → 「自己加的」軟體：能打開、看版本、即時數據、按鈕；**不從 Yeep Hub 更新**（沒有發佈的地方）。
 
-**Mac 的 .app**（v0.8.0）：放在 `X.app/Contents/Resources/yeep.json`，路徑相對於 .app 本身
+**Mac 的 .app**（v0.9.0）：放在 `X.app/Contents/Resources/yeep.json`，路徑相對於 .app 本身
 （例如 `"version": {"file": "Contents/Resources/x.py", "regex": "..."}`）；Yeep Hub 用 .app 本身打開，`launch` 寫 .app 裡的執行檔就好。
 
 怎麼加進 Yeep Hub：

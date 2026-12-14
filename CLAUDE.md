@@ -69,7 +69,7 @@
     捷徑（`tools/shortcut.py` → `tools/set_app_id.ps1`）也寫同一個 ID，釘選的捷徑和開著的視窗才是同一格。不要改這個 ID（改了大家的釘選會變兩格）。
     `set_app_id.ps1` 只放 ASCII（Windows PowerShell 5 讀沒有 BOM 的檔案用系統編碼）。
 15. **截圖**：`docs/shots/<id>.png` 一律 640×400、256 色、用假資料拍（不能有個人資料、真實帳本或量測資料）。
-    高解析度版（v0.8.0）：`<id>-w480／-w800／-w960／-w1280.png`，全彩、16:10，原圖夠寬才做；`docs/shots/sizes.json` 列每個軟體有哪幾種
+    高解析度版（v0.9.0）：`<id>-w480／-w800／-w960／-w1280.png`，全彩、16:10，原圖夠寬才做；`docs/shots/sizes.json` 列每個軟體有哪幾種
     （`shots_from_log.py` 自動更新，`tests/test_config.py` 檢查）。桌面版 `Images.best` 挑放得下的最大一張原尺寸顯示（tk 的 subsample 只會跳著取點，字會糊），
     網站用 `srcset`。重拍：commit 訊息加 `[shots]` 推到 pending，
     或 Actions → 截圖 → Run workflow（可以只拍幾個）；拍完 `python tools/shots_from_log.py <log>` 放進 docs/shots，**每張都打開看過**才 commit。
@@ -131,7 +131,7 @@
 38. **高解析度螢幕**（使用者 2026-12-14）：`gui.main()` 開 Tk 之前呼叫 `taskbar.set_dpi_aware()`（per-monitor；不然 Windows 會把視窗放大，字糊）。
     新的寬度、高度不要只寫死像素：會影響能放多少字的（卡片、小視窗的最小寬度）乘上 `HubWindow.ui_scale()`；自我測試的 150% 一定要過。
     換螢幕：視窗移動停下來 0.4 秒後 `check_dpi()` 查一次（`taskbar.window_dpi`），不一樣才改 tk scaling、字重算、`rebuild()`；不輪詢。
-39. **一個一個收**（v0.8.0，`receive_next`、`_chain_next`）：照卡片順序、只收雲端測試過了的；**每一個都跳原本的確認視窗**，沒發佈就停，
+39. **一個一個收**（v0.9.0，`receive_next`、`_chain_next`）：照卡片順序、只收雲端測試過了的；**每一個都跳原本的確認視窗**，沒發佈就停，
     不是擁有者沒有這個功能。不要做成「全部一起收」或跳過確認。
 40. **按鈕的 `{名字}` 下拉**：軟體自己說的（即時數據的 context）直接用；沒有就問，下拉是最近填過的 5 個（`ui.ctx_hist`，`Hub.context_history`）。
 41. **Mac 的 .app**：yeep.json 可以放在 `X.app/Contents/Resources/yeep.json`（路徑相對於 .app），`localapps.install_folder` 把「裝在哪」換成 .app 所在的資料夾。
