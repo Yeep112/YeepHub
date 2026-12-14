@@ -152,6 +152,8 @@ class V0100GuiTest(unittest.TestCase):
         win = self.win
         self.assertIn("if {\"%W\" eq \".\"}", self.root.bind("<Configure>"))    # 只聽視窗本身
         win._live = True
+        win.settle()
+        win._last_resize_t = 0.0                            # 很久沒改大小了（Mac 開視窗後還會來幾個改大小的事件）
         win._note_resize(1000, 700)
         self.assertFalse(win.resizing)                     # 第一下（最大化、還原）馬上照常重排
         win._note_resize(1010, 700)
