@@ -47,7 +47,8 @@
 4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
 5. **簽章**：LowTempAnalysis 的公鑰以電腦上已經裝的那一份為準，第一次才用 apps.json 寫的；下載的 zip 自己帶的公鑰不算。
    Yeep Hub 只驗證、不簽章；**私鑰永遠不離開使用者電腦**，不要索取、不要上傳。
-6. **擁有者模式**（收更新按鈕）只看檔案在不在（開發資料夾、收更新 bat、簽章金鑰檔），不要密碼。「收更新」就是在新視窗執行那個資料夾的收更新 bat。
+6. **擁有者模式**（收更新按鈕）只看檔案在不在（開發資料夾、收更新 bat、簽章金鑰檔），不要密碼。
+   開發資料夾要是 git 副本（有 `.git`）；**Tallomi 例外**（`owner.needs_git`：pending 是更新包 `tallomi_update_json`，開發資料夾就是程式資料夾 `D:\pennyworth`，沒有 .git）。「收更新」就是在新視窗執行那個資料夾的收更新 bat。
    雲端測試沒過時按鈕不能按。pending 已經包含在 main 裡（LowTempAnalysis 發佈時 main 多一個簽章 commit）就算發佈過了（`sources.already_released`）。
    唯一會讀金鑰內容的地方是 AI 連線的擁有者判斷（第 18 條）：只在這台電腦算公鑰比對，不存、不傳、不印。
 7. 不放個人資料（公開 repo）：`owner_profile.json`、`credentials.json`、`token.json`、`.db`、備份永遠不進 repo（測試會檢查）。

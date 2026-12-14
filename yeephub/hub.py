@@ -420,7 +420,7 @@ class Hub:
         for app in self.apps(include_hub=True):
             aid, own = app["id"], app.get("owner") or {}
             clone = config.expand(own.get("clone", "")) if own else ""
-            if not clone or not self.exists(os.path.join(clone, ".git")):
+            if not owner.dev_folder_ok(app, clone, self.exists):
                 continue
             info = self.owners.get(aid)
             if not info:

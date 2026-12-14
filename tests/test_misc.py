@@ -86,6 +86,17 @@ class OwnerTest(unittest.TestCase):
         no_key = owner.detect(app, lambda p: "release_signing_key" not in p)
         self.assertIsNone(no_key)
 
+    def test_tallomi_program_folder_is_not_a_git_clone(self):
+        """2026-12-14：D:\\pennyworth 是程式資料夾（收更新套用更新包），沒有 .git；以前因此卡片上沒有收更新按鈕。"""
+        app = app_cfg("tallomi")
+        self.assertFalse(owner.needs_git(app))
+        no_git = owner.detect(app, lambda p: not p.endswith(".git"))
+        self.assertTrue(no_git and no_git["key"])
+        self.assertTrue(no_git["receive"].endswith("receive_update.bat"))
+        self.assertIsNone(owner.detect(app, lambda p: "owner_profile" not in p and not p.endswith(".git")))   # 金鑰不在：不是擁有者
+        self.assertTrue(owner.needs_git(app_cfg("magictool")))                     # 其他軟體照舊要 git 副本
+        self.assertIsNone(owner.detect(app_cfg("magictool"), lambda p: not p.endswith(".git")))
+
     def test_can_receive(self):
         self.assertFalse(owner.can_receive(None)[0])
         self.assertFalse(owner.can_receive({"ci_state": "failure"})[0])

@@ -41,6 +41,9 @@
   它的 job 還沒建出來，check-runs 只看得到兩項 → 「全部通過（2 項）」。收更新照這個判斷會沒測就發佈。修：check-runs 都跑完時再查
   `actions/runs?head_sha=`，有 workflow 沒跑完就是 running（`net.queued_workflows`、`tools/receive.py::ci_status`），沒跑完也不記進 `net_done`。
   Magic Tool（測試＋AI 程式審查兩個 workflow）一樣修；LTA、Magpie、兩個 launcher 只有一個 workflow，沒有 job 時是 none，本來就安全。
+- **Tallomi 卡片沒有收更新**（使用者 16:00 截圖）：`owner.detect` 要求開發資料夾有 `.git`，但 Tallomi 的開發資料夾是程式資料夾 `D:\pennyworth`（收更新套用更新包，不是 git 副本）→ 認不出擁有者。
+  新增 `owner.needs_git`／`dev_folder_ok`（pending 是 `tallomi_update_json` 的不用 .git），`Hub._receive_health` 一起用；Mac 的一次性標記只放在有 .git 的資料夾。CLAUDE.md 第 6 條。測試 `tests/test_misc.py::OwnerTest`。
+  （`tools/check_receive.py` 在雲端跑、不看這台電腦的資料夾，所以之前說「Tallomi 可以收」沒發現這個。）
 - **13:11 清單（第 3、4、6、7 項）**：
   - Mac：yeep-core receivemark 加一次性標記（`mark_hub`／`clear_hub_mark`，`by_now(folder=)`），重新 vendor；`owner.run_receive` 先留標記、跑完清掉。
   - 卡片跟著另一邊的收更新：`Hub.receive_marks_changed`（mtime）、`Hub.receiving_now`；`HubWindow.watch_receiving`／`_mark_tick`（有人在收才每 10 秒看一次，收完就停）、`refresh_cards` 後也看一次；`close()` 取消。

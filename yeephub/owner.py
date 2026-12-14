@@ -16,11 +16,24 @@ from . import config
 CREATE_NEW_CONSOLE = 0x00000010
 
 
+def needs_git(app):
+    """開發資料夾要不要是 git 副本：pending 是 GitHub 分支的要（收更新用 git）；
+    Tallomi（pending 是更新包 update.json）的「開發資料夾」就是程式資料夾 D:\\pennyworth，不是 git 副本（2026-12-14：卡片上因此沒有收更新）。"""
+    kind = (((app.get("owner") or {}).get("pending")) or {}).get("kind", "branch")
+    return kind != "tallomi_update_json"
+
+
+def dev_folder_ok(app, clone, exists=os.path.exists):
+    if not clone:
+        return False
+    return exists(os.path.join(clone, ".git")) if needs_git(app) else exists(clone)
+
+
 def detect(app, exists=os.path.exists):
     """這台電腦是不是這個軟體的擁有者 → {clone, receive, key} 或 None。"""
     own = app.get("owner") or {}
     clone = config.expand(own.get("clone", ""))
-    if not clone or not exists(os.path.join(clone, ".git")):
+    if not dev_folder_ok(app, clone, exists):
         return None
     receive = os.path.join(clone, own.get("receive", "收更新.bat"))
     if not exists(receive):
@@ -109,10 +122,13 @@ def run_receive(info, popen=None, platform=None, auto_close=False):
     # 只多一個環境變數，bat 本身不帶參數；直接雙擊沒有這個變數，就記成「資料夾的收更新」。
     extra = dict(extra, env=dict(os.environ, YEEP_RECEIVE_BY="yeephub"))
     from .yeep_core import receivemark as RM
-    RM.mark_hub(info["clone"])           # Mac 的 Terminal 傳不了環境變數：留一次性標記（收更新開始時讀到就刪）
+    # Mac 的 Terminal 傳不了環境變數：留一次性標記（收更新開始時讀到就刪）。只放在 git 副本的 .git 裡：
+    # Tallomi 的程式資料夾（沒有 .git）不放，免得收更新檢查檔案時多一個不認得的檔
+    marked = os.path.isdir(os.path.join(info["clone"], ".git")) and RM.mark_hub(info["clone"])
     try:
         proc = popen(cmd, cwd=info["clone"], **extra)
         code = proc.wait()
     finally:
-        RM.clear_hub_mark(info["clone"])     # 舊版的收更新不會刪：這裡收尾，之後在資料夾雙擊不會被誤記成 Yeep Hub
+        if marked:
+            RM.clear_hub_mark(info["clone"])     # 舊版的收更新不會刪：這裡收尾，之後在資料夾雙擊不會被誤記成 Yeep Hub
     return code, time.monotonic() - t0
