@@ -14,6 +14,15 @@
 
 使用者 16:00 截圖；v0.9.0 在這之前已經收了（main c7e6795），所以另開 v0.9.1。
 
+- **17:23 使用者電腦收 v0.9.1 沒過（271 個測試 3 個沒過，沒發佈）**：
+  - `test_gui.test_receive_button_disabled_when_ci_failed`（yeephub 的收更新按鈕灰掉）、`test_v080…test_card_follows_the_other_side_receiving`（排了 `_mark_job`）：
+    示範資料的開發資料夾是真的路徑 `D:\YeepHub`；使用者正在收 Yeep Hub → 那裡的 `.git/yeep-receive.json` 寫著「正在收」→ 測試讀到了。
+    更糟的是測試的 `hub.receive(popen=假的)` 會在真的 `D:\…\.git` 留 Mac 用的一次性標記。修：`Hub.marks`（demo 設 False）擋住所有 receivemark 的讀寫
+    （view、receive、receive_news、receive_marks_changed、receiving_now、receivecheck.local_reason、owner.run_receive 的 `mark=`）；要測的測試用暫存資料夾自己打開。
+    新測試 `test_demo_never_touches_real_dev_folders`（demo 走過每一條路都不碰 receivemark）。
+  - `test_zz_cleanup`：使用者電腦暫存裡有以前中斷的測試留下的 `yeephub-demo-*`、`yeephub-testdata-*` → 每次都擋。改成只算這一輪留下的（`YEEPHUB_TEST_START`），
+    以前留下、超過一小時的順便刪掉。
+  - 順便：`tests/test_taskbar.py` 開檔沒關（ResourceWarning）。
 - **16:44 使用者貼回清單（4 項）**：
   - 推送前檢查搬進 yeep-core（1.3.0 `prepush`，重新 vendor）；`tools/prepush.py` 改成呼叫它。各軟體的 `tools/prepush.py` 在它們自己的 repo。
   - 體檢「正常」那一行：`Hub.health_ok`（擁有者：收更新按鈕 N 個都有／哪幾個沒有），`HealthDialog` 最上面綠色一行；不放進 `health()`（篩選列數的是要注意的）。

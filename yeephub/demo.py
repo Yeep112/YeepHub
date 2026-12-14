@@ -115,6 +115,7 @@ def make(owner_mode=True, root=None, extra=0):
     hub = Hub(cfg=cfg, store=store, net=OfflineNet(), inst=Installer(os.path.join(root, "data")),
               exists=exists, offline_mode=True, proc_runner=lambda *a, **k: None, status_dir=sdir)
     hub.demo_root = root
+    hub.marks = False          # 示範的開發資料夾是真的路徑（D:\\YeepHub…）：不讀寫那裡的收更新紀錄（使用者電腦上收更新時跑測試，v0.9.1）
     return hub, root
 
 

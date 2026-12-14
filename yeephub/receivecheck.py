@@ -63,7 +63,7 @@ def check(app, net):
     return "wait", f"v{ver}：{text or why}"
 
 
-def local_reason(app, exists=os.path.exists):
+def local_reason(app, exists=os.path.exists, marks=True):
     """這台電腦的部分 → 卡片上為什麼沒有收更新／現在不能按（可以收 → None）。"""
     own = app.get("owner") or {}
     clone = config.expand(own.get("clone", ""))
@@ -77,7 +77,7 @@ def local_reason(app, exists=os.path.exists):
     key = own.get("signing_key")
     if key and not exists(config.expand(key)):
         return f"找不到發佈金鑰：{config.expand(key)}"
-    busy = RM.busy(clone)
+    busy = RM.busy(clone) if marks else None
     if busy:
         return RM.describe(busy) + "：等它跑完再收"
     return None

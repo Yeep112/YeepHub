@@ -113,7 +113,7 @@ def receive_command(info, platform=None, auto_close=False):
     return ["bash", bat], {}
 
 
-def run_receive(info, popen=None, platform=None, auto_close=False):
+def run_receive(info, popen=None, platform=None, auto_close=False, mark=True):
     """在新的視窗執行收更新 bat（看得到、可以按 Y），等它結束。回傳 (結束代碼, 秒)。"""
     popen = popen or subprocess.Popen
     t0 = time.monotonic()
@@ -124,7 +124,7 @@ def run_receive(info, popen=None, platform=None, auto_close=False):
     from .yeep_core import receivemark as RM
     # Mac 的 Terminal 傳不了環境變數：留一次性標記（收更新開始時讀到就刪）。只放在 git 副本的 .git 裡：
     # Tallomi 的程式資料夾（沒有 .git）不放，免得收更新檢查檔案時多一個不認得的檔
-    marked = os.path.isdir(os.path.join(info["clone"], ".git")) and RM.mark_hub(info["clone"])
+    marked = mark and os.path.isdir(os.path.join(info["clone"], ".git")) and RM.mark_hub(info["clone"])
     try:
         proc = popen(cmd, cwd=info["clone"], **extra)
         code = proc.wait()

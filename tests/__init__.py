@@ -2,9 +2,11 @@
 import atexit
 import os
 import tempfile
+import time
 
 _DATA = tempfile.mkdtemp(prefix="yeephub-testdata-")
 os.environ["YEEPHUB_DATA"] = _DATA
+os.environ["YEEPHUB_TEST_START"] = str(time.time())                  # 這一輪測試幾點開始（清理測試只算這一輪留下的，v0.9.1）
 os.environ["YEEPHUB_TEST_NO_NETWORK"] = "1"
 os.environ["YEEP_NO_GH_TOKEN"] = "1"                               # 測試不借用 GitHub 登入（v0.9.0）
 os.environ["YEEPHUB_STATUS_DIR"] = os.path.join(_DATA, "status")     # 即時數據也不碰真的（v0.7.0）

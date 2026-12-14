@@ -45,7 +45,9 @@ class Hub:
         self.reload_plugins()
         self.owners = {a["id"]: owner.detect(a, self.exists) for a in self.apps()}
         self._ai_owner = None
-        self._mark_mtimes = None                          # 收更新紀錄檔的 mtime（有變才重畫卡片，v0.9.0）
+        self._mark_mtimes = None                          # 收更新紀錄檔的 mtime（有變才重畫卡片，v0.9.1）
+        self.marks = True                                 # 讀寫開發資料夾的收更新紀錄（receivemark）；demo／測試關掉：
+        #   示範資料的開發資料夾是真的路徑（D:\YeepHub…），在使用者電腦上收更新時跑測試會讀到「正在收」（2026-12-14 v0.9.1 收更新沒過）
 
     # ---- 清單 ----
     @property
@@ -432,7 +434,7 @@ class Hub:
         net_ok = self.online() if online is None else online
         rows = []
         for app in receivecheck.apps_with_pending(self.apps(include_hub=True)):
-            reason = receivecheck.local_reason(app, self.exists)
+            reason = receivecheck.local_reason(app, self.exists, marks=self.marks)
             if net_ok:
                 state, text = receivecheck.combine(receivecheck.check(app, self.net), reason)
             elif reason:
@@ -808,7 +810,7 @@ class Hub:
         v["time"] = estimate.update_range(size, v["unpacked_size"], self.store.timings(aid, "download_bps")
                                           or self.store.all_timings("download_bps"),
                                           self.store.timings(aid, "install_s"))
-        own = self.owners.get(aid)
+        own = self.owners.get(aid) if self.marks else None
         if own:                              # 兩邊收更新互相提醒（v0.9.0，yeep-core receivemark）
             mark = RM.read(own["clone"])
             busy = RM.busy(own["clone"]) if mark else None
@@ -1118,7 +1120,7 @@ class Hub:
     def receive_marks_changed(self):
         """哪幾個軟體的收更新紀錄（.git/yeep-receive.json）自上次問之後變了 → [id]。第一次問只記下來、不算變。只看檔案的 mtime。"""
         now = {}
-        for aid, info in self.owners.items():
+        for aid, info in self.owners.items() if self.marks else []:
             if info:
                 try:
                     now[aid] = os.path.getmtime(RM.path(info["clone"]))
@@ -1131,6 +1133,8 @@ class Hub:
 
     def receiving_now(self):
         """另一邊（資料夾雙擊的收更新、別的視窗）正在收的軟體 → [id]。"""
+        if not self.marks:
+            return []
         return [aid for aid, info in self.owners.items() if info and RM.busy(info["clone"])]
 
     NEWS_MAX_AGE = 24 * 3600
@@ -1141,7 +1145,7 @@ class Hub:
         now = time.time() if now is None else now
         seen = self.store.section("receive_seen")
         out, changed = [], False
-        for aid, info in self.owners.items():
+        for aid, info in self.owners.items() if self.marks else []:
             if not info:
                 continue
             mark = RM.read(info["clone"])
@@ -1171,12 +1175,12 @@ class Hub:
         info = self.owners.get(app_id)
         if not info:
             raise HubError("這台電腦沒有這個軟體的開發資料夾")
-        busy = RM.busy(info["clone"])
+        busy = RM.busy(info["clone"]) if self.marks else None
         if busy:
             raise HubError(str(RM.Busy(busy)))
         before, _ = self.store.get_cache(app_id, "pending")
-        _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close)
-        mark = RM.read(info["clone"])
+        _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks)
+        mark = RM.read(info["clone"]) if self.marks else None
         if mark and mark.get("finished"):    # 這次是 Yeep Hub 自己收的：之後不再當成「資料夾那邊剛收了」提醒
             self.store.section("receive_seen")[app_id] = mark["finished"]
         self.refresh(auto=False, only={app_id})

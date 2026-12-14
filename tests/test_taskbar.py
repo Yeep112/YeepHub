@@ -49,7 +49,8 @@ class AppIdTest(unittest.TestCase):
         self.assertFalse(gui.set_app_id(platform="win32", shell32=FakeShell32(ret=-2147024809)))
 
     def test_main_sets_id_before_window(self):
-        src = open(os.path.join(ROOT, "yeephub", "gui.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "yeephub", "gui.py"), encoding="utf-8") as f:
+            src = f.read()
         body = src[src.index("def main(argv=None, hub=None):"):]
         self.assertLess(body.index("set_app_id()"), body.index("tk.Tk()"))
         self.assertLess(body.index("set_dpi_aware()"), body.index("tk.Tk()"))   # 高解析度：一定要在開視窗之前

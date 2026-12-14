@@ -190,6 +190,24 @@ class ReceiveHealthTest(unittest.TestCase):
         self.addCleanup(demo.cleanup, d2)
         self.assertEqual(mate.health_ok(), [])
 
+    def test_demo_never_touches_real_dev_folders(self):
+        """2026-12-14：使用者電腦上收 v0.9.1 時，示範資料指著真的 D:\\YeepHub（正在收）→ 測試以為另一邊在收。demo 一律不碰收更新紀錄。"""
+        hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        self.assertFalse(hub.marks)
+        seen = []
+        with mock.patch.object(RM, "read", side_effect=lambda f: seen.append(f)), \
+                mock.patch.object(RM, "busy", side_effect=lambda f, **k: seen.append(f)), \
+                mock.patch.object(RM, "mark_hub", side_effect=lambda f: seen.append(f)):
+            for app in hub.apps(include_hub=True):
+                hub.view(app)
+            hub.receive_news()
+            hub.receive_marks_changed()
+            hub.receiving_now()
+            aid = next(a for a, i in hub.owners.items() if i)
+            hub.receive(aid, popen=lambda *a, **k: type("P", (), {"wait": lambda self: 0})())
+        self.assertEqual(seen, [])
+
     def test_receive_check_github_and_this_computer(self):
         """v0.9.1：收更新前檢查——GitHub 說可以收、這台電腦卡片上卻沒有收更新 → 不能收（2026-12-14 Tallomi 就是這樣）。"""
         from yeephub import receivecheck
@@ -221,9 +239,10 @@ class ReceiveBothSidesTest(unittest.TestCase):
         self.addCleanup(demo.cleanup, self.d)
         self.aid = next(a for a, info in self.hub.owners.items() if info
                         and owner.can_receive(self.hub.store.get_cache(a, "pending")[0])[0])
-        self.clone = os.path.join(self.d, "clone")                            # 示範的 D:\ 路徑不存在：換成真的資料夾
+        self.clone = os.path.join(self.d, "clone")                            # 示範的 D:\ 路徑：換成暫存的資料夾
         os.makedirs(os.path.join(self.clone, ".git"))
         self.hub.owners[self.aid] = dict(self.hub.owners[self.aid], clone=self.clone)
+        self.hub.marks = True                                                 # demo 預設不碰收更新紀錄；這裡用的是暫存的資料夾
 
     def test_busy_on_the_other_side_blocks_receive(self):
         import subprocess
@@ -644,6 +663,8 @@ class ReceiveChainTest(unittest.TestCase):
         clone = os.path.join(self.d, "clone")
         os.makedirs(os.path.join(clone, ".git"))
         hub.owners[aid] = dict(hub.owners[aid], clone=clone)
+        hub.owners = {k: (i if k == aid else None) for k, i in hub.owners.items()}   # 只看暫存的這一個（不碰真的 D:\…）
+        hub.marks = True
         win.refresh_data()                                                   # 先記下現在的樣子
         self.assertIsNone(win._mark_job)                                     # 沒人在收：什麼都不排
         other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
