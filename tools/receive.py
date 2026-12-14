@@ -172,14 +172,22 @@ def receive(log=print, wait=True, root=None, ci=None, tests=None):
             log(f"（上次收更新：{rm.describe(prev)}）")
     out = {}
     code = 1
+    seen = []                      # 印出來的最後幾行（v0.11.0）：沒發佈時資料夾雙擊的這次，Yeep Hub 卡片和 AI 也看得到原因
+
+    def tee(*parts):
+        seen.append(" ".join(str(x) for x in parts))
+        del seen[:-200]
+        return log(*parts)
     try:
-        code = _receive(log, wait, root, ci, tests, out)
+        code = _receive(tee, wait, root, ci, tests, out)
         return code
     finally:
         if rm:
             if out.get("version"):
+                kw = {"tail": rm.clean_tail([ln for x in seen for ln in x.splitlines()])} \
+                    if hasattr(rm, "clean_tail") else {}
                 rm.finish(str(root), "published" if out.get("published") else "not_published", out["version"],
-                          out.get("note", ""))
+                          out.get("note", ""), **kw)
             else:
                 rm.cancel(str(root), prev)       # 沒有東西可收：不蓋掉上一次的紀錄
 

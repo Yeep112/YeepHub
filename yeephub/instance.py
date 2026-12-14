@@ -16,7 +16,7 @@ import socket
 import threading
 
 FILE = "instance.json"
-ACTIONS = ("show", "open")
+ACTIONS = ("show", "open", "ping")      # ping：開機的那一次看到已經開著就什麼都不做
 TIMEOUT = 2.0
 
 
@@ -99,7 +99,7 @@ class Server:
                     msg = json.loads(data.decode("utf-8").strip() or "{}")
                     ok = (isinstance(msg, dict) and msg.get("token") == self.token and msg.get("action") in ACTIONS)
                     conn.sendall(b"ok\n" if ok else b"no\n")
-                    if ok:
+                    if ok and msg["action"] != "ping":
                         arg = msg.get("arg")
                         self.on_action(msg["action"], str(arg)[:80] if arg is not None else None)
                 except (OSError, ValueError):

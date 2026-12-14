@@ -103,9 +103,13 @@ class ReceiveCommandTest(unittest.TestCase):
         """真的開一個新的主控台視窗跑假的收更新，看最後幾行有沒有存下來（中文也要對）。"""
         with tempdir() as d:
             bat = os.path.join(d, "收更新.bat")
-            with open(bat, "w", encoding="utf-8", newline="\r\n") as f:
-                f.write("@echo off\nchcp 65001 >nul\necho line-one\necho 測試沒有全部通過，所以沒有發佈\necho 測測 AA\n"
-                        "echo last-line\n")
+            # bat 只放 ASCII（中文 bat 在不同的 chcp 下 cmd 會讀錯行：使用者電腦上「測測」被當成指令）；
+            # 中文交給 Python 印（主控台用 Unicode 寫，跟哪個 code page 無關）
+            zh = "\\u6e2c\\u8a66\\u6c92\\u6709\\u5168\\u90e8\\u901a\\u904e"          # 測試沒有全部通過
+            twin = "\\u6e2c\\u6e2c AA"                                         # 測測 AA
+            with open(bat, "w", encoding="ascii", newline="\r\n") as f:
+                f.write(f'@echo off\necho line-one\n"{sys.executable}" -c "print(\'{zh}\')"\n'
+                        f'"{sys.executable}" -c "print(\'{twin}\')"\necho last-line\n')
             log = os.path.join(d, "logs", "receive-test.txt")
             cmd, extra = owner.receive_command({"clone": d, "receive": bat}, auto_close=True, log=log)
             # 不給 stdin／stdout：給了任何一個，Python 會把沒給的接到測試自己的輸出（不是新的主控台），畫面上就沒有字。
@@ -181,8 +185,10 @@ class V0100GuiTest(unittest.TestCase):
         self.assertFalse(win.resizing)
 
     def test_opening_window_is_not_a_drag(self):
-        """剛打開的前 1.5 秒：開視窗時連續改好幾次大小，不算拖曳（測試、自我測試馬上量排版也對）。"""
-        self.assertFalse(self.win._live)
+        """剛打開的前 1.5 秒：開視窗時連續改好幾次大小，不算拖曳（測試、自我測試馬上量排版也對）。
+        （不直接看 _live：電腦忙的時候開視窗本身就超過 1.5 秒，使用者電腦收更新時就是這樣）"""
+        self.win._live = False
+        self.win.resizing = False
         self.win._note_resize(800, 600)
         self.win._note_resize(810, 600)
         self.assertFalse(self.win.resizing)

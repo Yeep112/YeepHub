@@ -10,6 +10,29 @@
 
 ---
 
+## v0.11.0（2026-12-14）— 右下角小圖示、開機自動啟動、背景時收完跳通知、AI 連線記住、資料夾收的那次也有原因｜狀態：已推 pending
+
+使用者 20:45 貼回改進清單（1～6）。
+
+- **右下角小圖示**（第 1 項）：`yeephub/tray.py`（新，ctypes：看不到的視窗收訊息、Shell_NotifyIcon、右鍵選單 TrackPopupMenu、TaskbarCreated 重新加）。
+  `close_mode` 多 `tray`（有圖示時是預設，藏起來不佔工作列）；`on_tray`；`main()` 放上去，`close()` 拿掉。
+- **開機自動啟動**（第 2 項）：`yeephub/autostart.py`（新；Windows「啟動」資料夾的 .lnk、Mac LaunchAgents、Linux autostart），`--background` 開好就藏起來；
+  「⋯」→「開機時在背景開 Yeep Hub」。開機那次已經有一個開著 → `instance` ping，什麼都不做。
+- **背景時收完跳通知**（第 5 項）：`bg_watch`／`_bg_tick`（藏起來才排，每 30 秒讀收更新紀錄，叫出來就停；`<Unmap>` 用 Tcl `%W` 過濾）、`notify`（圖示的氣球；沒有圖示改動態島）；
+  從 Yeep Hub 收的那次，藏著時也跳。
+- **AI 連線記住**（第 6 項）：`ui.ai_auto`（按「開啟」「中斷」時記）、`restore_ai`、「⋯」→「AI 連線跟著 Yeep Hub 一起開」。
+- **資料夾雙擊收的那次也有原因**（第 4 項）：yeep-core 1.5.0（`receivemark.Capture`、`finish(tail=)`），重新 vendor；`tools/receive.py` 把印出來的最後幾行存進紀錄；
+  `Hub._folder_mark`、`receive_fail`／`receive_tail`／`receive_news` 用它。
+- **使用者 21:12 收 v0.10.0 沒過（298 個 2 個沒過，沒發佈），這版一起修**：
+  - `test_real_console_tail`：測試的假收更新 bat 是 UTF-8 中文＋`chcp 65001`，cmd 換 code page 後讀錯行（「測測」被當成指令）；雲端碰巧過。
+    改成 bat 只放 ASCII、中文交給 Python 印。存畫面的功能本身是好的（那幾行都存到了）。
+  - `test_opening_window_is_not_a_drag`：使用者電腦收更新時很忙，開視窗本身就超過 1.5 秒（`_live` 已經是 True）。測試改成自己設 `_live = False`。
+  - v0.10.0 沒發佈，內容都在這一版（release.json 的 history 保留 0.10.0 那一段）。
+- 第 3 項（LowTempAnalysis、Magic Tool 改用 `mcpconfig`）和第 4 項的那兩個軟體：在它們的 repo 做（見各自的 worklog）。
+- 測試：`tests/test_v0110.py`；`tests/test_receive.py` 檢查紀錄有最後幾行；`tests/__init__.py` 的 `YEEPHUB_AUTOSTART_DIR`。
+  Windows 真的放圖示的測試（`TrayTest.test_real_tray`）雲端沒有工作列時可能放不上去，只檢查不會當掉。
+- **還沒做**：Magpie、兩個 launcher 的收更新也存最後幾行（launcher 是 PowerShell，要另外寫）；Tallomi 接 receivemark（等那邊的對話）。
+
 ## v0.10.0（2026-12-14）— 一直在背景開著、拖曳改大小不卡、收更新沒發佈的原因、Claude Desktop 設定不被蓋掉｜狀態：已推 pending
 
 使用者 19:41 貼回改進清單（1～15）＋「放大縮小頁面會卡頓」，20:03 加「yeephub 改成可以一直在背景執行 不用關」。

@@ -104,6 +104,14 @@ def one_line(text, limit=60):
     return t[:limit] + ("…" if len(t) > limit else "")
 
 
+def _autostart_on():
+    try:
+        from . import autostart
+        return autostart.enabled()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _waited(since, now=None):
     """待收的版本等了多久（「等了 2 天」）；不知道或不到一小時 → ""。"""
     if not since:
@@ -1456,6 +1464,8 @@ class HubWindow:
         self.check_dlg = None                      # 收更新前檢查（v0.9.1）
         self.summary_dlg = None                    # 一個一個收的總結（v0.10.0）
         self.on_quit = None                        # 真的結束時（main 停掉「只開一個」的伺服器）
+        self.tray = None                           # 右下角的小圖示（v0.11.0，Windows；main 放上去）
+        self._bg_job = None                        # 藏在背景時看收更新紀錄（v0.11.0）
         self._later_jobs = set()
         self._refresh_t = None
         self._batch_results, self._batch_t0 = [], None
@@ -1562,6 +1572,11 @@ class HubWindow:
             self._root_conf_cmd = self.root.register(self._root_conf_cb)
         self.root.tk.call("bind", self.root._w, "<Configure>",
                           'if {"%%W" eq "%s"} {%s %%w %%h}' % (self.root._w, self._root_conf_cmd))
+        # 縮到工作列（自己按 _ 也算）：開始看收更新紀錄、收完跳通知（v0.11.0）
+        if getattr(self, "_unmap_cmd", None) is None:
+            self._unmap_cmd = self.root.register(lambda: self.bg_watch())
+        self.root.tk.call("bind", self.root._w, "<Unmap>",
+                          'if {"%%W" eq "%s"} {%s}' % (self.root._w, self._unmap_cmd))
         self._cols = None
         self.draw_notice()
         self.draw_dock()
@@ -2078,7 +2093,10 @@ class HubWindow:
                 ("說明：yeep.json、即時數據、外掛", self.open_dev_help),
                 None,
                 ("sub", "按 ✕ 的時候", [(("● " if self.close_mode() == k else "○ ") + text.replace("按 ✕：", ""),
-                                       lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES]),
+                                       lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES
+                                      if k != "tray" or self.tray_ok()]),
+                (("✓ " if _autostart_on() else "　") + "開機時在背景開 Yeep Hub", self.toggle_autostart),
+                (("✓ " if self.hub.ui_get("ai_auto", False) else "　") + "AI 連線跟著 Yeep Hub 一起開", self.toggle_ai_auto),
                 ("結束 Yeep Hub", self.quit_app)]
 
     # ---- v0.7.0：yeep.json、外掛、即時數據、動態、體檢、迷你列、整包搬家、閒置休眠 ----
@@ -3224,14 +3242,115 @@ class HubWindow:
             pass
 
     # ---- 一直在背景開著（v0.10.0）----
-    CLOSE_MODES = (("minimize", "按 ✕：縮到工作列（繼續在背景開著）"),
+    CLOSE_MODES = (("tray", "按 ✕：藏到右下角的小圖示（不佔工作列）"),
+                   ("minimize", "按 ✕：縮到工作列（繼續在背景開著）"),
                    ("hide", "按 ✕：藏起來（Ctrl+Alt+Y 或再點捷徑叫出來）"),
                    ("quit", "按 ✕：結束 Yeep Hub（以前的做法）"))
     REFRESH_AFTER_S = 6 * 3600       # 在背景開著很久：叫出來時離上次檢查超過 6 小時就再檢查一次
 
+    BG_WATCH_MS = 30000              # 藏在背景時：每 30 秒看一下這台電腦的收更新紀錄（只讀小檔、不連網），收完跳通知
+
+    def tray_ok(self):
+        return bool(self.tray is not None and self.tray.ok)
+
     def close_mode(self):
-        m = self.hub.ui_get("close_mode", "minimize")
-        return m if m in dict(self.CLOSE_MODES) else "minimize"
+        """✕ 要做什麼。右下角有圖示（Windows）時預設藏到那裡，不然縮到工作列。"""
+        default = "tray" if self.tray_ok() else "minimize"
+        m = self.hub.ui_get("close_mode", default)
+        if m == "tray" and not self.tray_ok():
+            m = "minimize"            # 沒有圖示（Mac、或放不上去）就縮到工作列，不然叫不回來
+        return m if m in dict(self.CLOSE_MODES) else default
+
+    def hidden(self):
+        """視窗現在看不到（藏起來、縮在工作列）。"""
+        try:
+            return self.root.state() in ("withdrawn", "iconic")
+        except tk.TclError:
+            return False
+
+    def hide_to_background(self, mode=None):
+        mode = mode or self.close_mode()
+        try:
+            if self.palette is not None:
+                self.palette.close()
+            if mode in ("hide", "tray"):
+                self.root.withdraw()
+            else:
+                self.root.iconify()
+        except tk.TclError:
+            pass
+        self.bg_watch()
+
+    def bg_watch(self):
+        """藏在背景時才排：看一下收更新紀錄，另一邊收完就跳 Windows 通知（v0.11.0，使用者要求）。叫出來就停。"""
+        if self._bg_job is None and not self._closed and self.hub.owner_mode:
+            self._bg_job = self.root.after(self.BG_WATCH_MS, self._bg_tick)
+
+    def _bg_tick(self):
+        self._bg_job = None
+        if self._closed or not self.hidden():
+            return
+        try:
+            news = self.hub.receive_news()
+        except Exception:  # noqa: BLE001
+            news = []
+        for aid, text in news:
+            self.notify("收更新", text)
+            card = self.cards.get(aid)
+            if card is not None:
+                card.refresh(self.hub.view(card.app))
+        if news:
+            ids = {a for a, _t in news}
+            self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
+        self.bg_watch()
+
+    def notify(self, title, text):
+        """Windows 通知（右下角圖示的氣球）；沒有圖示就在動態島說。回傳有沒有跳通知。"""
+        if self.tray_ok() and self.tray.notify(f"{self.hub.name}：{title}", text):
+            return True
+        self.show_flash(text, secs=10, force=True)
+        return False
+
+    def on_tray(self, action):
+        if action == "show":
+            self.show_window()
+        elif action == "check" and self.hub.owner_mode:
+            self.show_window()
+            self.open_receive_check()
+        elif action == "batch" and self.hub.owner_mode:
+            self.show_window()
+            self.open_receive_batch()
+        elif action == "refresh":
+            self.start_refresh(auto=False)
+        elif action == "quit":
+            self.quit_app()
+
+    # ---- 開機自動啟動、AI 連線跟著開（v0.11.0）----
+    def toggle_autostart(self):
+        from . import autostart
+        try:
+            if autostart.enabled():
+                autostart.disable()
+                self.show_flash("開機時不再自動開 Yeep Hub", force=True)
+            else:
+                autostart.enable()
+                self.show_flash("開機時會在背景開好 Yeep Hub" + ("（右下角）" if self.tray_ok() else ""), force=True)
+        except OSError as e:
+            messagebox.showerror(self.hub.name, f"沒有設定好：{e}", parent=self.root)
+
+    def toggle_ai_auto(self):
+        on = not self.hub.ui_get("ai_auto", False)
+        self.hub.ui_set("ai_auto", on)
+        if on and self.ai is None:
+            self.ai_start()
+        self.show_flash("打開 Yeep Hub 時會自動開 AI 連線" if on else "AI 連線不再自動開", force=True)
+
+    def restore_ai(self):
+        """上次 AI 連線是開著的（或設了「跟著一起開」）→ 打開 Yeep Hub 時自動開。回傳有沒有開。"""
+        if self.ai is None and self.hub.ui_get("ai_auto", False):
+            self.ai_start()
+            return True
+        return False
 
     def on_close_button(self, tell=None):
         """視窗的 ✕：預設縮到工作列、繼續在背景開著（AI 連線、快捷鍵、別的軟體收更新的提醒都還在）；
@@ -3240,22 +3359,16 @@ class HubWindow:
         if mode == "quit":
             self.quit_app()
             return "quit"
+        where = {"minimize": "縮在工作列，點一下就回來。", "tray": "藏在右下角的小圖示，點一下就回來（右鍵有選單）。",
+                 "hide": "Ctrl+Alt+Y 或再點一次捷徑就回來。"}[mode]
         if not self.hub.ui_get("bg_told", False):
             self.hub.ui_set("bg_told", True)
             (tell or (lambda text: messagebox.showinfo(self.hub.name, text, parent=self.root)))(
-                f"{self.hub.name} 會繼續在背景開著（AI 連線、Ctrl+Alt+Y 都還在），"
-                + ("縮在工作列，點一下就回來。" if mode == "minimize" else "Ctrl+Alt+Y 或再點一次捷徑就回來。")
-                + "\n\n要真的結束：標題列「⋯」→「結束 Yeep Hub」。\n"
+                f"{self.hub.name} 會繼續在背景開著（AI 連線、Ctrl+Alt+Y 都還在），" + where
+                + "\n\n要真的結束：標題列「⋯」→「結束 Yeep Hub」" + ("（或右下角圖示按右鍵）" if mode == "tray" else "")
+                + "。\n"
                   "不想要在背景：「⋯」→「按 ✕ 的時候」→「結束 Yeep Hub」。")
-        try:
-            if self.palette is not None:
-                self.palette.close()
-            if mode == "hide":
-                self.root.withdraw()
-            else:
-                self.root.iconify()
-        except tk.TclError:
-            pass
+        self.hide_to_background(mode)
         return mode
 
     def set_close_mode(self, mode):
@@ -3414,7 +3527,7 @@ class HubWindow:
         self.check_dlg = self.summary_dlg = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
-                    self._settle_job, self._live_job, self._desk_job):
+                    self._settle_job, self._live_job, self._desk_job, self._bg_job):
             if job:
                 try:
                     self.root.after_cancel(job)
@@ -3422,8 +3535,14 @@ class HubWindow:
                     pass
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
         self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
-        self._settle_job = self._live_job = self._desk_job = None
+        self._settle_job = self._live_job = self._desk_job = self._bg_job = None
         self._deferred = {}
+        if self.tray is not None:
+            try:
+                self.tray.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            self.tray = None
         for job in list(self._later_jobs):
             try:
                 self.root.after_cancel(job)
@@ -3485,6 +3604,9 @@ class HubWindow:
                     continue
                 if item[0] == "instance":
                     self.on_instance(item[1], item[2] if len(item) > 2 else None)
+                    continue
+                if item[0] == "tray":
+                    self.on_tray(item[1])
                     continue
                 if item[0] == "openfail":
                     _, card, code, log = item
@@ -3683,6 +3805,9 @@ class HubWindow:
                 card.say(f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
                          else f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
                               + ("　（按「看紀錄」看最後幾行）" if why else ""), error=not ok)
+                if self.hidden():                  # 藏在背景時：跳 Windows 通知（v0.11.0）
+                    self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
+                                + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"))
                 self.hub.unqueue_receive(card.app["id"])
             self.after_change(card)
             self.check_queue()
@@ -3827,10 +3952,13 @@ class AiDialog:
             return ""
 
     def on_toggle(self):
+        # 記住你上次是開著還是關著（v0.11.0）：開著的話，下次打開 Yeep Hub 自動開
         if self.win.ai is not None:
             self.win.ai_stop()
+            self.win.hub.ui_set("ai_auto", False)
         else:
             self.win.ai_start()
+            self.win.hub.ui_set("ai_auto", True)
 
     def on_desktop(self, running=None):
         """加進 Claude Desktop（v0.10.0）：Claude Desktop 開著的時候會把設定存回去、蓋掉剛加的，
@@ -5048,10 +5176,12 @@ def main(argv=None, hub=None):
             return 0
         open_error = (aid, err)       # 打不開：開 Yeep Hub 的視窗，卡片上寫原因
     hub = hub or Hub()
-    # 一直在背景開著（v0.10.0）：已經有一個 Yeep Hub 開著 → 叫它出來就好，不多開一個
-    from . import instance
+    background = "--background" in argv          # 開機自動啟動（v0.11.0）：開好就藏在背景
+    # 一直在背景開著（v0.10.0）：已經有一個 Yeep Hub 開著 → 叫它出來就好，不多開一個（開機那次已經開著就什麼都不做）
+    from . import instance, tray as TR
     from .yeep_core import receivemark as RM
-    if not getattr(hub, "demo_root", None) and instance.hand_over(hub.data_dir, "show", pid_alive=RM.pid_alive):
+    if not getattr(hub, "demo_root", None) and instance.hand_over(hub.data_dir, "ping" if background else "show",
+                                                                  pid_alive=RM.pid_alive):
         return 0
     set_app_id()
     set_dpi_aware()                    # 高解析度螢幕：字用真的解析度畫（不然 Windows 會把整個視窗放大，字會糊）
@@ -5070,7 +5200,14 @@ def main(argv=None, hub=None):
             win.on_quit = server.stop
         except OSError:
             server = None              # 開不了也沒關係：只是再點捷徑時會多開一個
+    if not getattr(hub, "demo_root", None) and TR.Tray.supported() and hub.ui_get("tray", True):
+        t = TR.Tray(lambda a: win.q.put(("tray", a)), tip=hub.name, icon_path=icon_path(), owner=hub.owner_mode)
+        if t.start():
+            win.tray = t
     root.protocol("WM_DELETE_WINDOW", win.on_close_button)
+    if background:
+        win.hide_to_background("tray" if win.tray_ok() else "minimize")
+    root.after(1200, win.restore_ai)       # 上次 AI 連線開著 → 自動開（v0.11.0）
     if sys.platform == "darwin":       # Mac：點 Dock 的圖示叫回來
         try:
             root.createcommand("::tk::mac::ReopenApplication", win.show_window)

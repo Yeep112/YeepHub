@@ -41,7 +41,7 @@
 
 1. **apps.json 是唯一的清單**（`docs/apps.json`）：每個軟體只寫一次（repo、裝在哪、怎麼打開、怎麼發佈、怎麼收更新）。桌面版和網站都讀它。
    加軟體只加一筆，`yeephub/config.py` 的 `validate()` 會檢查格式。
-2. **只在打開時檢查一次＋按「檢查更新」**；不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
+2. **只在打開時檢查一次＋按「檢查更新」**；不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。v0.11.0：Windows 右下角小圖示（`tray.py`，ctypes、不裝套件；`close_mode` 多 tray，有圖示時是預設）；開機自動啟動（`autostart.py`，只在使用者打勾時寫「啟動」資料夾的捷徑，`--background` 開好就藏起來）；**藏在背景時**每 30 秒讀一次收更新紀錄（`bg_watch`／`_bg_tick`，只讀這台電腦的小檔、不連網；叫出來就停），另一邊收完跳通知（使用者要求的例外，和第 44 條一樣只看本機）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
 3. **每個軟體各自更新**，沒有「全部更新」。更新前：檢查磁碟空間、軟體是不是開著（問「關掉並更新／下次開啟時更新」）。
    更新：下載 → 驗證（版本號對、有啟動檔、有簽章的要過簽章）→ 逐檔覆蓋（使用者的設定、資料在 `install.preserve` 裡不動）→ 保留上一版可一鍵還原。任何一步失敗就恢復原狀。
 4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
@@ -198,3 +198,8 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     `ui.ai_desktop_added`，之後打開 Yeep Hub 發現被蓋掉 → 上面提醒（`check_desktop_config`，只讀一個小檔）。測試一律用 `YEEP_CLAUDE_CONFIG` 指到暫存。
     AI 連線視窗寫 Claude 最後一次連進來（`Bridge.last_seen`）。
 48. **「有新版」列的一句話**（`update_highlight`、`one_line`）和**這週小結**（`Hub.weekly_lines`，動態視窗最上面、「⋯」和 Ctrl+K 都有）：只讀這台電腦存的資料。
+49. **右下角圖示、開機自動啟動、通知、AI 跟著開**（v0.11.0）：`tray.Tray` 只把動作丟回畫面佇列（`("tray", 動作)`，`on_tray`），選單的動作都是畫面上本來就有的按鈕；
+    `autostart` 測試一律用 `YEEPHUB_AUTOSTART_DIR`；`notify` 沒有圖示時改在動態島說。AI 連線的開／關記在 `ui.ai_auto`（使用者按「開啟」「中斷」時記），
+    `restore_ai` 打開時照上次的。開機那次（`--background`）看到已經有一個開著 → `instance` 的 ping，什麼都不做。
+50. **資料夾雙擊收的那次也有原因**（yeep-core 1.5.0 receivemark `finish(tail=)`）：`Hub._folder_mark`、`receive_fail`（比 Yeep Hub 自己收的那次新就用它）、`receive_tail`、`receive_news` 的文字。
+    各軟體的收更新程式結束時把印出來的最後幾行傳給 `RM.finish(..., tail=)`（Yeep Hub 自己的 `tools/receive.py` 已接；LowTempAnalysis、Magic Tool 跟著做，Magpie、launcher 之後）。

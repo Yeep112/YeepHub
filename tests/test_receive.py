@@ -76,6 +76,7 @@ class ReceiveTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(mine, ".git", "yeep-receive.json")))
             self.assertEqual((rec["state"], rec["by"], rec["version"], rec["result"]),
                              ("done", "yeephub", "0.1.0", "published"))
+            self.assertIn("已發佈 Yeep Hub v0.1.0", "\n".join(rec.get("tail") or []))   # v0.11.0：最後幾行也存
             self.assertEqual(git(mine, "status", "--porcelain"), "")              # git 看不到這個檔
 
             logs = []                                                             # 資料夾那邊再按一次：沒東西可收

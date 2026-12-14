@@ -907,6 +907,16 @@ class Hub:
         """上次收更新沒發佈、而且待收的還是同一版 → {at, when, version, why, tail_lines}；不然 None。
         why：receivelog.diagnose 的結果（舊紀錄沒有 → 重新從存下來的最後幾行判斷）。"""
         it = self.last_receive(app_id)
+        mark = self._folder_mark(app_id)
+        if mark and float(mark.get("finished") or 0) > float((it or {}).get("at") or 0):
+            # 最近一次是在資料夾雙擊收的（v0.11.0，yeep-core 1.5.0 的 tail）：用那一次的結果
+            if mark.get("result") == "published":
+                return None
+            if pending is not None and str(pending.get("version")) != str(mark.get("version")):
+                return None
+            tail = mark.get("tail") or []
+            return {"at": mark.get("finished"), "when": _fmt_at(mark.get("finished")), "version": mark.get("version"),
+                    "why": RL.diagnose(tail, False), "tail_lines": len(tail), "by": "folder"}
         if not it or it.get("done"):
             return None
         if pending is not None and str(pending.get("version")) != str(it.get("version")):
@@ -918,9 +928,26 @@ class Hub:
         return {"at": it.get("at"), "when": _fmt_at(it.get("at")), "version": it.get("version"), "why": why,
                 "tail_lines": len(tail)}
 
+    def _folder_mark(self, app_id):
+        """開發資料夾的收更新紀錄裡「資料夾雙擊收完」的那一筆（沒有 → None）。"""
+        info = self.owners.get(app_id) if self.marks else None
+        if not info:
+            return None
+        mark = RM.read(info["clone"])
+        if not mark or mark.get("state") != "done" or mark.get("by") == "yeephub" or not mark.get("finished"):
+            return None
+        try:
+            float(mark["finished"])
+        except (TypeError, ValueError):
+            return None
+        return mark
+
     def receive_tail(self, app_id):
-        """最近一次收更新視窗的最後幾行（list）。先看紀錄裡存的，沒有再讀 logs/ 的檔。"""
+        """最近一次收更新視窗的最後幾行（list）。資料夾那邊比較新就用它的；再看紀錄裡存的，沒有再讀 logs/ 的檔。"""
         it = self.last_receive(app_id)
+        mark = self._folder_mark(app_id)
+        if mark and mark.get("tail") and float(mark["finished"]) > float((it or {}).get("at") or 0):
+            return list(mark["tail"])
         if it and it.get("tail"):
             return list(it["tail"])
         return RL.read_tail(app_id)
@@ -1262,6 +1289,10 @@ class Hub:
                 continue                       # Yeep Hub 自己收的、或太久以前的：不用再說
             app = self.app(aid) or {"name": aid}
             text = f"{app['name']}：{RM.describe(mark, now=now)}"
+            if mark.get("result") != "published" and mark.get("tail"):        # 沒發佈：順便說原因（v0.11.0）
+                why = RL.diagnose(mark["tail"], False)
+                if why and why["key"] not in ("unknown", "no_tail"):
+                    text += f"：{why['title']}"
             self.log_event("receive", aid, text, save=False)
             out.append((aid, text))
         if changed:

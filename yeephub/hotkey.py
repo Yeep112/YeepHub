@@ -3,7 +3,7 @@
 做法：另開一個執行緒，用 Windows 的 RegisterHotKey 註冊（不給視窗，熱鍵訊息送到這個執行緒），
 GetMessage 等到 WM_HOTKEY 就呼叫 callback（callback 只能把事情丟進畫面的佇列，不能直接碰 Tk）。
 關 Yeep Hub 時 stop()：送 WM_QUIT 給執行緒，它會 UnregisterHotKey 再結束。
-不常駐、不開機啟動、不在背景跑（CLAUDE.md 規則 2）：Yeep Hub 關掉，熱鍵就沒了。
+只在 Yeep Hub 開著時有（v0.10.0 起 Yeep Hub 可以一直在背景開著，熱鍵也就一直在）；真的結束 Yeep Hub，熱鍵就沒了。
 別的程式已經用了這組鍵：註冊失敗，ok 是 False，畫面上說明（不會搶）。
 """
 from __future__ import annotations
