@@ -2280,6 +2280,10 @@ class HubWindow:
         except (AttributeError, tk.TclError):
             pass
 
+    def _hdr_btn_width(self):
+        kids = self.hdr_btns.winfo_children()
+        return sum(b.winfo_reqwidth() for b in kids) + 6 * max(0, len(kids) - 1)
+
     def pending_count(self):
         """等你收的有幾個（看卡片上現成的資料，不另外查）。"""
         return sum(1 for c in self.cards.values() if c.v and has_pending(c.v))
@@ -2340,12 +2344,13 @@ class HubWindow:
             self.focus_badge.configure(text=self.focus_text() + "　✕")
         badge_w = ((self.badge.winfo_reqwidth() + 10) if self.badge else 0) + \
                   ((self.focus_badge.winfo_reqwidth() + 10) if focus else 0)
+        # 很窄：按鈕一排放不下 → 只留符號。寬度用每顆按鈕自己要的寬度加起來算（Label 改字馬上就知道要多寬）：
+        # 不能在這裡 update_idletasks——會把還沒處理的改大小先做掉，這一輪讀到的 w 就是舊的（雲端 Linux 動態島跑出標題列）
         self._hdr_labels(False)
-        self.hdr_btns.update_idletasks()
-        if self.hdr_btns.winfo_reqwidth() > w - 2 * x0:      # 很窄：按鈕一排放不下 → 只留符號
+        if self._hdr_btn_width() > w - 2 * x0:
             self._hdr_labels(True)
-            self.hdr_btns.update_idletasks()
-        btn_w, btn_h = self.hdr_btns.winfo_reqwidth(), self.hdr_btns.winfo_reqheight()
+        btn_w = self._hdr_btn_width()
+        btn_h = max([b.winfo_reqheight() for b in self.hdr_btns.winfo_children()] or [1])
         same_row = tx + title_w + badge_w + btn_w + 24 <= w - PAD
         line_h = self.f.h1.metrics("linespace")
         c.create_text(tx, y + 2, text=self.hub.name, font=self.f.h1, fill=t["on_grad"], anchor="nw")
