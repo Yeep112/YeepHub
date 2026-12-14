@@ -6,6 +6,7 @@
     "__init__.py": "110c11a4dbac",
     "layoutcheck.py": "d5f7d79210c8",
     "netstate.py": "850db0a98372",
+    "tmpfiles.py": "9bc65e8fd69c",
     "updater_base.py": "ae9f90346662",
     "vendor.py": "b1e5d778e834"
   },

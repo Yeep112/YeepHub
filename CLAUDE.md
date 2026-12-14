@@ -90,11 +90,27 @@
 22. **版本紀錄**：待收的重點從 pending 那個 commit 的 `docs/worklog.md` 抓（`sources.worklog_points`，同一個 sha 只抓一次、存在 state.json 的 worklogs）。
     所以每一版的 worklog 標題一定要有版本號（`## v0.5.0（日期）— 重點｜狀態：…`），條列寫重點。
 
+23. **定期清理更新用完的暫存**（使用者 2026-12-14）：`yeephub/housekeep.py`。打開 Yeep Hub 時離上次超過一天才清一次（背景執行緒、一次就結束，不常駐、不排程），
+    「⋯」→「整理空間」馬上清。只清 Yeep Hub 自己的東西：`downloads/` 沒被用到的暫存、過期的 staged、30 天以上的紀錄、沒在用的 `media/`、
+    清單裡沒有的軟體的備份、更新當掉留下的 `*.yeephub-new`、系統暫存裡 `yeephub-*` 超過 2 天的。**每個軟體的上一版備份一定留著**；
+    正在下載的（1 小時內動過）不碰；開發資料夾不碰。新增會產生暫存的功能時，要把它加進 `housekeep.sweep`，並在 `tests/test_v060.py` 加測試。
+    測試呼叫 `housekeep` 一定傳 `temp_root`（不能碰這台電腦真的暫存資料夾）。
+24. **改名字、圖示、啟動參數只存在這台電腦**（`state.json` 的 `custom`、`launch_args`；`Hub.apps()`／`app()` 疊上去，apps.json 不動），
+    畫面一律用 `icon_of(app)` 拿圖示。bat 加參數要用 `cmd /d /s /c "..."` 整串包起來（`procs.launch`），沒參數的照舊（第 11 條）。
+    AI 不能改名字、圖示、啟動參數（沒有這種工具）。
+25. **專注模式**（`hub.focus_until`）：只影響提醒（動態島不跳 `show_flash`、「有新版」列收起來、卡片更新只留一行），不擋任何按鈕；
+    到時間用一次 `after` 結束（不輪詢），`close()` 要取消。
+26. **離線排隊收更新**：收更新前先問有沒有網路（`hub.online()`，測試一律當沒有網路，要測收更新的就把 `hub.online` 換掉）；
+    沒有網路就問要不要排隊。排隊的**只提醒、不自動執行**（發佈前一定要使用者自己確認），一次提醒一個。
+27. **設定備份**（`prefs.py`）：匯出不放安裝資料夾、AI 權限、擁有者的東西、快取、私鑰；匯入只收認得的欄位、圖片照 `media.import_picture` 的規則檢查。
+    加新的畫面設定時，要不要放進備份要想清楚（加進 `UI_KEYS` 或特別說明不放）。
+
 ## 架構
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
 - `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它；`procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
+- `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
 - `looks.py` 動態島、圖片、漸層、裝飾；`media.py` 使用者自己的圖片；`jumplist.py` 工作列最近用過；`shortcuts.py` 舊捷徑檢查；
   `ai/` AI 連線（bridge、tools、mcp_server；`python -m yeephub mcp`）；`hotkey.py` 全域快捷鍵（Windows）。
 - `docs/` 是網站（`app.js` 的純函式在 `tests/site.test.js` 測）。

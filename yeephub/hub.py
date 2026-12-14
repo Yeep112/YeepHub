@@ -45,10 +45,134 @@ class Hub:
         return config.hub_name(self.cfg)
 
     def apps(self, include_hub=True):
-        return config.apps(self.cfg, include_hub)
+        out = config.apps(self.cfg, include_hub)
+        cus = self.store.section("custom")
+        return [self._overlay(a, cus.get(a["id"])) for a in out] if cus else out
 
     def app(self, app_id):
-        return config.find(self.cfg, app_id)
+        return self._overlay(config.find(self.cfg, app_id), self.store.section("custom").get(app_id))
+
+    # ---- 自己取的名字、自己的圖示（v0.6.0；只存在這台電腦，apps.json 不動） ----
+    @staticmethod
+    def _overlay(app, cus):
+        if not cus or not isinstance(cus, dict):
+            return app
+        a = dict(app)
+        if cus.get("name"):
+            a["orig_name"] = app["name"]
+            a["name"] = cus["name"]
+        if cus.get("icon") and os.path.isfile(cus["icon"]):
+            a["icon_file"] = cus["icon"]
+        return a
+
+    NAME_MAX = 40
+
+    def rename(self, app_id, name):
+        """卡片上顯示的名字（空白 = 用回原本的）。回傳實際存的名字。"""
+        config.find(self.cfg, app_id)
+        name = " ".join(str(name or "").split())[: self.NAME_MAX]
+        cus = self.store.section("custom")
+        rec = dict(cus.get(app_id) or {})
+        if name and name != config.find(self.cfg, app_id)["name"]:
+            rec["name"] = name
+        else:
+            rec.pop("name", None)
+        self._put_custom(app_id, rec)
+        return name or None
+
+    def set_icon(self, app_id, path):
+        """自己的圖示（已經複製到 media/ 的檔案；None = 用回原本的）。"""
+        cus = self.store.section("custom")
+        rec = dict(cus.get(app_id) or {})
+        if path:
+            rec["icon"] = path
+        else:
+            rec.pop("icon", None)
+        self._put_custom(app_id, rec)
+
+    def _put_custom(self, app_id, rec):
+        cus = self.store.section("custom")
+        if rec:
+            cus[app_id] = rec
+        else:
+            cus.pop(app_id, None)
+        self.store.save()
+
+    # ---- 啟動參數（v0.6.0） ----
+    ARGS_MAX = 300
+
+    def launch_args(self, app_id):
+        return str(self.store.section("launch_args").get(app_id) or "")
+
+    def set_launch_args(self, app_id, text):
+        """打開時加在啟動檔後面的參數（一行；空白 = 不加）。"""
+        text = " ".join(str(text or "").replace("\r", " ").replace("\n", " ").split())
+        if len(text) > self.ARGS_MAX:
+            raise HubError(f"參數太長了（最多 {self.ARGS_MAX} 個字）")
+        sec = self.store.section("launch_args")
+        if text:
+            sec[app_id] = text
+        else:
+            sec.pop(app_id, None)
+        self.store.save()
+        return text
+
+    # ---- 專注模式（v0.6.0）：不跳提示、「有新版」列先收起來 ----
+    def focus_until(self, now=None):
+        """專注到什麼時候：None = 沒有；-1 = 到我關掉為止；否則是時間。過期自動結束。"""
+        until = self.store.section("ui").get("focus_until")
+        if until is None:
+            return None
+        until = float(until)
+        if until < 0 or until > (now or time.time()):
+            return until
+        return None
+
+    def focus_on(self, hours=None, now=None):
+        until = -1 if not hours else (now or time.time()) + hours * 3600
+        self.ui_set("focus_until", until)
+        return until
+
+    def focus_off(self):
+        self.store.section("ui").pop("focus_until", None)
+        self.store.save()
+
+    # ---- 離線時按收更新：先排隊（v0.6.0） ----
+    def receive_queue(self):
+        """排隊等連上網路再收的：[{app, version, at}]（舊的在前）。軟體已經不在清單裡的不列。"""
+        ids = {a["id"] for a in self.apps()}
+        return [q for q in self.store.section("receive_queue").get("items", []) if q.get("app") in ids]
+
+    def queue_receive(self, app_id, version=None, now=None):
+        items = self.store.section("receive_queue").setdefault("items", [])
+        items[:] = [q for q in items if q.get("app") != app_id]
+        items.append({"app": app_id, "version": version, "at": now or time.time()})
+        self.store.save()
+
+    def unqueue_receive(self, app_id):
+        items = self.store.section("receive_queue").setdefault("items", [])
+        items[:] = [q for q in items if q.get("app") != app_id]
+        self.store.save()
+
+    def queued(self, app_id):
+        return next((q for q in self.receive_queue() if q["app"] == app_id), None)
+
+    def online(self, probe=None):
+        """現在連得上 GitHub 嗎（收更新前問一下；4 秒內沒回應就當離線）。"""
+        fn = probe or getattr(self.net, "probe", None) or netstate.probe
+        try:
+            return bool(fn())
+        except Exception:  # noqa: BLE001 — 問不到就當沒有網路
+            return False
+
+    # ---- 整理空間（v0.6.0；見 housekeep.py） ----
+    def housekeep(self, now=None, temp_root=None):
+        from . import housekeep
+        return housekeep.sweep(self, now=now, temp_root=temp_root)
+
+    def housekeep_due(self, now=None):
+        from . import housekeep
+        return housekeep.due(self.store, now)
 
     @property
     def owner_mode(self):
@@ -169,6 +293,7 @@ class Hub:
         v["website_only"] = dl.get("kind") == "website"
         v["update"] = bool(latest and sources.newer(latest, cur) and v["is_installed"])
         v["paused_until"] = self.paused_until(aid)
+        v["queued"] = self.queued(aid) if self.owners.get(aid) else None
         v["hidden"] = (v["skipped"] == latest) or aid in self.later or bool(v["paused_until"])
         size = dl.get("size") or dl.get("size_estimate")
         v["download_size"] = size
@@ -363,8 +488,9 @@ class Hub:
         if not folder:
             raise HubError("還沒有安裝，或還沒選它在哪個資料夾")
         log = self.log_path(app_id)
+        args = procs.split_args(self.launch_args(app_id))
         used, proc = procs.launch(folder, app["install"].get("launch", []), opener=opener, log_path=log,
-                                  popen=popen)
+                                  popen=popen, args=args)
         if not used:
             raise HubError(f"在 {folder} 找不到啟動檔（{'、'.join(app['install'].get('launch', []))}）")
         opens = self.store.section("opens")
@@ -372,7 +498,38 @@ class Hub:
         rec["n"] = int(rec.get("n", 0)) + 1
         rec["at"] = time.time()
         self.store.save()
+        if log:
+            try:            # 紀錄的第一行寫怎麼開的（「看完整紀錄」用得到）
+                with open(log + ".info", "w", encoding="utf-8") as f:
+                    f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}　{used}" + (f" {' '.join(args)}" if args else "")
+                            + f"\n資料夾：{folder}\n")
+            except OSError:
+                pass
         return {"used": used, "proc": proc, "log": log}
+
+    def last_log(self, app_id):
+        """上次開啟的紀錄：{path, info, text, at}；沒有回傳 None。text 最多最後 200 KB。"""
+        path = self.log_path(app_id, new=False)
+        if not os.path.isfile(path):
+            return None
+        info = ""
+        try:
+            with open(path + ".info", encoding="utf-8", errors="replace") as f:
+                info = f.read().strip()
+        except OSError:
+            pass
+        try:
+            size = os.path.getsize(path)
+            with open(path, "rb") as f:
+                if size > 200_000:
+                    f.seek(size - 200_000)
+                raw = f.read()
+            text = raw.decode("utf-8", errors="replace")
+            if size > 200_000:
+                text = "…（前面太長，只顯示最後 200 KB）\n" + text
+        except OSError:
+            text = ""
+        return {"path": path, "info": info, "text": text, "at": os.path.getmtime(path)}
 
     def open_visible(self, app_id):
         """開不起來時：用看得到的視窗再開一次，才看得到錯誤。"""

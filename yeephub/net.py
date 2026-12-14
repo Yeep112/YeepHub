@@ -60,6 +60,13 @@ class Net:
         except Exception as e:  # noqa: BLE001  — 分成「沒網路」和「其他錯誤」兩種
             raise NetError(f"連不上（{e}）", offline=netstate.is_offline_error(e))
 
+    def probe(self, timeout=4):
+        """連得上 GitHub 嗎（收更新前問一下；測試時一律當沒有網路）。"""
+        if os.environ.get("YEEPHUB_TEST_NO_NETWORK"):
+            return False
+        from .yeep_core import netstate
+        return bool(netstate.probe(timeout=timeout))
+
     def get(self, url, timeout=15, accept=None):
         r = self._open(url, timeout, accept)
         try:

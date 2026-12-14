@@ -1,0 +1,164 @@
+"""設定備份：釘選、外觀、排序、自己取的名字和圖示、啟動參數…匯出成一個檔，換電腦時一鍵匯入（v0.6.0）。
+
+檔案是一般的 JSON（副檔名 .yeephub.json），圖片用 base64 放在裡面，一個檔就帶得走。
+**不放**：安裝資料夾（每台電腦不一樣）、AI 連線的權限（安全）、擁有者的任何東西、GitHub 讀到的快取、私鑰。
+匯入：只收認得的欄位、型別不對的跳過，先檢查完再一次寫進去；圖片照「換圖片」一樣的規則檢查（PNG／GIF、20 MB 以下）。
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import tempfile
+import time
+
+from . import __version__, media
+
+KIND = "yeephub_settings"
+FORMAT = 1
+UI_KEYS = {"pins": list, "theme": str, "sort": str, "compact": bool, "shelf_updates": bool, "shelf_recent": bool,
+           "hotkey": bool}
+PIC_MAX = 5 * 1024 * 1024          # 一張圖超過這個就不放進備份（說明裡會講）
+FILE_MAX = 60 * 1024 * 1024
+
+
+class PrefsError(ValueError):
+    pass
+
+
+def _pic(path):
+    if not path or not os.path.isfile(path):
+        return None
+    if os.path.getsize(path) > PIC_MAX:
+        return "too_big"
+    with open(path, "rb") as f:
+        return {"ext": os.path.splitext(path)[1].lower(), "data": base64.b64encode(f.read()).decode("ascii")}
+
+
+def export(hub, path, now=None):
+    """寫出設定檔。回傳 {path, skipped:[說明]}。"""
+    ui = hub.store.section("ui")
+    out = {"kind": KIND, "format": FORMAT, "from_version": __version__,
+           "exported_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now or time.time())),
+           "ui": {k: ui[k] for k in UI_KEYS if k in ui},
+           "launch_args": dict(hub.store.section("launch_args")),
+           "names": {aid: c["name"] for aid, c in hub.store.section("custom").items()
+                     if isinstance(c, dict) and c.get("name")},
+           "skip": dict(hub.store.section("skip")), "pause": dict(hub.store.section("pause")),
+           "pictures": {}}
+    skipped = []
+    pics = {"header": ui.get("header_pic")}
+    pics.update({f"card-{aid}": p for aid, p in (ui.get("card_pics") or {}).items()})
+    pics.update({f"icon-{aid}": c.get("icon") for aid, c in hub.store.section("custom").items()
+                 if isinstance(c, dict)})
+    for key, p in pics.items():
+        enc = _pic(p)
+        if enc == "too_big":
+            skipped.append(f"{key} 的圖片超過 5 MB，沒有放進去（換電腦後再選一次）")
+        elif enc:
+            out["pictures"][key] = enc
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    return {"path": path, "skipped": skipped}
+
+
+def read(path):
+    try:
+        if os.path.getsize(path) > FILE_MAX:
+            raise PrefsError("檔案太大，不像 Yeep Hub 的設定檔")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise PrefsError(f"讀不了這個檔：{e}")
+    if not isinstance(data, dict) or data.get("kind") != KIND:
+        raise PrefsError("這不是 Yeep Hub 的設定檔")
+    if int(data.get("format", 0) or 0) > FORMAT:
+        raise PrefsError("這個設定檔是比較新的 Yeep Hub 做的：先把 Yeep Hub 更新到最新版再匯入")
+    return data
+
+
+def import_(hub, path):
+    """匯入。回傳給使用者看的清單（做了什麼、跳過什麼）。"""
+    data = read(path)
+    ids = {a["id"] for a in hub.apps(include_hub=True)}
+    done, skipped = [], []
+    ui_in = data.get("ui") if isinstance(data.get("ui"), dict) else {}
+    ui_new = {}
+    for k, typ in UI_KEYS.items():
+        if k not in ui_in:
+            continue
+        val = ui_in[k]
+        if not isinstance(val, typ):
+            skipped.append(f"{k} 的格式不對")
+            continue
+        if k == "pins":
+            val = [p for p in val if isinstance(p, str) and p in ids]
+        ui_new[k] = val
+    args = {aid: str(v)[: hub.ARGS_MAX] for aid, v in (data.get("launch_args") or {}).items()
+            if aid in ids and isinstance(v, str)}
+    names = {aid: " ".join(v.split())[: hub.NAME_MAX] for aid, v in (data.get("names") or {}).items()
+             if aid in ids and isinstance(v, str) and v.strip()}
+    skip = {aid: v for aid, v in (data.get("skip") or {}).items() if aid in ids and isinstance(v, str)}
+    pause = {aid: float(v) for aid, v in (data.get("pause") or {}).items()
+             if aid in ids and isinstance(v, (int, float)) and v > time.time()}
+    # 圖片：先解出來、檢查，全部沒問題的才用
+    pics = {}
+    for key, enc in (data.get("pictures") or {}).items():
+        if not isinstance(enc, dict) or not isinstance(enc.get("data"), str):
+            continue
+        aid = key.split("-", 1)[1] if "-" in key else None
+        if key != "header" and (not key.startswith(("card-", "icon-")) or aid not in ids):
+            continue
+        ext = str(enc.get("ext", ""))
+        if ext not in (".png", ".gif"):
+            skipped.append(f"{key}：只收 PNG／GIF")
+            continue
+        try:
+            raw = base64.b64decode(enc["data"], validate=True)
+        except (ValueError, TypeError):
+            skipped.append(f"{key}：圖片壞掉了")
+            continue
+        fd, tmp = tempfile.mkstemp(prefix="yeephub-import-", suffix=ext)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(raw)
+            pics[key] = media.import_picture(tmp, hub.data_dir, key)
+        except media.MediaError as e:
+            skipped.append(f"{key}：{e}")
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    # 都檢查過了，一次寫進去
+    ui = hub.store.section("ui")
+    ui.update(ui_new)
+    if ui_new:
+        done.append("外觀、排序、釘選" + (f"（常用 {len(ui_new.get('pins', []))} 個）" if "pins" in ui_new else ""))
+    if args:
+        hub.store.section("launch_args").update(args)
+        done.append(f"啟動參數 {len(args)} 個")
+    cus = hub.store.section("custom")
+    for aid, nm in names.items():
+        cus.setdefault(aid, {})["name"] = nm
+    if names:
+        done.append(f"自己取的名字 {len(names)} 個")
+    if skip or pause:
+        hub.store.section("skip").update(skip)
+        hub.store.section("pause").update(pause)
+        done.append("先不要的版本、暫停更新")
+    card_pics = dict(ui.get("card_pics") or {})
+    for key, dest in pics.items():
+        if key == "header":
+            ui["header_pic"] = dest
+        elif key.startswith("card-"):
+            card_pics[key[5:]] = dest
+        else:
+            cus.setdefault(key[5:], {})["icon"] = dest
+    ui["card_pics"] = card_pics
+    if pics:
+        done.append(f"圖片 {len(pics)} 張")
+    hub.store.save()
+    return {"done": done, "skipped": skipped, "from": data.get("exported_at", "")}

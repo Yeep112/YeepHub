@@ -10,6 +10,41 @@
 
 ---
 
+## v0.6.0（2026-12-14）— 專注模式、改名字和圖示、啟動參數、完整開啟紀錄、設定備份、定期整理空間、離線排隊收更新｜狀態：已推 pending
+
+使用者提的（2026-12-14）：「下一步可以改進的」8 項全做＋「市面整合平台優缺點比較」對照表裡還沒做的（#10、#14、#19 補完，#7、#16、#17 這版做；
+#3、#5、#15、#20、#21 在 v0.7.0）＋「更新使用完的暫存也要記得定期清理」並寫進 repo。接在 v0.5.0（pending 589c89d）後面。
+沒推 `claim/v0.6.0`：這個環境刪不掉 GitHub 的分支（auto mode 擋刪除），只有這一個對話在改 YeepHub。
+
+- **修標題列重畫排程**（v0.5.0 的小 bug）：`build()`、換圖片時直接呼叫 `_draw_header()`，排著的那次（`after(30)`）沒有取消，
+  視窗關掉後還會跑（測試印出 `invalid command name "…_draw_header"`）。現在排的是 `_header_tick`，`_draw_header` 開頭先取消排著的；
+  `tests/test_v060.py::test_no_header_job_left_after_close` 檢查關掉後沒有留下。
+- **整理空間**（新檔 `housekeep.py`，CLAUDE.md 第 23 條）：打開 Yeep Hub 時離上次超過一天才清一次（`main()` 1.5 秒後在背景跑一次），
+  「⋯」→「整理空間」、指令面板「整理空間」馬上清；清了什麼寫在上面的提醒，累計空出多少存在 state.json 的 housekeep。
+  系統暫存用 yeep-core 的 `tmpfiles.clean("yeephub-", 2 天)`：從 yeep-core 1.0.0 多 vendor 一個 `tmpfiles.py`（`_yeep_core.json` 跟著更新）。
+- **改名字、換圖示**（`Hub.rename`、`set_icon`、`_overlay`；`gui.icon_of`）：存在 state.json 的 custom，`apps()`／`app()` 疊上去
+  （`orig_name` 留著，指令面板用原本的名字也找得到）；改完 `HubWindow.rebuild()` 整個重畫。圖示照 `media.import_picture` 放 media/（`icon-<id>-時間`）。
+- **啟動參數**（`Hub.set_launch_args`、`procs.split_args`、`procs.launch(args=)`）：一行、最多 300 字、`"有空白"` 算一個。
+  Windows 的 bat 有參數時用 `cmd /d /s /c "\"bat\" 參數"`（兩對以上引號時 cmd /c 會吃掉頭尾）；exe 有參數時改用 Popen。沒參數完全照舊。
+- **完整開啟紀錄**（`Hub.last_log`、`LogDialog`）：打開時另外寫 `<軟體>.log.info`（時間、啟動檔和參數、資料夾）；
+  對話框顯示全部輸出（最多最後 200 KB），error／traceback／錯誤／失敗的行標紅，可以找字、複製全部、打開紀錄資料夾、用一般視窗開。
+- **專注模式**（`Hub.focus_on/off/focus_until`；`HubWindow.focus_*`，CLAUDE.md 第 25 條）：1、2、4 小時或到我關掉；
+  `show_flash` 不跳（`force=True` 例外）、「有新版」列不出現、卡片更新區只留一行＋「現在更新」、動態島寫「專注到 HH:MM」、標題旁「專注中 ✕」。
+  到時間用一次 `after` 結束（最多排 24 小時後再看），`close()` 取消。
+- **離線排隊收更新**（`Hub.queue_receive/unqueue_receive/receive_queue/online`、`HubWindow.check_queue`，第 26 條）：按收更新 → 確認 →
+  背景問 `hub.online()`（`Net.probe`，測試時一律 False）→ 沒網路就問要不要排隊；卡片多「排隊等網路」和「取消排隊」。
+  檢查更新成功（連上了）就在上面提醒第一個（「收 X」「取消排隊」「稍後」），收完自動拿掉、再提醒下一個。只提醒，不自動收。
+- **卡片上看待收那一版的重點**：擁有者區塊顯示 worklog 這一版的標題和前 3 點（「▾ 還有 N 點」展開）。
+- **設定備份**（新檔 `prefs.py`，第 27 條）：「⋯」→ 匯出／匯入設定（`.yeephub.json`，圖片 base64 放在裡面，一張超過 5 MB 不放）。
+  不放安裝資料夾、AI 權限、擁有者的東西、快取、私鑰；匯入只收認得的欄位、軟體 id 要在清單裡、圖片照換圖片的規則檢查，檢查完才一次寫進去。
+- **標題列「⋯」**（`settings_items`、`on_settings`）：專注模式（子選單）、整理空間、匯出／匯入設定、版本紀錄、打開 Yeep Hub 的資料夾。
+  指令面板多了專注模式、整理空間、匯出／匯入設定。
+- **問一行字的小視窗**（`ask_text`）：改名字、啟動參數用；有字數、Enter 確定、Esc 取消，游標在最後（textfix 的 bind_class 套到全部視窗）。
+- 自我測試：125% 那一輪打開專注模式＋（擁有者）離線排隊的提醒，排版也不能被切；100% 那一輪打開「完整開啟紀錄」。
+- 測試：新檔 `tests/test_v060.py`（17 項）；`tests/test_ai.py` 的視窗測試把 `hub.online` 換成有網路（收更新前會先問網路）。
+- 文件：README「v0.6.0 新增」、CLAUDE.md 第 23–27 條、架構多 housekeep／prefs。
+- 還沒做（v0.7.0）：yeep.json＋加入既有資料夾、卡片即時數據、外掛（只能宣告，不能執行程式）、整包搬家、螢幕邊緣小工具列、閒置休眠、首頁三列再精簡。
+
 ## v0.5.0（2026-12-14）— 首頁三列、Ctrl+K 指令面板、數字鍵和 Ctrl+Alt+Y、先不要這一版／暫停 1 週、版本紀錄｜狀態：已推 pending
 
 使用者提的（2026-12-13 深夜，經過主對話轉來）：「下一步可以改進的」8 項全做，再參考「市面整合平台優缺點比較」，

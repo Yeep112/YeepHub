@@ -132,10 +132,32 @@ def find_launch(folder, launch_list):
     return None, None
 
 
-def launch(folder, launch_list, opener=None, log_path=None, popen=None, platform=None):
+def split_args(text, platform=None):
+    """「啟動參數」那一行 → 參數清單。用空白分開，"有空白的 參數" 用雙引號包起來算一個（Windows、Mac 都一樣）。"""
+    text = (text or "").strip()
+    if not text:
+        return []
+    out, cur, quoted, inq = [], "", False, False
+    for ch in text:
+        if ch == '"':
+            inq = not inq
+            quoted = True
+        elif ch.isspace() and not inq:
+            if cur or quoted:
+                out.append(cur)
+            cur, quoted = "", False
+        else:
+            cur += ch
+    if cur or quoted:
+        out.append(cur)
+    return out
+
+
+def launch(folder, launch_list, opener=None, log_path=None, popen=None, platform=None, args=None):
     """在背景打開軟體：apps.json 的 launch 清單裡第一個存在的檔案。
 
     回傳 (用了哪個檔, 程序或 None)；都沒有 → (None, None)。輸出寫進 log_path（開不起來時給你看）。
+    args：「啟動參數」（v0.6.0），接在啟動檔後面；exe 有參數時改用 Popen 開（os.startfile 不能帶參數）。
     """
     rel, path = find_launch(folder, launch_list)
     if not rel:
@@ -144,7 +166,10 @@ def launch(folder, launch_list, opener=None, log_path=None, popen=None, platform
         opener(path, folder)
         return rel, None
     platform = platform or sys.platform
+    args = list(args or [])
     spec = launch_command(path, platform)
+    if spec is None and args and platform.startswith("win"):
+        spec = [path], {"creationflags": CREATE_NEW_PROCESS_GROUP}
     if spec is None:
         if platform.startswith("win"):
             os.startfile(path)  # noqa: S606 — 打開使用者自己裝的軟體（exe）
@@ -154,6 +179,11 @@ def launch(folder, launch_list, opener=None, log_path=None, popen=None, platform
             subprocess.Popen(["xdg-open", path], cwd=folder)
         return rel, None
     cmd, extra = spec
+    if args and cmd[:3] == ["cmd", "/d", "/c"]:
+        # bat 加參數：cmd /c 遇到兩對以上的引號會把頭尾的引號吃掉，所以整串再包一層、用 /s（照字面去掉最外層）
+        cmd = 'cmd /d /s /c "' + subprocess.list2cmdline([path] + args) + '"'
+    else:
+        cmd = list(cmd) + args
     out = subprocess.DEVNULL
     if log_path:
         try:
