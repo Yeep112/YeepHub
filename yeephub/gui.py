@@ -22,6 +22,7 @@ from __future__ import annotations
 import math
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -104,6 +105,41 @@ def one_line(text, limit=60):
     return t[:limit] + ("…" if len(t) > limit else "")
 
 
+def batch_note(results, total=None):
+    """整批收完的一句話（通知用，v0.14.0）：「3 個都發佈了（12 分鐘）」「2 個發佈了；Magic Tool 沒有發佈：測試沒過；1 個沒收」。"""
+    ok = [r for r in results if r["state"] == "ok"]
+    fail = [r for r in results if r["state"] == "fail"]
+    rest = [r for r in results if r["state"] in ("stop", "skip")]
+    took = f"（{estimate.fmt_seconds(total)}）" if total and total >= 1 else ""
+    if not fail and not rest:
+        return f"{len(ok)} 個都發佈了{took}"
+    parts = [f"{len(ok)} 個發佈了"] if ok else []
+    parts += [f"{r['name']} 沒有發佈：{r.get('text') or '看卡片'}" for r in fail]
+    if rest:
+        parts.append(f"{len(rest)} 個沒收")
+    return ("；".join(parts) + took)[:240]
+
+
+def batch_note_app(results):
+    """點總結通知要跳到哪張卡片：第一個沒發佈的，沒有就不跳。"""
+    for r in results:
+        if r["state"] == "fail":
+            return r.get("app")
+    return None
+
+
+def parse_hhmm(text):
+    """「12:00」「8:30」「1230」「12」「12：00」「12.00」→ "HH:MM"；看不懂 → None（v0.14.0，每天檢查的時間）。"""
+    t = str(text or "").strip().replace("：", ":").replace(".", ":").replace(" ", "")
+    m = re.fullmatch(r"(\d{1,2})(?::?(\d{2}))?", t)
+    if not m:
+        return None
+    hh, mm = int(m.group(1)), int(m.group(2) or 0)
+    if hh > 23 or mm > 59:
+        return None
+    return f"{hh:02d}:{mm:02d}"
+
+
 def _setup_autostart(win, hub, background=False):
     """長久在背景（v0.13.0，像 Tallomi）：Windows 第一次打開新版時就設好開機自動啟動（「⋯」可以關，只問這一次）；
     之後每次打開都確認登錄值指著現在的位置；開機那次記下時間（「⋯」看得到開機時有沒有真的開起來）。"""
@@ -116,13 +152,19 @@ def _setup_autostart(win, hub, background=False):
         if not hub.ui_get("autostart_set", False) and sys.platform.startswith("win"):
             hub.ui_set("autostart_set", True)
             if not autostart.enabled():
-                autostart.enable()
+                autostart.enable(delay=_autostart_delay(hub))
                 win.root.after(3000, lambda: win.show_flash(
                     "已設定開機時在背景開好 Yeep Hub（右下角）；不要的話「⋯」→「開機時在背景開 Yeep Hub」", secs=12,
                     force=True))
-        autostart.refresh_if_enabled()
+        autostart.refresh_if_enabled(delay=_autostart_delay(hub))
     except OSError:
         pass
+
+
+def _autostart_delay(hub):
+    """開機後等幾秒再開（v0.14.0）：「⋯」→「開機後等一下再開」打勾＝90 秒（預設），不勾＝馬上。"""
+    from . import autostart
+    return autostart.DELAY_S if hub.ui_get("autostart_delay", True) else 0
 
 
 def _disk_version(root=None):
@@ -2168,9 +2210,12 @@ class HubWindow:
                                       if k != "tray" or self.tray_ok()]),
                 (("✓ " if _autostart_on() else "　") + "開機時在背景開 Yeep Hub" + _autostart_note(self.hub),
                  self.toggle_autostart),
-                ("sub", "自動檢查更新（" + dict(self.CHECK_CHOICES)[self.check_every()] + "）",
-                 [(("● " if self.check_every() == k else "○ ") + text, lambda k=k: self.set_check_every(k))
-                  for k, text in self.CHECK_CHOICES]),
+                (("✓ " if self.hub.ui_get("autostart_delay", True) else "　") + "　開機後等 1 分半再開（不跟其他開機程式搶）",
+                 self.toggle_autostart_delay),
+                ("sub", "自動檢查更新（" + self.check_label(self.check_every()) + "）",
+                 [(("● " if self.check_every() == k else "○ ") + self.check_label(k), lambda k=k: self.set_check_every(k))
+                  for k, _text in self.CHECK_CHOICES]
+                 + [None, (f"改每天檢查的時間（現在 {self.check_time()}）…", self.ask_check_time)]),
                 (("✓ " if self.hub.ui_get("receive_bg", True) else "　") + "收更新在背景跑（不開視窗；要按 Y 的照舊開）",
                  lambda: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
                 (("✓ " if self.hub.ui_get("ai_auto", False) else "　") + "AI 連線跟著 Yeep Hub 一起開", self.toggle_ai_auto),
@@ -2259,6 +2304,21 @@ class HubWindow:
             self.activity_dlg.close()
         self.activity_dlg = ActivityDialog(self, aid)
         return self.activity_dlg
+
+    def open_error_log(self):
+        """體檢的「看錯誤紀錄」（v0.14.0）：打開 logs/error.log，這之前的錯體檢就不再說。"""
+        p = self.hub.error_log_path()
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                text = f.read()[-200000:]
+        except OSError:
+            text = ""
+        self.hub.errors_seen()
+        self.health_issues(fresh=True)
+        self.draw_filters()
+        return LogDialog(self, {"id": "", "name": self.hub.name, "role": "hub"},
+                         {"path": p, "text": text, "info": "Yeep Hub 自己出的錯（照常開著）；最新的在最下面。"
+                                                          "要回報給 Claude 的話按「複製全部」貼上。"}, kind="error")
 
     def open_health(self):
         if getattr(self, "health_dlg", None) is not None:
@@ -2657,6 +2717,9 @@ class HubWindow:
         if not results:
             return None
         total = time.time() - (getattr(self, "_batch_t0", None) or time.time())
+        if self.hidden():                  # 整批在背景收完：只跳一個總結通知，點了打開 Yeep Hub（v0.14.0）
+            self.notify("一個一個收", batch_note(results, total), app=batch_note_app(results),
+                        open_log=any(r["state"] == "fail" for r in results))
         if self.summary_dlg is not None:
             self.summary_dlg.close()
         self.summary_dlg = BatchSummaryDialog(self, results, total)
@@ -3384,6 +3447,22 @@ class HubWindow:
             self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
         self.bg_watch()
 
+    def update_tray_tip(self):
+        """右下角圖示的提示字（v0.14.0）：背景收更新時是「正在收 X 3/4」，沒在收就是名字。回傳現在的字。"""
+        from . import tray as TR
+        jobs = [(c.app["name"], getattr(c, "recv_line", "")) for c in self.cards.values()
+                if c.busy and getattr(c, "bg_receiving", False)]
+        if self._batch_total and getattr(self, "_receive_chain", False) and jobs:
+            n = self._batch_total - len(self._batch)
+            jobs = [(f"第 {n}／{self._batch_total} 個 {name}", line) for name, line in jobs]
+        tip = TR.progress_tip(self.hub.name, jobs)
+        if self.tray is not None:
+            try:
+                self.tray.set_tip(tip)
+            except Exception:  # noqa: BLE001 — 提示字改不了不影響收更新
+                pass
+        return tip
+
     def notify(self, title, text, app=None, open_log=False):
         """Windows 通知（右下角圖示的氣球）；沒有圖示就在動態島說。回傳有沒有跳通知。
         app／open_log（v0.13.0）：點了通知就打開 Yeep Hub、跳到那張卡片（沒發佈的直接打開「看紀錄」）。"""
@@ -3419,8 +3498,36 @@ class HubWindow:
     # ---- 在背景自動檢查更新、關掉時自動更新（v0.12.0）----
     AUTO_CHECK_S = 4 * 3600          # 預設；「⋯」→「自動檢查更新」可以改（v0.13.0）
     CLOSE_WATCH_MS = 30000
-    CHECK_CHOICES = (("1", "每 1 小時"), ("4", "每 4 小時"), ("12", "每 12 小時"), ("morning", "每天早上 8:30"),
+    CHECK_CHOICES = (("1", "每 1 小時"), ("4", "每 4 小時"), ("12", "每 12 小時"), ("morning", "每天"),
                      ("off", "不自動檢查"))
+    CHECK_TIME = "08:30"             # 「每天」的時間，預設早上 8:30；可以自己填（v0.14.0）
+
+    def check_time(self):
+        return parse_hhmm(self.hub.ui_get("auto_check_time", self.CHECK_TIME)) or self.CHECK_TIME
+
+    def check_label(self, key):
+        return f"每天 {self.check_time()}" if key == "morning" else dict(self.CHECK_CHOICES).get(key, "")
+
+    def set_check_time(self, text):
+        """存每天檢查的時間（12:00、1200、12 都可以）；看不懂 → None，不改。存好就改成「每天」。"""
+        hhmm = parse_hhmm(text)
+        if not hhmm:
+            return None
+        self.hub.ui_set("auto_check_time", hhmm)
+        self.set_check_every("morning")
+        return hhmm
+
+    def ask_check_time(self):
+        cur = self.check_time()
+        while True:
+            text = ask_text(self, "每天幾點檢查更新？", "例如 12:00、8:30、21:15（24 小時制）。Yeep Hub 開著（包括藏在背景）的時候，"
+                                                  "每天這個時間檢查一次。", cur, max_len=8)
+            if text is None:
+                return None
+            if self.set_check_time(text):
+                return self.check_time()
+            messagebox.showinfo(self.hub.name, f"看不懂「{text}」：請寫成 12:00 這樣（0:00～23:59）", parent=self.root)
+            cur = text
 
     def check_every(self):
         """自動檢查更新的設定：1／4／12（小時）、morning、off。舊的 auto_check=False 算 off。"""
@@ -3433,7 +3540,7 @@ class HubWindow:
         self.hub.ui_set("auto_check", key != "off")
         if key != "off":
             self.hub.ui_set("auto_check_every", key)
-        self.show_flash("自動檢查更新：" + dict(self.CHECK_CHOICES).get(key, ""), force=True)
+        self.show_flash("自動檢查更新：" + self.check_label(key), force=True)
         self.schedule_auto_check()
 
     def next_check_secs(self, now=None):
@@ -3443,7 +3550,8 @@ class HubWindow:
             return None
         if key == "morning":
             t = time.localtime(now or time.time())
-            today = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 8, 30, 0, 0, 0, -1))
+            hh, mm = (int(x) for x in self.check_time().split(":"))
+            today = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, hh, mm, 0, 0, 0, -1))
             nxt = today if (now or time.time()) < today else today + 86400
             return max(60, int(nxt - (now or time.time())))
         return int(key) * 3600
@@ -3538,18 +3646,8 @@ class HubWindow:
         """畫面裡的工作出錯：寫進 logs/error.log、動態島說一聲，Yeep Hub 繼續開著（不要因為一個按鈕出錯整個掉）。"""
         import traceback
         try:
-            d = os.path.join(self.hub.data_dir, "logs")
-            os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, "error.log"), "a", encoding="utf-8") as f:
-                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "".join(traceback.format_exception(exc, val, tb)) + "\n")
-            # 紀錄只留最後 200 KB
-            p = os.path.join(d, "error.log")
-            if os.path.getsize(p) > 400 * 1024:
-                with open(p, encoding="utf-8", errors="replace") as f:
-                    tail = f.read()[-200 * 1024:]
-                with open(p, "w", encoding="utf-8") as f:
-                    f.write(tail)
-        except OSError:
+            self.hub.write_error("".join(traceback.format_exception(exc, val, tb)))   # 體檢會列出來（v0.14.0）
+        except Exception:  # noqa: BLE001
             pass
         try:
             self.show_flash(f"出了一個錯（{getattr(exc, '__name__', exc)}），已記在 logs\\error.log；Yeep Hub 照常開著",
@@ -3593,10 +3691,23 @@ class HubWindow:
                 autostart.disable()
                 self.show_flash("開機時不再自動開 Yeep Hub", force=True)
             else:
-                autostart.enable()
+                autostart.enable(delay=_autostart_delay(self.hub))
                 self.show_flash("開機時會在背景開好 Yeep Hub" + ("（右下角）" if self.tray_ok() else ""), force=True)
         except OSError as e:
             messagebox.showerror(self.hub.name, f"沒有設定好：{e}", parent=self.root)
+
+    def toggle_autostart_delay(self):
+        """開機後等 1 分半再開 Yeep Hub（v0.14.0）：改了馬上寫回開機的指令（只改指令，不動工作管理員那邊的開／關）。"""
+        from . import autostart
+        on = not self.hub.ui_get("autostart_delay", True)
+        self.hub.ui_set("autostart_delay", on)
+        try:
+            autostart.refresh_if_enabled(delay=_autostart_delay(self.hub))
+        except OSError:
+            pass
+        self.show_flash(f"開機後等 {autostart.DELAY_S} 秒再開 Yeep Hub（不跟其他開機程式搶）" if on
+                        else "開機後馬上開 Yeep Hub", force=True)
+        return on
 
     def toggle_ai_auto(self):
         on = not self.hub.ui_get("ai_auto", False)
@@ -3873,6 +3984,8 @@ class HubWindow:
                 if item[0] == "recvline":            # 背景收更新的進度（v0.12.0）
                     _, card, text = item
                     if card.winfo_exists() and card.busy:
+                        card.recv_line = text.strip()
+                        self.update_tray_tip()            # 滑鼠移到右下角圖示上看得到進度（v0.14.0）
                         card.activity = "收更新：" + text.strip()[:60]
                         card.say("背景收更新：" + text.strip()[:120])
                         self.island_changed()
@@ -4086,6 +4199,8 @@ class HubWindow:
 
         def done(card, res, err):
             card.bg_receiving = False
+            card.recv_line = ""
+            self.update_tray_tip()
             if err:
                 card.say(f"收更新沒有完成：{err}", error=True)
             else:
@@ -4094,7 +4209,7 @@ class HubWindow:
                 card.say(f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
                          else f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
                               + ("　（按「看紀錄」看最後幾行）" if why else ""), error=not ok)
-                if self.hidden():                  # 藏在背景時：跳 Windows 通知（v0.11.0）
+                if self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
                     self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
                                 + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),
                                 app=card.app["id"], open_log=not ok)
@@ -4624,9 +4739,10 @@ class LogDialog:
         self.win, self.app, self.info, self.kind = win, app, info, kind
         self.live, self._live_job, self._live_size = live, None, -1
         root, t, f = win.root, win.t, win.f
-        what = "收更新" if kind == "receive" else "開啟"     # 收更新視窗最後幾行也用這個視窗看（v0.10.0）
+        what = {"receive": "收更新", "error": "錯誤"}.get(kind, "開啟")    # 收更新（v0.10.0）、錯誤紀錄（v0.14.0）也用這個視窗
         self.top = top = tk.Toplevel(root, bg=t["surface"])
-        top.title(f"{app['name']}：上次{what}的紀錄")
+        title = f"{app['name']}：錯誤紀錄" if kind == "error" else f"{app['name']}：上次{what}的紀錄"
+        top.title(title)
         top.transient(root)
         top.geometry("760x520")
         top.minsize(420, 280)
@@ -4634,7 +4750,7 @@ class LogDialog:
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
-        tk.Label(top, text=f"{app['name']} 上次{what}的紀錄", font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
+        tk.Label(top, text=title.replace("：", " "), font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
             row=0, column=0, sticky="ew", padx=16, pady=(14, 2))
         head = info.get("info") or f"{_when(info.get('at'))}（沒有記到怎麼開的：是 v0.6.0 以前的紀錄）"
         tk.Label(top, text=head, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
@@ -4654,6 +4770,7 @@ class LogDialog:
         self.txt.tag_configure("err", foreground=t["bad"])
         self.txt.tag_configure("hit", background=t["warn_bg"])
         text = info.get("text") or (f"（這次{what}沒有印出任何文字）" if kind == "open"
+                                    else "（沒有錯誤紀錄）" if kind == "error"
                                     else "（這次沒有存到收更新視窗的內容：Mac、或收更新視窗被提早關掉時存不到）")
         for line in text.splitlines(True):
             low = line.lower()
@@ -4677,7 +4794,7 @@ class LogDialog:
             card = win.cards.get(app["id"])
             if card is not None and card.receive_btn is not None and not card.receive_btn.instate(["disabled"]):
                 fl.add(Btn(fl, win, "再收一次", kind="owner", command=lambda: (self.close(), card.on_receive())))
-        elif app.get("role") != "hub":
+        elif app.get("role") != "hub" and kind == "open":
             fl.add(Btn(fl, win, "用一般視窗開", command=lambda: win.cards[app["id"]].on_open_visible()
                        if app["id"] in win.cards else None))
         fl.add(Btn(fl, win, "關閉", command=self.close, kind="ghost"))
@@ -4857,7 +4974,7 @@ class ReceiveBatchDialog(_Dialog):
         self.vars = {}
         cards = win.receive_cards()
         self.sub.configure(text="勾要收的，按「開始」就照順序一個一個收（一次只收一個；等最久的排前面）。\n"
-                                "每個收更新視窗跑完 20 秒自己關，接著收下一個；有一個沒發佈就停下來。")
+                                "能在背景收的不開視窗；開視窗的跑完 20 秒自己關。有一個沒發佈就停下來，全部跑完跳一個總結。")
         for r, card in enumerate(cards):
             v, pend = card.v, card.v.get("pending") or {}
             ok = bool(v.get("can_receive"))
@@ -4876,8 +4993,10 @@ class ReceiveBatchDialog(_Dialog):
             when = estimate.fmt_range(lo, hi) if lo else "時間還不知道"
             # 中文沒有空格，Tk 只會在空格斷行：時間、雲端狀態各一行，才不會斷在「11 / 分鐘」中間
             waited = _waited(v.get("pending_since"))
+            bg_ok, bg_why = win.hub.receive_in_background(card.app["id"])
+            how = "在背景收（不開視窗）" if bg_ok else ("會開視窗：" + bg_why if sys.platform.startswith("win") else "")
             lines = ([f"時間：{when}" + (f"　·　{waited}" if waited else ""), pend.get("ci_text") or "",
-                      v.get("receive_note") or ""] if ok
+                      v.get("receive_note") or "", how] if ok
                      else [f"現在收不了：{v.get('receive_note') or '雲端測試沒有通過'}"])
             text = "\n".join(x for x in lines if x)
             tk.Label(fr, text=text, font=f.small, fg=t["sub"] if ok else t["bad"], bg=t["surface2"], anchor="w",
@@ -5185,6 +5304,8 @@ class HealthDialog(_Dialog):
             return "看紀錄", card.on_show_log
         if it["fix"] == "yeepjson":
             return "說明", win.open_dev_help
+        if it["fix"] == "errorlog":               # v0.14.0：看過就不再列
+            return "看錯誤紀錄", lambda: (win.open_error_log(), self.show())
         if card is not None:
             return "跳到卡片", lambda: (self.close(), win.jump_to(aid))
         return None, None
@@ -5528,8 +5649,13 @@ def main(argv=None, hub=None):
         if err is None:
             return 0
         open_error = (aid, err)       # 打不開：開 Yeep Hub 的視窗，卡片上寫原因
-    hub = hub or Hub()
     background = "--background" in argv          # 開機自動啟動（v0.11.0）：開好就藏在背景
+    if background and hub is None:                # 開機後等一下再開（v0.14.0，--delay 90）：不跟其他開機程式搶
+        from . import autostart as _AS
+        wait = _AS.parse_delay(argv)
+        if wait:
+            time.sleep(wait)
+    hub = hub or Hub()
     # 一直在背景開著（v0.10.0）：已經有一個 Yeep Hub 開著 → 叫它出來就好，不多開一個（開機那次已經開著就什麼都不做）
     from . import instance, tray as TR
     from .yeep_core import receivemark as RM

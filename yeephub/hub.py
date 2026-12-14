@@ -467,7 +467,70 @@ class Hub:
             out.append({"app": None, "name": os.path.basename(folder) or folder, "level": "bad", "fix": "yeepjson",
                         "text": f"{folder}：{why}"})
         out += self._receive_health()
+        err = self.error_issue()
+        if err:
+            out.append(err)
         return out
+
+    # ---- 錯誤紀錄（v0.13.0 寫，v0.14.0 放進體檢）----
+    ERROR_DAYS = 7
+    ERROR_KEEP = 400 * 1024
+
+    def error_log_path(self):
+        return os.path.join(self.data_dir, "logs", "error.log")
+
+    def write_error(self, text, now=None):
+        """記一個錯（每一筆開頭是「YYYY-MM-DD HH:MM:SS 」）；超過 400 KB 只留最後 200 KB。寫不進去就算了。"""
+        p = self.error_log_path()
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(now or time.time()))
+                        + str(text).rstrip("\n") + "\n\n")
+            if os.path.getsize(p) > self.ERROR_KEEP:
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    tail = f.read()[-self.ERROR_KEEP // 2:]
+                cut = re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", tail, re.M)   # 從完整的一筆開始
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(tail[cut.start():] if cut else tail)
+        except OSError:
+            pass
+
+    def recent_errors(self, now=None, days=None):
+        """還沒看過的、最近幾天的錯：[{t, head}]（舊到新）。按過「看錯誤紀錄」的不再算（ui.errors_seen）。只讀這台電腦的一個檔。"""
+        now = now or time.time()
+        since = max(now - (days or self.ERROR_DAYS) * 86400, float(self.ui_get("errors_seen", 0) or 0))
+        try:
+            with open(self.error_log_path(), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            return []
+        out = []
+        for m in re.finditer(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.*?)(?=^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d |\Z)",
+                             text, re.M | re.S):
+            try:
+                t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                continue
+            if t <= since:
+                continue
+            lines = [ln.strip() for ln in m.group(2).strip().splitlines() if ln.strip()]
+            head = lines[-1] if lines else ""          # traceback 的最後一行就是錯在哪（ValueError: …）
+            out.append({"t": t, "head": head[:120]})
+        return out
+
+    def error_issue(self, now=None):
+        errs = self.recent_errors(now)
+        if not errs:
+            return None
+        last = errs[-1]
+        return {"app": None, "name": self.name, "level": "warn", "fix": "errorlog",
+                "text": f"最近 {self.ERROR_DAYS} 天出了 {len(errs)} 個錯，Yeep Hub 照常開著；最後一個在 "
+                        f"{time.strftime('%m-%d %H:%M', time.localtime(last['t']))}：{last['head'] or '（沒有說明）'}"}
+
+    def errors_seen(self, now=None):
+        """按了「看錯誤紀錄」：這之前的錯體檢不再說。"""
+        self.ui_set("errors_seen", now or time.time())
 
     def receive_check(self, online=None):
         """收更新前檢查（v0.9.1）：每個有收更新的軟體 → [{id, name, state, text}]，state 是 ready／wait／none／bad／offline。

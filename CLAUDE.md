@@ -219,3 +219,8 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     才在背景收——舊版的收更新還不認得時照舊開視窗。目前認得的：LowTempAnalysis v2.53.0、Inspectr v1.5.6、Notebook Launcher v1.2.3。Tallomi 還沒有。
 55. **看進度、點通知、檢查間隔**（v0.13.0）：`Card.on_receive_progress` → `LogDialog(live=True)`（每秒讀 `logs/receive-<id>.txt`，收完就停、close 取消）；
     `notify(app=, open_log=)` 記在 `_last_note`，`tray` 收到 NIN_BALLOONUSERCLICK → `on_tray("balloon")` 跳到卡片／開紀錄。
+56. **v0.14.0**：右下角圖示的提示字＝`tray.progress_tip`／`Tray.set_tip`／`update_tray_tip`（背景收更新每一行進度時改，收完改回名字；只留「3/4」這種步驟）。
+    錯誤紀錄：`Hub.write_error`／`recent_errors`／`error_issue`（體檢 `fix: errorlog`，只讀 `logs/error.log`；`errors_seen` 之後的才算），畫面的 `log_error` 一律走 `write_error`。
+    每天檢查的時間：`parse_hhmm`、`ui.auto_check_time`（看不懂的不存）。整批收：`batch_note`，藏在背景時 `batch_summary` 只跳一個通知、每個軟體不另外跳。
+    開機延後：`autostart.DELAY_S`、`run_command(delay=)`、`parse_delay`（`--delay N`，最多 600 秒；只在 `--background` 時等，等完才看有沒有已經開著的）；
+    `ui.autostart_delay`（預設開），改了用 `refresh_if_enabled(delay=)` 只改指令、不動工作管理員那邊的開／關。

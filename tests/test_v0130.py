@@ -203,7 +203,7 @@ class GuiV0130Test(unittest.TestCase):
         self.assertIsNone(win.next_check_secs())
         self.assertFalse(self.hub.ui_get("auto_check"))
         sub = next(it for it in win.settings_items() if it and it[0] == "sub" and "自動檢查更新" in it[1])
-        self.assertEqual(len(sub[2]), 5)
+        self.assertEqual(len([it for it in sub[2] if it and it[0][0] in "●○"]), 5)
 
     def test_click_notification_jumps_to_card(self):
         win = self.win

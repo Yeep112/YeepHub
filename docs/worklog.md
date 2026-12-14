@@ -10,6 +10,17 @@
 
 ---
 
+## v0.14.0（2026-12-14）— 圖示顯示收更新進度、錯誤紀錄進體檢、檢查時間自己填、整批收一個總結、開機延後｜狀態：已推 pending
+
+使用者 22:51 貼回改進清單 2～6（第 1 項 Tallomi 接上等 Tallomi 的對話）。之後 22:58 又貼回 36 項（排版、更新處理、介面、功能、軟體間溝通、按鈕），
+分成 v0.15.0（排版 1～5、介面 11～15、按鈕 32、36～40）、v0.16.0（更新處理 6～10、功能 16～20）、v0.17.0＋yeep-core（軟體間溝通 21～30）做。
+
+- `tray.py`：`progress_tip`、`Tray.set_tip`（WM_SET_TIP → NIM_MODIFY/NIF_TIP）。`gui.py`：`update_tray_tip`（recvline、收完時叫）。
+- `hub.py`：`write_error`、`recent_errors`、`error_issue`、`errors_seen`、`error_log_path`；`health()` 多一行 `fix: errorlog`。`gui.py`：`open_error_log`、`LogDialog(kind="error")`、`HealthDialog.fix`。
+- `gui.py`：`parse_hhmm`、`check_time`／`check_label`／`set_check_time`／`ask_check_time`；`batch_note`／`batch_note_app`，`batch_summary` 藏在背景時跳一個通知；`ReceiveBatchDialog` 每列寫背景收或開視窗。
+- `autostart.py`：`DELAY_S`、`delay_args`、`parse_delay`、`run_command／command／enable／refresh_if_enabled(delay=)`；`gui.py`：`_autostart_delay`、`toggle_autostart_delay`、`main` 的 `--delay`。
+- 測試：`tests/test_v0140.py`。CLAUDE.md 第 56 條。
+
 ## v0.13.0（2026-12-14）— 長久在背景開著（像 Tallomi）、問過就不再問、看進度、點通知、檢查間隔｜狀態：已推 pending
 
 使用者 22:16 貼回改進清單（1～6），22:23「我想讓 yeephub 像 tallomi 一樣可以長久在背景執行」。第 1 項（Magpie、launcher 留最後幾行）、

@@ -75,9 +75,27 @@ def _reg_read(name, key_path, reg=None):
         return None
 
 
-def run_command(exe=None, root=ROOT):
-    """登錄值裡的指令：pythonw（不開黑色視窗）＋ YeepHub.pyw ＋ --background。"""
-    return f'"{_pythonw(exe)}" "{os.path.join(root, "YeepHub.pyw")}" --background'
+DELAY_S = 90          # 開機後等一下再開（v0.14.0，「⋯」可以關）：不跟其他開機程式搶
+
+
+def delay_args(delay=0):
+    """--delay 90：YeepHub.pyw 開機那次先等這麼久再開（只有開機自動啟動的指令有）。"""
+    d = int(delay or 0)
+    return ["--delay", str(d)] if d > 0 else []
+
+
+def run_command(exe=None, root=ROOT, delay=0):
+    """登錄值裡的指令：pythonw（不開黑色視窗）＋ YeepHub.pyw ＋ --background（＋ --delay 90）。"""
+    return " ".join([f'"{_pythonw(exe)}" "{os.path.join(root, "YeepHub.pyw")}" --background'] + delay_args(delay))
+
+
+def parse_delay(argv, limit=600):
+    """main 用：argv 裡的 --delay N → 秒數（0～600）；沒有或寫錯 → 0。"""
+    try:
+        i = list(argv).index("--delay")
+        return max(0, min(limit, int(argv[i + 1])))
+    except (ValueError, IndexError):
+        return 0
 
 
 def enabled(platform=None, env=None, reg=None):
@@ -105,13 +123,25 @@ def _old_lnk(env=None):
                         "Programs", "Startup", NAME + ".lnk")
 
 
-def refresh_if_enabled(exe=None, root=ROOT, reg=None, env=None, platform=None):
-    """每次打開呼叫：開機自動啟動開著，但指令跟現在的不一樣（資料夾搬了、Python 換了）→ 改成現在的。回傳有沒有改。"""
+def refresh_if_enabled(exe=None, root=ROOT, reg=None, env=None, platform=None, delay=0):
+    """每次打開、改「開機時等一下再開」時呼叫：開機自動啟動開著，但指令跟現在的不一樣（資料夾搬了、Python 換了、
+    延後的設定改了）→ 改成現在的。回傳有沒有改。只改指令，不動工作管理員那邊的開／關。
+    Mac、Linux 的檔案：開著就照現在的重寫一次。"""
     if not _use_registry(platform, env):
-        return False
+        if _platform(platform) == "win" or not enabled(platform, env):
+            return False
+        try:
+            target = path(platform, env)
+            with open(target, encoding="utf-8") as f:
+                old = f.read()
+            enable(platform, env, exe, root, delay=delay)
+            with open(target, encoding="utf-8") as f:
+                return f.read() != old
+        except OSError:
+            return False
     try:
         cur = _reg_read(VALUE, RUN_KEY, reg)
-        want = run_command(exe, root)
+        want = run_command(exe, root, delay)
         if cur is None or cur == want:
             return False
         w = reg or _winreg()
@@ -152,18 +182,18 @@ def _ps_quote(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
-def command(exe=None, root=ROOT):
-    """開機時跑的：[python, YeepHub.pyw, --background]。"""
-    return [exe or sys.executable, os.path.join(root, "YeepHub.pyw"), "--background"]
+def command(exe=None, root=ROOT, delay=0):
+    """開機時跑的：[python, YeepHub.pyw, --background（, --delay, 90）]。"""
+    return [exe or sys.executable, os.path.join(root, "YeepHub.pyw"), "--background"] + delay_args(delay)
 
 
-def enable(platform=None, env=None, exe=None, root=ROOT, run=None, reg=None):
+def enable(platform=None, env=None, exe=None, root=ROOT, run=None, reg=None, delay=0):
     """打開開機自動啟動。回傳寫在哪裡（登錄值或檔案路徑）；失敗丟 OSError。"""
     plat = _platform(platform)
     if _use_registry(platform, env):
         w = reg or _winreg()
         with w.CreateKeyEx(w.HKEY_CURRENT_USER, RUN_KEY, 0, w.KEY_SET_VALUE) as k:
-            w.SetValueEx(k, VALUE, 0, w.REG_SZ, run_command(exe, root))
+            w.SetValueEx(k, VALUE, 0, w.REG_SZ, run_command(exe, root, delay))
         try:                                     # 以前在工作管理員關掉過：清掉那個選擇（你現在說要開）
             with w.OpenKey(w.HKEY_CURRENT_USER, APPROVED_KEY, 0, w.KEY_SET_VALUE) as k:
                 w.DeleteValue(k, VALUE)
@@ -181,7 +211,7 @@ def enable(platform=None, env=None, exe=None, root=ROOT, run=None, reg=None):
         icon = os.path.join(root, "assets", "yeephub.ico")
         ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({_ps_quote(target)});"
               f"$s.TargetPath={_ps_quote(_pythonw(exe))};"
-              f"$s.Arguments={_ps_quote(chr(34) + script + chr(34) + ' --background')};"
+              f"$s.Arguments={_ps_quote(' '.join([chr(34) + script + chr(34), '--background'] + delay_args(delay)))};"
               f"$s.WorkingDirectory={_ps_quote(root)};"
               f"$s.IconLocation={_ps_quote(icon + ',0')};"
               f"$s.WindowStyle=7;"
@@ -194,7 +224,7 @@ def enable(platform=None, env=None, exe=None, root=ROOT, run=None, reg=None):
             out = getattr(r, "stdout", b"") or b""
             raise OSError("建不了開機捷徑：" + (out.decode("utf-8", "replace") if isinstance(out, bytes) else out)[-200:])
         return target
-    cmd = command(exe, root)
+    cmd = command(exe, root, delay)
     if plat == "mac":
         args = "".join(f"\n    <string>{_xml(a)}</string>" for a in cmd)
         text = (f'<?xml version="1.0" encoding="UTF-8"?>\n'

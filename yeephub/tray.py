@@ -17,6 +17,8 @@ import threading
 WM_APP = 0x8000
 WM_TRAY = WM_APP + 1          # 圖示被點了
 WM_NOTIFY_ME = WM_APP + 2     # 要跳通知（文字放在 _notes 佇列裡）
+WM_SET_TIP = WM_APP + 3       # 滑鼠移到圖示上的字改了（v0.14.0：背景收更新的進度）
+TIP_MAX = 127                 # szTip 最多 128 個字（含結尾）
 WM_CLOSE, WM_DESTROY, WM_COMMAND, WM_QUIT = 0x0010, 0x0002, 0x0111, 0x0012
 WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WM_CONTEXTMENU = 0x0202, 0x0203, 0x0205, 0x007B
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
@@ -40,6 +42,22 @@ def retry_interval_ms(tries):
     return None
 
 
+def progress_tip(name, jobs):
+    """滑鼠移到右下角圖示上的字（v0.14.0）。jobs：[(軟體名字, 那一行進度)]，沒在收 → 只有名字。
+    進度那行有「3/4」這種步驟就只留步驟（「正在收 LowTempAnalysis 3/4」），沒有就留前面幾個字。"""
+    import re
+    if not jobs:
+        return str(name)[:TIP_MAX]
+    parts = []
+    for app_name, line in jobs:
+        line = str(line or "").strip()
+        m = re.search(r"(?<![\d/])(\d{1,2})\s*[/／]\s*(\d{1,2})(?![\d/])", line)
+        step = f"{m.group(1)}/{m.group(2)}" if m else line[:24]
+        parts.append(f"正在收 {app_name}" + (f" {step}" if step else ""))
+    text = f"{name}：" + "；".join(parts)
+    return text if len(text) <= TIP_MAX else text[:TIP_MAX - 1] + "…"
+
+
 def menu_items(owner=False):
     """右鍵選單：[(id, 文字)]，(0, None) 是分隔線。動作都是畫面上本來就有的按鈕（收更新一樣會先問你）。"""
     items = [(1, "打開 Yeep Hub")]
@@ -55,7 +73,7 @@ ACTIONS = {1: "show", 2: "check", 3: "batch", 4: "refresh", 9: "quit"}
 
 class Tray:
     def __init__(self, callback, tip="Yeep Hub", icon_path=None, owner=False):
-        self.callback, self.tip, self.icon_path, self.owner = callback, tip[:120], icon_path, owner
+        self.callback, self.tip, self.icon_path, self.owner = callback, tip[:TIP_MAX], icon_path, owner
         self.ok = None
         self.error = ""
         self.hwnd = None
@@ -86,6 +104,18 @@ class Tray:
         self._notes.put((str(title)[:60], str(text)[:250]))
         import ctypes
         ctypes.windll.user32.PostMessageW(self.hwnd, WM_NOTIFY_ME, 0, 0)
+        return True
+
+    def set_tip(self, text):
+        """改滑鼠移到圖示上的字（任何執行緒都可以呼叫）；一樣的字不再送。"""
+        text = str(text or "")[:TIP_MAX]
+        if text == self.tip:
+            return False
+        self.tip = text
+        if not self.ok or not self.hwnd:
+            return False
+        import ctypes
+        ctypes.windll.user32.PostMessageW(self.hwnd, WM_SET_TIP, 0, 0)
         return True
 
     def stop(self):
@@ -221,6 +251,11 @@ class Tray:
                         d = nid(NIF_INFO)
                         d.szInfoTitle, d.szInfo, d.dwInfoFlags = title, text, NIIF_INFO
                         shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(d))
+                    return 0
+                if msg == WM_SET_TIP:
+                    d = nid(NIF_TIP)
+                    d.szTip = tray.tip
+                    shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(d))
                     return 0
                 if msg == taskbar_created:                 # 檔案總管重開（或剛登入、工作列剛出來）：圖示要重新加
                     tray.icon_shown = add_icon()
