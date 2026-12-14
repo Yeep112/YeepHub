@@ -212,6 +212,9 @@ class EventsHealthTest(unittest.TestCase):
         evs = hub.events()
         self.assertEqual([e["kind"] for e in evs[:2]], ["openfail", "open"])
         self.assertEqual(len(hub.events("magictool")), 1)
+        hub.log_event("a", None, "1", now=100.0, save=False)        # 同一個時間：後記的排前面（Windows 時鐘解析度）
+        hub.log_event("b", None, "2", now=100.0, save=False)
+        self.assertEqual([e["kind"] for e in hub.events(kinds=("a", "b"))], ["b", "a"])
         for i in range(hub.EVENTS_KEEP + 20):
             hub.log_event("x", None, str(i), save=False)
         self.assertEqual(len(hub.store.section("events")["items"]), hub.EVENTS_KEEP)

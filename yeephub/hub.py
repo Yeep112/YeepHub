@@ -362,7 +362,9 @@ class Hub:
             out = [e for e in out if e.get("app") == app_id]
         if kinds:
             out = [e for e in out if e.get("kind") in kinds]
-        return sorted(out, key=lambda e: -float(e.get("t", 0)))
+        # 同一個時間（Windows 的時鐘大約 15 ms 才跳一次）：後記的排前面（v0.9.0；以前同時間的順序會反過來）
+        order = sorted(enumerate(out), key=lambda ie: (-float(ie[1].get("t", 0)), -ie[0]))
+        return [e for _i, e in order]
 
     # ---- 體檢（v0.7.0）：每個軟體現在有沒有要注意的地方 ----
     def health(self):
