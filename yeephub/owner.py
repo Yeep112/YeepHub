@@ -88,7 +88,19 @@ AUTO_CLOSE_S = 20
 RECEIVE_END_AUTO = "===== 收更新結束。20 秒後自動關閉，按任意鍵馬上關 ====="     # 一次收好幾個時（v0.9.0）
 
 
-def receive_command(info, platform=None, auto_close=False):
+CONSOLE_TAIL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "console_tail.ps1")
+
+
+def _tail_part(log):
+    """bat 跑完、視窗停下來之前：同一個視窗的 PowerShell 把畫面最後幾十行存起來（v0.10.0；收更新沒發佈時看得到原因）。
+    bat 本身不動（還是不帶參數）；PowerShell 出錯也不影響（2>nul，腳本自己也吃掉錯誤）。"""
+    if not log:
+        return ""
+    return (f' & powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{CONSOLE_TAIL}"'
+            f' -Out "{log}" 2>nul')
+
+
+def receive_command(info, platform=None, auto_close=False, log=None):
     """收更新要跑的指令 → (指令, Popen 的額外參數)。
 
     只跑 bat 本身、不帶任何參數（跟你雙擊一樣）。v0.1.0 用 `start 收更新 /wait ...`：start 把沒加引號的
@@ -104,20 +116,22 @@ def receive_command(info, platform=None, auto_close=False):
         if auto_close:
             # 一次收好幾個（v0.9.0）：跑完 20 秒自己關，下一個才接得下去；沒發佈的話 Yeep Hub 會停下來說，
             # 按那張卡片的收更新可以再跑一次、看完整的訊息（那時候照舊等你按鍵）。bat 本身一樣不帶參數。
-            line = f'cmd /d /s /c "call "{bat}" & echo. & echo {RECEIVE_END_AUTO} & timeout /t {AUTO_CLOSE_S} >nul"'
+            line = (f'cmd /d /s /c "call "{bat}"{_tail_part(log)} & echo. & echo {RECEIVE_END_AUTO}'
+                    f' & timeout /t {AUTO_CLOSE_S} >nul"')
         else:
-            line = f'cmd /d /s /c "call "{bat}" & echo. & echo {RECEIVE_END} & pause >nul"'
+            line = f'cmd /d /s /c "call "{bat}"{_tail_part(log)} & echo. & echo {RECEIVE_END} & pause >nul"'
         return line, {"creationflags": CREATE_NEW_CONSOLE}
     if platform == "darwin":
         return ["open", "-W", "-a", "Terminal", bat], {}
     return ["bash", bat], {}
 
 
-def run_receive(info, popen=None, platform=None, auto_close=False, mark=True):
-    """在新的視窗執行收更新 bat（看得到、可以按 Y），等它結束。回傳 (結束代碼, 秒)。"""
+def run_receive(info, popen=None, platform=None, auto_close=False, mark=True, log=None):
+    """在新的視窗執行收更新 bat（看得到、可以按 Y），等它結束。回傳 (結束代碼, 秒)。
+    log：Windows 上把收更新視窗最後幾十行存到這個檔（v0.10.0）。"""
     popen = popen or subprocess.Popen
     t0 = time.monotonic()
-    cmd, extra = receive_command(info, platform, auto_close)
+    cmd, extra = receive_command(info, platform, auto_close, log=log)
     # 讓收更新知道是 Yeep Hub 叫它跑的（yeep-core receivemark：資料夾那邊之後看得到「上次從 Yeep Hub 收了 …」）。
     # 只多一個環境變數，bat 本身不帶參數；直接雙擊沒有這個變數，就記成「資料夾的收更新」。
     extra = dict(extra, env=dict(os.environ, YEEP_RECEIVE_BY="yeephub"))

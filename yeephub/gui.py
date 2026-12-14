@@ -29,7 +29,6 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
-import weakref
 from tkinter import filedialog, messagebox, ttk
 
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
@@ -45,7 +44,7 @@ MIN_ROW = 520           # 精簡排法一列最窄
 MAX_COLS = 4
 RESIZE_SETTLE_MS = 160   # 拖曳改大小：停下來這麼久才重排卡片、換行（v0.10.0；之前每一下都整個重排，很卡）
 LIVE_AFTER_MS = 1500     # 剛打開的這段時間不算拖曳（開視窗時會連續改好幾次大小）
-_WINDOWS = weakref.WeakSet()   # 開著的 HubWindow（自我測試量排版前先 settle）
+_WINDOWS = []            # 開著的 HubWindow（自我測試量排版前先 settle；close() 拿掉）
 
 THEMES = {
     "light": {
@@ -92,6 +91,29 @@ BAND = 6                # 卡片上緣漸層的高度（下載時就是進度條
 
 GROUP_OTHER = "其他"
 PINNED = "★"
+
+
+def one_line(text, limit=60):
+    """長的說明變成一句：去掉 markdown 符號、「HH:MM 追加：」這種前綴，到第一個句號、分號或換行為止。"""
+    import re
+    t = str(text or "").strip()
+    t = re.sub(r"[*`#>]+", "", t)
+    t = re.sub(r"^\s*[-・•]\s*", "", t)
+    t = re.sub(r"^\d{1,2}:\d{2}\s*追加[：:]\s*", "", t)
+    t = re.split(r"[。；;\n]", t, maxsplit=1)[0].strip(" ：:，,")
+    return t[:limit] + ("…" if len(t) > limit else "")
+
+
+def _waited(since, now=None):
+    """待收的版本等了多久（「等了 2 天」）；不知道或不到一小時 → ""。"""
+    if not since:
+        return ""
+    secs = (now or time.time()) - float(since)
+    if secs < 3600:
+        return ""
+    if secs < 86400:
+        return f"等了 {int(secs // 3600)} 小時"
+    return f"等了 {int(secs // 86400)} 天"
 
 
 def _when(ts):
@@ -726,7 +748,8 @@ class Card(tk.Frame):
         # 小標籤
         # 在網站更新的（Tallomi）：Yeep Hub 讀的是這台電腦硬碟上的檔案；比網站上新 = 收更新套用了但還沒發佈（v0.9.1，
         # 使用者看到卡片 v1.81.24、Tallomi 裡 1.81.23、網站 1.81.23 以為互相矛盾）
-        ahead = bool(v["website_only"] and v["installed"] and pub.get("version")
+        # v0.10.0 起每個軟體都看（以前只有 Tallomi）：這台電腦的檔案比已發佈的新 = 收更新套用了、還沒發佈
+        ahead = bool(v["installed"] and pub.get("version") and v["is_installed"]
                      and sources.newer(v["installed"], pub["version"]))
         if v["installed"]:
             self.chip(f"這台電腦 v{v['installed']}" if v["website_only"] else f"v{v['installed']}")
@@ -778,6 +801,12 @@ class Card(tk.Frame):
         if data:
             r = self.draw_data(r, data, compact)
         # 開著的還是舊的（v0.9.1）：軟體在即時數據寫了正在跑的版本（pid 還活著）、又和硬碟上的檔案不一樣
+        # Yeep Hub 自己：一直在背景開著（v0.10.0），收更新／更新後硬碟上的檔案比正在跑的新 → 要真的結束再打開
+        if app.get("role") == "hub" and v["installed"] and sources.newer(v["installed"], __version__):
+            self.label(self.body, f"開著的 Yeep Hub 是 v{__version__}，這台電腦的檔案已經是 v{v['installed']}："
+                                  "「⋯」→「結束 Yeep Hub」再打開才是新版", "warn").grid(row=r, column=0, sticky="ew",
+                                                                               pady=(0, 4))
+            r += 1
         if v.get("running_old") and not compact:
             self.label(self.body, f"{app['name']} 開著的是 v{v['running_old']}，這台電腦的檔案已經是 v{v['installed']}："
                                   f"關掉 {app['name']} 再打開才會用新的", "warn").grid(row=r, column=0, sticky="ew", pady=(0, 4))
@@ -790,7 +819,8 @@ class Card(tk.Frame):
             cur = "下載和更新在 Tallomi 的網站" + (f"　·　網站上最新 v{pub['version']}（{pub.get('date', '')}）"
                                                if pub.get("version") else "")
             if ahead:
-                cur += f"\n這台電腦的檔案（v{v['installed']}）比網站上新：收更新套用了、還沒發佈完成。"
+                cur += (f"\n這台電腦有新版 v{v['installed']}，但還沒發佈（網站還是 v{pub.get('version')}），"
+                        "同事拿不到：收更新套用了、發佈沒有完成。")
                 if not v.get("running_old"):
                     cur += f"{app['name']} 開著的話，裡面顯示的是打開那時候的版本，重開才會換。"
             self.label(self.body, cur, "muted").grid(row=r, column=0, sticky="ew")
@@ -802,6 +832,10 @@ class Card(tk.Frame):
             self.label(self.body, loc + ("　·　開發資料夾" if v["dev_folder"] else ""), "muted").grid(
                 row=r, column=0, sticky="ew")
             r += 1
+            if ahead and not compact:
+                self.label(self.body, f"這台電腦有新版 v{v['installed']}，但還沒發佈（main 上還是 v{pub.get('version')}），"
+                                      "同事拿不到。", "warn").grid(row=r, column=0, sticky="ew", pady=(2, 0))
+                r += 1
         else:
             self.label(self.body, "這台電腦還沒安裝（裝在別的資料夾的話：按「⋯」選資料夾）", "muted").grid(
                 row=r, column=0, sticky="ew")
@@ -876,6 +910,7 @@ class Card(tk.Frame):
             r += 1
         # 擁有者
         self.receive_btn = None
+        self.receive_log_btn = None
         if v.get("owner"):
             pend = v.get("pending")
             if has_pending(v):
@@ -918,11 +953,25 @@ class Card(tk.Frame):
                         row=0, column=0, sticky="w")
                     self.link(qr, "取消排隊", self.on_unqueue).grid(row=0, column=1, sticky="w", padx=(8, 0))
                     rr += 1
+                fail = v.get("receive_fail")
+                if fail and not v.get("receive_busy"):
+                    # 上次收這一版沒發佈（v0.10.0）：原因和下一步直接寫在卡片上，不用再截圖
+                    why = fail.get("why") or {}
+                    self.label(p, f"上次收更新（{fail.get('when') or '?'}）沒有發佈：{why.get('title', '原因不明')}", "bad",
+                               font=self.f.bold).grid(row=rr, column=0, sticky="ew", pady=(8, 0))
+                    rr += 1
+                    if why.get("next"):
+                        self.label(p, "下一步：" + why["next"], "body").grid(row=rr, column=0, sticky="ew", pady=(2, 0))
+                        rr += 1
                 fl = Flow(p, p.cget("bg"))
                 fl.grid(row=rr, column=0, sticky="ew", pady=(8, 0))
-                self.receive_btn = fl.add(Btn(fl, self.win, "收更新", command=self.on_receive, kind="owner"))
+                self.receive_btn = fl.add(Btn(fl, self.win, "再收一次" if fail else "收更新", command=self.on_receive,
+                                              kind="owner"))
                 if not v.get("can_receive") or self.busy:
                     self.receive_btn.state(["disabled"])
+                self.receive_log_btn = None
+                if fail:
+                    self.receive_log_btn = fl.add(Btn(fl, self.win, "看紀錄", command=self.on_receive_log))
             elif not compact:
                 when = _when(v.get("pending_at"))
                 txt = "擁有者：目前沒有 Claude 準備好、還沒收的版本" + (f"（{when} 查的）" if when else "")
@@ -1165,6 +1214,18 @@ class Card(tk.Frame):
     def on_receive(self):
         self.win.start_receive(self)
 
+    def on_receive_log(self):
+        """收更新視窗最後幾行（v0.10.0）。"""
+        hub = self.win.hub
+        tail = hub.receive_tail(self.app["id"])
+        fail = (self.v or {}).get("receive_fail") or hub.receive_fail(self.app["id"]) or {}
+        why = fail.get("why") or {}
+        head = (f"{fail.get('when') or ''}　v{fail.get('version') or '?'}　沒有發佈：{why.get('title', '')}"
+                + (f"\n下一步：{why['next']}" if why.get("next") else "")) if fail else ""
+        from . import receivelog as RL
+        info = {"path": RL.tail_path(self.app["id"]), "text": "\n".join(tail), "info": head.strip()}
+        return LogDialog(self.win, self.app, info, kind="receive")
+
     def more_items(self):
         """「⋯ 更多」選單的項目：[(文字, 動作)]，None 是分隔線。"""
         v = self.v or {}
@@ -1256,12 +1317,12 @@ class Card(tk.Frame):
 class DockTile(tk.Frame):
     """「常用」列的一格：左邊一條軟體顏色、圖示、名字、狀態點。點一下打開；右鍵可以排順序、取消釘選。"""
 
-    def __init__(self, master, win, app, name_px=200, sub="", shelf="pins"):
+    def __init__(self, master, win, app, name_px=200, sub="", shelf="pins", note=""):
         t = win.t
         super().__init__(master, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"],
                          cursor="hand2")
         self.win, self.app, self.shelf, self.sub = win, app, shelf, sub
-        tk.Frame(self, bg=app.get("color") or t["accent"], width=4).grid(row=0, column=0, rowspan=2, sticky="ns")
+        tk.Frame(self, bg=app.get("color") or t["accent"], width=4).grid(row=0, column=0, rowspan=3, sticky="ns")
         icon = win.img.fit(icon_of(app), 28)
         if icon is not None:
             ic = tk.Label(self, image=icon, bg=t["surface"], bd=0)
@@ -1278,7 +1339,13 @@ class DockTile(tk.Frame):
         if sub:
             self.sub_lbl = tk.Label(self, text=looks.clip_text(win.f.small, sub, name_px), font=win.f.small,
                                     fg=t["muted"], bg=t["surface"], anchor="w")
-            self.sub_lbl.grid(row=1, column=2, sticky="nw", padx=(0, 6), pady=(0, 6))
+            self.sub_lbl.grid(row=1, column=2, sticky="nw", padx=(0, 6), pady=(0, 0 if note else 6))
+        self.note_lbl = None
+        if note:             # 「有新版」列：這次更新的一句話重點（v0.10.0）
+            self.note_lbl = tk.Label(self, text=looks.clip_text(win.f.small, note, int(name_px * 1.7)),
+                                     font=win.f.small, fg=t["sub"], bg=t["surface"], anchor="w")
+            self.note_lbl.grid(row=2, column=1, columnspan=3, sticky="nw", padx=(10, 10), pady=(0, 6))
+            self.note_lbl.wrap = False
         v = win.hub.view(app)
         st = card_status(v)
         dot = {"update": t["warn"], "missing": t["muted"]}.get(st)
@@ -1302,7 +1369,10 @@ class DockTile(tk.Frame):
         """不用等 Tk 排版就算得出來的寬度（v0.10.0）：各個子元件自己要的寬度＋間距。
         以前用 update_idletasks 等整個視窗排完才量，最大化一下要 0.2 秒。"""
         text = max(self.name_lbl.winfo_reqwidth(), self.sub_lbl.winfo_reqwidth() if self.sub_lbl else 0)
-        return 4 + 10 + self.icon_w.winfo_reqwidth() + 8 + text + 6 + 8 + 10 + 2
+        w = 4 + 10 + self.icon_w.winfo_reqwidth() + 8 + text + 6 + 8 + 10 + 2
+        if self.note_lbl is not None:
+            w = max(w, 4 + 10 + self.note_lbl.winfo_reqwidth() + 10 + 2)
+        return w
 
     def on_click(self):
         if self.shelf == "updates":            # 「有新版」列：跳到卡片（更新、收更新的按鈕在卡片上）
@@ -1384,15 +1454,21 @@ class HubWindow:
         self.sleeping = False
         self.minibar = self.plugins_dlg = self.activity_dlg = self.health_dlg = None
         self.check_dlg = None                      # 收更新前檢查（v0.9.1）
+        self.summary_dlg = None                    # 一個一個收的總結（v0.10.0）
+        self.on_quit = None                        # 真的結束時（main 停掉「只開一個」的伺服器）
+        self._later_jobs = set()
+        self._refresh_t = None
+        self._batch_results, self._batch_t0 = [], None
         # 拖曳改大小（v0.10.0）：連續改大小時，重排卡片、換行、標題列等停下來再做一次（settle）
         self.resizing = False
         self._deferred = {}
         self._settle_job = self._live_job = None
         self._last_size, self._last_resize_t, self._live = None, 0.0, False
         self._hdr_w = 0
-        _WINDOWS.add(self)
+        _WINDOWS.append(self)
         self.build()
         self._live_job = root.after(LIVE_AFTER_MS, self._go_live)
+        self._desk_job = root.after(2500, self.check_desktop_config)   # Claude Desktop 的設定被蓋掉了嗎（v0.10.0）
         root.bind("<FocusIn>", self.on_focus_in, add="+")
         root.bind("<FocusOut>", self.on_focus_out, add="+")
         root.bind("<Control-f>", lambda e: self.focus_search())
@@ -1509,6 +1585,40 @@ class HubWindow:
                 pass
             if self._dpi_job is None and not getattr(self, "_closed", False):
                 self._dpi_job = self.root.after(400, self._dpi_tick)   # 移動、改大小停下來之後才查一次
+
+    # ---- Claude Desktop 的設定（v0.10.0）----
+    def check_desktop_config(self, has=None):
+        """打開時看一次：以前加進 Claude Desktop 過、現在設定裡卻沒有 Yeep Hub（被 Claude Desktop 存回去蓋掉）→ 上面提醒。
+        只讀這台電腦的一個小檔。設定裡有的話記下來（以後被蓋掉才知道要提醒）。回傳有沒有提醒。"""
+        self._desk_job = None
+        if self._closed or getattr(self.hub, "demo_root", None):
+            return False
+        from .ai import mcp_server as MS
+        try:
+            has = MS.desktop_has_us() if has is None else has
+        except Exception:  # noqa: BLE001
+            return False
+        if has:
+            if not self.hub.ui_get("ai_desktop_added", False):
+                self.hub.ui_set("ai_desktop_added", True)
+            return False
+        if not self.hub.ui_get("ai_desktop_added", False) or self.notice_state:
+            return False
+        self.set_notice("Claude Desktop 的設定裡沒有 Yeep Hub 了（Claude Desktop 開著的時候可能把設定存回去、蓋掉了）。"
+                        "要用 Claude 看 Yeep Hub 的話：先完全結束 Claude Desktop，再加一次。",
+                        [("再加一次…", self.readd_desktop, "primary"),
+                         ("不用了", self.forget_desktop, "ghost")])
+        return True
+
+    def readd_desktop(self):
+        self.set_notice(None)
+        self.on_ai()
+        if self.ai_dlg is not None:
+            self.ai_dlg.on_desktop()
+
+    def forget_desktop(self):
+        self.hub.ui_set("ai_desktop_added", False)
+        self.set_notice(None)
 
     # ---- 拖曳改大小不卡（v0.10.0） ----
     def _go_live(self):
@@ -1956,6 +2066,7 @@ class HubWindow:
                 ("外掛…", self.open_plugins),
                 ("隱藏卡片上的即時數據" if data_on else "顯示卡片上的即時數據", self.toggle_all_card_data),
                 None,
+                ("這週小結（收了哪些版本、打開了哪些軟體）", self.open_activity),
                 ("動態（所有軟體發生過的事）", self.open_activity),
                 ("體檢", self.open_health),
             ] + ([("收更新前檢查（GitHub ＋ 這台電腦）", self.open_receive_check)] if self.hub.owner_mode else []) + [
@@ -1964,7 +2075,11 @@ class HubWindow:
                 ("sub", "整包搬家、設定備份", move),
                 ("版本紀錄", self.open_versions),
                 ("打開 Yeep Hub 的資料夾", lambda: open_path(self.hub.data_dir)),
-                ("說明：yeep.json、即時數據、外掛", self.open_dev_help)]
+                ("說明：yeep.json、即時數據、外掛", self.open_dev_help),
+                None,
+                ("sub", "按 ✕ 的時候", [(("● " if self.close_mode() == k else "○ ") + text.replace("按 ✕：", ""),
+                                       lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES]),
+                ("結束 Yeep Hub", self.quit_app)]
 
     # ---- v0.7.0：yeep.json、外掛、即時數據、動態、體檢、迷你列、整包搬家、閒置休眠 ----
     DEV_HELP = "https://github.com/Yeep112/YeepHub/blob/main/docs/integration.md"
@@ -2128,6 +2243,13 @@ class HubWindow:
             self._idle_job = None
         if self.sleeping:
             self.wake()
+        # 一直在背景開著（v0.10.0）：叫出來時離上次檢查更新很久了就再查一次（不是輪詢：你叫它出來才查）
+        last = getattr(self, "_refresh_t", None)
+        if last and time.time() - last > self.REFRESH_AFTER_S and not self._closed:
+            self._refresh_t = time.time()
+            self._later(500, lambda: self.start_refresh(auto=True))
+            if self.hub.housekeep_due():          # 整理空間也是「離上次超過一天」才做
+                self._later(1500, lambda: self.do_housekeep(auto=True))
         if not self._data_job and not self._closed:
             self._data_job = self.root.after(300, self._data_tick)
 
@@ -2308,12 +2430,15 @@ class HubWindow:
 
     # ---- 一個一個收（v0.8.0）：還沒收的新版照卡片順序，收完一個問要不要收下一個 ----
     def receive_cards(self):
-        """等你收的卡片（照畫面上的順序）；不是擁有者 → []。"""
+        """等你收的卡片：等最久的排前面（v0.10.0，免得某個軟體的 pending 一直卡著），一樣久的照畫面上的順序；
+        不是擁有者 → []。"""
         if not self.hub.owner_mode:
             return []
         order = [a["id"] for _g, _l, apps in self.groups()[0] for a in apps]
         order += [aid for aid in self.cards if aid not in order]
-        return [self.cards[aid] for aid in order if aid in self.cards and has_pending(self.cards[aid].v)]
+        cards = [self.cards[aid] for aid in order if aid in self.cards and has_pending(self.cards[aid].v)]
+        now = time.time()
+        return sorted(cards, key=lambda c: -(now - (c.v.get("pending_since") or now)))
 
     def receive_text(self):
         cards = self.receive_cards()
@@ -2379,12 +2504,13 @@ class HubWindow:
         if not ready:
             return False
         self._batch, self._batch_total, self._receive_chain = list(ready), len(ready), True
+        self._batch_results, self._batch_t0 = [], time.time()       # 跑完給總結（v0.10.0）
 
         def after_probe(_card, online, _err):
             if online:
                 self._batch_next()
                 return
-            self._batch, self._receive_chain = [], False
+            self._batch, self._receive_chain, self._batch_results = [], False, []
             self.show_flash("現在連不上網路，收不了：連上網路後再按一次「一個一個收」", force=True)
         self.run_bg(None, lambda: self.hub.online(probe), after_probe)
         return True
@@ -2394,6 +2520,10 @@ class HubWindow:
             aid = self._batch.pop(0)
             card = self.cards.get(aid)
             if card is None or not card.v.get("can_receive"):
+                if card is not None:
+                    self._batch_results.append({"app": aid, "name": card.app["name"], "state": "skip",
+                                                "version": (card.v.get("pending") or {}).get("version"),
+                                                "text": card.v.get("receive_note") or "現在收不了，跳過"})
                 continue
             n = self._batch_total - len(self._batch)
             self.jump_to(aid)
@@ -2402,20 +2532,40 @@ class HubWindow:
             return card
         self._receive_chain = False
         self.show_flash(f"選的 {self._batch_total} 個都收好了", force=True)
+        self.batch_summary()
         return None
 
     def _batch_done(self, card, ok):
         if not ok:
-            left = len(self._batch)
+            left = list(self._batch)
             self._batch, self._receive_chain = [], False
-            self.show_flash(f"{card.app['name']} 沒有發佈，" + (f"後面的 {left} 個先不收" if left else "停下來了")
-                            + "：按那張卡片的「收更新」再跑一次可以看原因", secs=12, force=True)
+            for aid in left:
+                c = self.cards.get(aid)
+                self._batch_results.append({"app": aid, "name": c.app["name"] if c else aid, "state": "stop",
+                                            "version": ((c.v.get("pending") if c else None) or {}).get("version"),
+                                            "text": f"沒有收：{card.app['name']} 沒發佈，後面的先停下來"})
+            self.show_flash(f"{card.app['name']} 沒有發佈，" + (f"後面的 {len(left)} 個先不收" if left else "停下來了")
+                            + "：原因寫在那張卡片上", secs=12, force=True)
+            self.batch_summary()
             return
         if self._batch:
             self._job_chain = self.root.after(800, self._chain_tick)
         else:
             self._receive_chain = False
             self.show_flash(f"選的 {self._batch_total} 個都收好了", force=True)
+            self.batch_summary()
+
+    def batch_summary(self):
+        """「一個一個收」跑完（或中途停下來）：一個畫面看完哪幾個發佈了、哪個停在哪、花多久（v0.10.0）。"""
+        results = list(getattr(self, "_batch_results", None) or [])
+        self._batch_results = []
+        if not results:
+            return None
+        total = time.time() - (getattr(self, "_batch_t0", None) or time.time())
+        if self.summary_dlg is not None:
+            self.summary_dlg.close()
+        self.summary_dlg = BatchSummaryDialog(self, results, total)
+        return self.summary_dlg
 
     def discover(self):
         def done(_c, added, err):
@@ -2533,6 +2683,21 @@ class HubWindow:
         names = dict(self.SHELVES)
         return [(k, names[k], items) for k, items in out]
 
+    def update_highlight(self, app):
+        """「有新版」列的一句話重點（v0.10.0）：待收的看 worklog 那一段的標題或第一點，有新版的看更新說明第一條。"""
+        if not self.hub.ui_get("shelf_highlight", True):
+            return ""
+        v = self.hub.view(app)
+        text = ""
+        if has_pending(v) and self.hub.owner_mode:
+            wl = (v.get("pending") or {}).get("worklog") or {}
+            pts = wl.get("points") or []
+            text = wl.get("title") or (pts[0] if pts else "")
+        elif card_status(v) == "update":
+            notes = (v.get("published") or {}).get("notes") or []
+            text = notes[0] if notes else ""
+        return one_line(text)
+
     def draw_dock(self):
         d = self.dock
         try:
@@ -2562,7 +2727,9 @@ class HubWindow:
             if items:
                 fl = Flow(d, t["bg"], hgap=10, vgap=10)
                 fl.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 8, 0))
-                tiles = [DockTile(fl, self, app, name_px, sub=sub, shelf=key) for app, sub in items]
+                tiles = [DockTile(fl, self, app, name_px, sub=sub, shelf=key,
+                                  note=self.update_highlight(app) if key == "updates" else "")
+                         for app, sub in items]
                 if key != "pins" and self._dock_w > 1:      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
                     # 「有新版」「最近開過」只排一行（v0.7.0）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
                     row_w = (avail - (title_w if side else 0)) - 24
@@ -3024,15 +3191,97 @@ class HubWindow:
 
     def summon(self):
         """全域快捷鍵：把 Yeep Hub 叫到前面，打開指令面板。"""
+        if not self.show_window():
+            return
+        self.open_palette()
+
+    def show_window(self):
+        """叫出視窗（縮在工作列、藏起來、被別的視窗蓋住都一樣）。回傳成功了嗎。"""
         try:
+            if self.minibar is not None:
+                self.close_minibar()
             self.root.deiconify()
             self.root.lift()
             self.root.attributes("-topmost", True)
-            self.root.after(300, lambda: self.root.attributes("-topmost", False))
+            self._later(300, lambda: self.root.attributes("-topmost", False))
             self.root.focus_force()
+            return True
         except tk.TclError:
-            return
-        self.open_palette()
+            return False
+
+    def _later(self, ms, fn):
+        """排一次性的工作，close() 時一起取消（第 13 條；v0.10.0）。"""
+        box = {}
+
+        def run():
+            self._later_jobs.discard(box.get("id"))
+            if not self._closed:
+                fn()
+        try:
+            box["id"] = self.root.after(ms, run)
+            self._later_jobs.add(box["id"])
+        except tk.TclError:
+            pass
+
+    # ---- 一直在背景開著（v0.10.0）----
+    CLOSE_MODES = (("minimize", "按 ✕：縮到工作列（繼續在背景開著）"),
+                   ("hide", "按 ✕：藏起來（Ctrl+Alt+Y 或再點捷徑叫出來）"),
+                   ("quit", "按 ✕：結束 Yeep Hub（以前的做法）"))
+    REFRESH_AFTER_S = 6 * 3600       # 在背景開著很久：叫出來時離上次檢查超過 6 小時就再檢查一次
+
+    def close_mode(self):
+        m = self.hub.ui_get("close_mode", "minimize")
+        return m if m in dict(self.CLOSE_MODES) else "minimize"
+
+    def on_close_button(self, tell=None):
+        """視窗的 ✕：預設縮到工作列、繼續在背景開著（AI 連線、快捷鍵、別的軟體收更新的提醒都還在）；
+        「⋯」→「結束 Yeep Hub」才真的結束。第一次說一聲怎麼真的結束。回傳做了什麼。"""
+        mode = self.close_mode()
+        if mode == "quit":
+            self.quit_app()
+            return "quit"
+        if not self.hub.ui_get("bg_told", False):
+            self.hub.ui_set("bg_told", True)
+            (tell or (lambda text: messagebox.showinfo(self.hub.name, text, parent=self.root)))(
+                f"{self.hub.name} 會繼續在背景開著（AI 連線、Ctrl+Alt+Y 都還在），"
+                + ("縮在工作列，點一下就回來。" if mode == "minimize" else "Ctrl+Alt+Y 或再點一次捷徑就回來。")
+                + "\n\n要真的結束：標題列「⋯」→「結束 Yeep Hub」。\n"
+                  "不想要在背景：「⋯」→「按 ✕ 的時候」→「結束 Yeep Hub」。")
+        try:
+            if self.palette is not None:
+                self.palette.close()
+            if mode == "hide":
+                self.root.withdraw()
+            else:
+                self.root.iconify()
+        except tk.TclError:
+            pass
+        return mode
+
+    def set_close_mode(self, mode):
+        self.hub.ui_set("close_mode", mode)
+        self.show_flash(dict(self.CLOSE_MODES).get(mode, ""), force=True)
+
+    def quit_app(self):
+        """真的結束 Yeep Hub（關掉 AI 連線、全域快捷鍵、背景開著的位置）。"""
+        try:
+            self.close()
+        finally:
+            if self.on_quit is not None:
+                try:
+                    self.on_quit()
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                self.root.destroy()
+            except tk.TclError:
+                pass
+
+    def on_instance(self, action, arg=None):
+        """又從捷徑打開了一次（instance.py 交過來的）：叫出這個視窗；open 就順便打開那個軟體。"""
+        self.show_window()
+        if action == "open" and arg and arg in self.cards:
+            self.dock_open(arg)
 
     def open_palette(self):
         if self.palette is not None:
@@ -3107,7 +3356,9 @@ class HubWindow:
             {"text": "整理空間", "keys": "clean 清理 暫存 空間 cleanup", "hint": "", "run": self.do_housekeep},
             {"text": "加入既有資料夾…", "keys": "add folder yeep.json 加入 資料夾 locate", "hint": "", "run": self.on_add_folder},
             {"text": "動態", "keys": "activity history timeline 動態 紀錄 發生", "hint": "", "run": self.open_activity},
-            {"text": "本週回顧", "keys": "weekly review week 週 回顧 統計", "hint": "", "run": self.open_activity},
+            {"text": "這週小結", "keys": "weekly review week 週 回顧 統計 小結 summary", "hint": "", "run": self.open_activity},
+            {"text": "結束 Yeep Hub", "keys": "quit exit close 結束 關閉 離開", "hint": "（按 ✕ 只會縮到工作列）",
+             "run": self.quit_app},
             {"text": "體檢", "keys": "health doctor check 體檢 問題 健康", "hint": "", "run": self.open_health},
         ] + ([{"text": "收更新前檢查", "keys": "receive check 收更新 檢查 能不能收", "hint": "擁有者",
                "run": self.open_receive_check}] if self.hub.owner_mode else []) + [
@@ -3156,14 +3407,14 @@ class HubWindow:
             if card._anim is not None:
                 card._anim.stop()
         for dlg in list(self.log_dlgs) + [self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
-                                           self.receive_dlg, self.check_dlg]:
+                                           self.receive_dlg, self.check_dlg, self.summary_dlg]:
             if dlg is not None:
                 dlg.close()
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None
-        self.check_dlg = None
+        self.check_dlg = self.summary_dlg = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
-                    self._settle_job, self._live_job):
+                    self._settle_job, self._live_job, self._desk_job):
             if job:
                 try:
                     self.root.after_cancel(job)
@@ -3171,8 +3422,16 @@ class HubWindow:
                     pass
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
         self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
-        self._settle_job = self._live_job = None
+        self._settle_job = self._live_job = self._desk_job = None
         self._deferred = {}
+        for job in list(self._later_jobs):
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+        self._later_jobs.clear()
+        if self in _WINDOWS:
+            _WINDOWS.remove(self)
 
     def show_status(self, errors=None):
         self.errors = errors
@@ -3224,6 +3483,9 @@ class HubWindow:
                 if item[0] == "hotkey":
                     self.summon()
                     continue
+                if item[0] == "instance":
+                    self.on_instance(item[1], item[2] if len(item) > 2 else None)
+                    continue
                 if item[0] == "openfail":
                     _, card, code, log = item
                     self.hub.mark_open_failed(card.app["id"], code)
@@ -3259,6 +3521,7 @@ class HubWindow:
         self.watch_receiving()
 
     def start_refresh(self, auto=True):
+        self._refresh_t = time.time()
         self.check_btn.state(["disabled"])
         self.status.configure(text="檢查更新中…")
 
@@ -3356,7 +3619,8 @@ class HubWindow:
             if err:
                 card.say("已取消下載，什麼都沒有改" if cancelled(err) else f"沒有更新：{err}", error=not cancelled(err))
             else:
-                extra = "　重新打開 Yeep Hub 後生效" if card.app.get("role") == "hub" else ""
+                extra = ("　「⋯」→「結束 Yeep Hub」再打開後生效（按 ✕ 只會縮到工作列）"
+                         if card.app.get("role") == "hub" else "")
                 card.say(f"已更新到 v{res['version']}（{res['files']} 個檔案）；上一版留著，可以一鍵還原{extra}")
             self.after_change(card)
 
@@ -3415,14 +3679,22 @@ class HubWindow:
                 card.say(f"收更新沒有完成：{err}", error=True)
             else:
                 ok, secs = res
+                why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
                 card.say(f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
-                         else ("收更新沒有發佈：按這張卡片的「收更新」再跑一次，可以看完整的原因" if batch
-                               else "收更新沒有發佈：原因在收更新視窗最後幾行（視窗會留著，看完按任意鍵關）"), error=not ok)
+                         else f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
+                              + ("　（按「看紀錄」看最後幾行）" if why else ""), error=not ok)
                 self.hub.unqueue_receive(card.app["id"])
             self.after_change(card)
             self.check_queue()
             if batch:
-                self._batch_done(card, bool(not err and res and res[0]))
+                ok = bool(not err and res and res[0])
+                why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
+                self._batch_results.append({
+                    "app": card.app["id"], "name": card.app["name"], "state": "ok" if ok else "fail",
+                    "version": pend.get("version"), "secs": (res[1] if res else None),
+                    "text": (f"沒有完成：{err}" if err else why.get("title") or "沒有發佈"),
+                    "next": why.get("next", "")})
+                self._batch_done(card, ok)
             else:
                 self._chain_next(not err and res and res[0])
 
@@ -3483,6 +3755,9 @@ class AiDialog:
             self.radios.append(rb)
         self.state = lab("")
         self.state.grid(row=4, column=0, sticky="ew", padx=20, pady=(10, 0))
+        # Claude 最後一次連進來、Claude Desktop 的設定裡有沒有 Yeep Hub（v0.10.0）
+        self.seen = lab("", "muted", f.small)
+        self.seen.grid(row=9, column=0, sticky="ew", padx=20, pady=(0, 2))
         fl = tk.Frame(top, bg=t["surface"])
         fl.grid(row=5, column=0, sticky="w", padx=20, pady=(8, 0))
         self.toggle = Btn(fl, win, "開啟", command=self.on_toggle, kind="primary")
@@ -3497,7 +3772,10 @@ class AiDialog:
         self.note.grid(row=6, column=0, sticky="ew", padx=20, pady=(6, 0))
         lab("最近 AI 做了什麼", "text", f.bold).grid(row=7, column=0, sticky="ew", padx=20, pady=(12, 2))
         self.log = lab("", "muted", f.small)
-        self.log.grid(row=8, column=0, sticky="ew", padx=20, pady=(0, 18))
+        self.log.grid(row=8, column=0, sticky="ew", padx=20, pady=(0, 6))
+        self.desk = lab("", "muted", f.small)
+        self.desk.grid(row=10, column=0, sticky="ew", padx=20, pady=(0, 18))
+        self._seen_job = None
         self.refresh()
 
     def refresh(self):
@@ -3514,8 +3792,39 @@ class AiDialog:
                 self.toggle.configure(text="開啟")
             rows = [f"{time.strftime('%H:%M', time.localtime(ts))}　{text}" for ts, text in win.ai_events[-8:]]
             self.log.configure(text="\n".join(rows) or "還沒有")
+            self.seen.configure(text=self.seen_text())
+            self.desk.configure(text=self.desk_text())
+            # 「幾秒前」跟著走：視窗開著時每 15 秒更新一次這一行（關掉就停）
+            if self._seen_job is None:
+                self._seen_job = self.top.after(15000, self._seen_tick)
         except tk.TclError:
             pass
+
+    def _seen_tick(self):
+        self._seen_job = None
+        self.refresh()
+
+    def seen_text(self):
+        """「Claude 最後一次連進來：3 分鐘前（get_state）」；沒開或還沒人來問也說清楚。"""
+        ai = self.win.ai
+        if ai is None:
+            return ""
+        ts = getattr(ai, "last_seen", None)
+        if not ts:
+            return ("還沒有 Claude 連進來。Claude Desktop：完全結束再打開，然後開一個新對話問 Yeep Hub 的事；"
+                    "Claude Code：重開一次。")
+        return f"Claude 最後一次連進來：{_ago(ts) or '剛剛'}" + (f"（{ai.last_what}）" if ai.last_what else "")
+
+    def desk_text(self):
+        from .ai import mcp_server as MS
+        try:
+            if MS.desktop_has_us():
+                return "Claude Desktop 的設定：有 Yeep Hub ✓"
+            if self.win.hub.ui_get("ai_desktop_added", False):
+                return "Claude Desktop 的設定：沒有 Yeep Hub 了（可能被 Claude Desktop 蓋掉）——按「加進 Claude Desktop」再加一次"
+            return "Claude Desktop 的設定：還沒有 Yeep Hub（要用 Claude Desktop 的話按「加進 Claude Desktop」）"
+        except Exception:  # noqa: BLE001 — 讀不到設定不影響這個視窗
+            return ""
 
     def on_toggle(self):
         if self.win.ai is not None:
@@ -3523,13 +3832,40 @@ class AiDialog:
         else:
             self.win.ai_start()
 
-    def on_desktop(self):
+    def on_desktop(self, running=None):
+        """加進 Claude Desktop（v0.10.0）：Claude Desktop 開著的時候會把設定存回去、蓋掉剛加的，
+        所以先看它是不是開著；開著就請你先完全結束它。寫完再讀一次確認。"""
+        from .yeep_core import mcpconfig as MC
+        self.note.configure(text="先看看 Claude Desktop 是不是開著…")
+        if running is not None:          # 測試直接給答案
+            self._desktop_checked(None, running, None)
+            return
+        self.win.run_bg(None, MC.claude_running, self._desktop_checked)
+
+    def _desktop_checked(self, _card, running, _err, ask=None):
+        from .yeep_core import mcpconfig as MC
+        ask = ask or (lambda text: messagebox.askokcancel(self.win.hub.name, text, parent=self.top))
+        if running:
+            if not ask("Claude Desktop 現在開著。\n\n它開著的時候會把設定存回去，剛加進去的 Yeep Hub 會被蓋掉"
+                       "（2026-12-14 就是這樣）。\n\n請先完全結束 Claude Desktop：\n" + MC.quit_hint() +
+                       "\n\n結束之後按「確定」就加進去；開著的其實是 Claude Code（終端機）的話，也可以直接按「確定」。"):
+                self.note.configure(text="沒有加：先完全結束 Claude Desktop，再按一次「加進 Claude Desktop」。")
+                return False
+        return self._desktop_add()
+
+    def _desktop_add(self):
         from .ai import mcp_server as MS
         try:
             path = MS.add_to_desktop_config()
-            self.note.configure(text=f"已加進 {path}（原本的設定備份成 .bak）。重新打開 Claude Desktop 就會看到 Yeep Hub。")
         except Exception as e:  # noqa: BLE001
             self.note.configure(text=f"沒有加進去：{e}")
+            return False
+        self.win.hub.ui_set("ai_desktop_added", True)
+        self.note.configure(text=f"已加進 {path}，也再讀了一次確認在裡面 ✓（原本的設定備份成 .bak）。\n"
+                                 "現在打開 Claude Desktop：設定 → 桌面應用程式 會看到 yeep-hub「執行中」，"
+                                 "開一個新對話問 Yeep Hub 的事就好。")
+        self.refresh()
+        return True
 
     def on_code(self):
         from .ai import mcp_server as MS
@@ -3542,6 +3878,12 @@ class AiDialog:
 
     def close(self):
         self.win.ai_dlg = None
+        if getattr(self, "_seen_job", None) is not None:
+            try:
+                self.top.after_cancel(self._seen_job)
+            except tk.TclError:
+                pass
+            self._seen_job = None
         try:
             self.top.destroy()
         except tk.TclError:
@@ -3850,11 +4192,12 @@ def ask_text(win, title, desc, value="", max_len=200, answer=None, choices=None,
 class LogDialog:
     """看完整的開啟紀錄（v0.6.0）：怎麼開的（啟動檔、參數、資料夾）＋軟體印出來的全部文字，可以複製、找字。"""
 
-    def __init__(self, win, app, info):
-        self.win, self.app, self.info = win, app, info
+    def __init__(self, win, app, info, kind="open"):
+        self.win, self.app, self.info, self.kind = win, app, info, kind
         root, t, f = win.root, win.t, win.f
+        what = "收更新" if kind == "receive" else "開啟"     # 收更新視窗最後幾行也用這個視窗看（v0.10.0）
         self.top = top = tk.Toplevel(root, bg=t["surface"])
-        top.title(f"{app['name']}：上次開啟的紀錄")
+        top.title(f"{app['name']}：上次{what}的紀錄")
         top.transient(root)
         top.geometry("760x520")
         top.minsize(420, 280)
@@ -3862,7 +4205,7 @@ class LogDialog:
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
-        tk.Label(top, text=f"{app['name']} 上次開啟的紀錄", font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
+        tk.Label(top, text=f"{app['name']} 上次{what}的紀錄", font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
             row=0, column=0, sticky="ew", padx=16, pady=(14, 2))
         head = info.get("info") or f"{_when(info.get('at'))}（沒有記到怎麼開的：是 v0.6.0 以前的紀錄）"
         tk.Label(top, text=head, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
@@ -3881,10 +4224,11 @@ class LogDialog:
         bar.grid(row=0, column=1, sticky="ns")
         self.txt.tag_configure("err", foreground=t["bad"])
         self.txt.tag_configure("hit", background=t["warn_bg"])
-        text = info.get("text") or "（這次開啟沒有印出任何文字）"
+        text = info.get("text") or (f"（這次{what}沒有印出任何文字）" if kind == "open"
+                                    else "（這次沒有存到收更新視窗的內容：Mac、或收更新視窗被提早關掉時存不到）")
         for line in text.splitlines(True):
             low = line.lower()
-            bad = any(k in low for k in ("error", "traceback", "exception", "錯誤", "失敗"))
+            bad = any(k in low for k in ("error", "traceback", "exception", "錯誤", "失敗", "沒過", "沒有發佈", "failed"))
             self.txt.insert("end", line, ("err",) if bad else ())
         self.txt.configure(state="disabled")
         self.txt.see("end")
@@ -3900,7 +4244,11 @@ class LogDialog:
         self.find.trace_add("write", lambda *a: self.highlight())
         fl.add(Btn(fl, win, "複製全部", command=self.copy))
         fl.add(Btn(fl, win, "打開紀錄資料夾", command=lambda: open_path(os.path.dirname(info["path"]))))
-        if app.get("role") != "hub":
+        if kind == "receive":
+            card = win.cards.get(app["id"])
+            if card is not None and card.receive_btn is not None and not card.receive_btn.instate(["disabled"]):
+                fl.add(Btn(fl, win, "再收一次", kind="owner", command=lambda: (self.close(), card.on_receive())))
+        elif app.get("role") != "hub":
             fl.add(Btn(fl, win, "用一般視窗開", command=lambda: win.cards[app["id"]].on_open_visible()
                        if app["id"] in win.cards else None))
         fl.add(Btn(fl, win, "關閉", command=self.close, kind="ghost"))
@@ -4029,7 +4377,7 @@ class ReceiveBatchDialog(_Dialog):
         t, f = self.t, self.f
         self.vars = {}
         cards = win.receive_cards()
-        self.sub.configure(text="勾要收的，按「開始」就照順序一個一個收（一次只收一個）。\n"
+        self.sub.configure(text="勾要收的，按「開始」就照順序一個一個收（一次只收一個；等最久的排前面）。\n"
                                 "每個收更新視窗跑完 20 秒自己關，接著收下一個；有一個沒發佈就停下來。")
         for r, card in enumerate(cards):
             v, pend = card.v, card.v.get("pending") or {}
@@ -4048,7 +4396,9 @@ class ReceiveBatchDialog(_Dialog):
             lo, hi, _basis = v.get("receive_time") or (None, None, "")
             when = estimate.fmt_range(lo, hi) if lo else "時間還不知道"
             # 中文沒有空格，Tk 只會在空格斷行：時間、雲端狀態各一行，才不會斷在「11 / 分鐘」中間
-            lines = ([f"時間：{when}", pend.get("ci_text") or "", v.get("receive_note") or ""] if ok
+            waited = _waited(v.get("pending_since"))
+            lines = ([f"時間：{when}" + (f"　·　{waited}" if waited else ""), pend.get("ci_text") or "",
+                      v.get("receive_note") or ""] if ok
                      else [f"現在收不了：{v.get('receive_note') or '雲端測試沒有通過'}"])
             text = "\n".join(x for x in lines if x)
             tk.Label(fr, text=text, font=f.small, fg=t["sub"] if ok else t["bad"], bg=t["surface2"], anchor="w",
@@ -4154,6 +4504,45 @@ class ReceiveCheckDialog(_Dialog):
         self.win.open_receive_batch()
 
 
+class BatchSummaryDialog(_Dialog):
+    """一個一個收跑完的總結（v0.10.0）：每個軟體一行——已發佈、沒發佈（原因、下一步）、沒收（前面停下來）、跳過。"""
+
+    MARK = {"ok": ("✓ 已發佈", "good"), "fail": ("✗ 沒發佈", "bad"), "stop": ("－ 沒收", "muted"),
+            "skip": ("－ 跳過", "muted")}
+
+    def __init__(self, win, results, total_secs=None):
+        super().__init__(win, "一個一個收：結果", "620x460", attr="summary_dlg")
+        t, f = self.t, self.f
+        self.results = results
+        done = [r for r in results if r["state"] == "ok"]
+        bad = [r for r in results if r["state"] == "fail"]
+        head = f"{len(done)} 個發佈了" + (f"、{len(bad)} 個沒發佈" if bad else "")
+        if total_secs:
+            head += f"　·　一共花了 {estimate.fmt_seconds(total_secs)}"
+        self.sub.configure(text=head + ("。沒發佈的原因和下一步也寫在那張卡片上。" if bad else "。"))
+        for i, r in enumerate(results):
+            mark, tone = self.MARK.get(r["state"], (r["state"], "muted"))
+            fr = self.row_frame(i, t["surface2"])
+            tk.Label(fr, text=mark, font=f.bold, fg=t[tone], bg=fr.cget("bg"), width=9, anchor="w").grid(
+                row=0, column=0, rowspan=2, sticky="nw")
+            title = r["name"] + (f"　v{r['version']}" if r.get("version") else "")
+            if r.get("secs") and r["state"] == "ok":
+                title += f"　（{estimate.fmt_seconds(r['secs'])}）"
+            tk.Label(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
+                row=0, column=1, sticky="w")
+            detail = "" if r["state"] == "ok" else (r.get("text") or "")
+            if r.get("next"):
+                detail += f"\n下一步：{r['next']}"
+            if detail:
+                btn_room = 110 if r["state"] == "fail" else 0        # 右邊有「看紀錄」按鈕
+                tk.Label(fr, text=detail, font=f.small, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
+                         wraplength=int((420 - btn_room) * win.ui_scale())).grid(row=1, column=1, sticky="w")
+            if r["state"] == "fail" and r["app"] in win.cards:
+                Btn(fr, win, "看紀錄", command=lambda a=r["app"]: win.cards[a].on_receive_log()).grid(
+                    row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
+        self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="primary"))
+
+
 class ActivityDialog(_Dialog):
     """動態（v0.7.0）：所有軟體發生過的事（打開、更新、還原、收更新、整理空間、加軟體），依日子分組；可以只看一個軟體。"""
 
@@ -4193,23 +4582,33 @@ class ActivityDialog(_Dialog):
             box = tk.Frame(self.inner, bg=t["info_bg"], padx=12, pady=10)
             box.grid(row=0, column=0, sticky="ew", padx=8, pady=(4, 6))
             box.columnconfigure(0, weight=1)
-            tk.Label(box, text="本週回顧", font=f.h3, fg=t["accent"], bg=t["info_bg"], anchor="w").grid(
+            tk.Label(box, text="這週小結", font=f.h3, fg=t["accent"], bg=t["info_bg"], anchor="w").grid(
                 row=0, column=0, sticky="w")
             this, last = win.hub.weekly_text(), win.hub.weekly_text(weeks_ago=1)
             self.week_lbl = tk.Label(box, text=this or "這週還沒有用過任何軟體", font=f.body, fg=t["text"],
                                      bg=t["info_bg"], anchor="w", justify="left", wraplength=520)
             self.week_lbl.grid(row=1, column=0, sticky="w", pady=(2, 0))
+            # 收了哪些版本、打開了哪些軟體（v0.10.0）
+            det = tk.Frame(box, bg=t["info_bg"])
+            det.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+            det.columnconfigure(1, weight=1)
+            self.week_rows = win.hub.weekly_lines()
+            for i, (title, text) in enumerate(self.week_rows):
+                tk.Label(det, text=title, font=f.bold, fg=t["sub"], bg=t["info_bg"], anchor="nw").grid(
+                    row=i, column=0, sticky="nw", padx=(0, 10), pady=(2, 0))
+                tk.Label(det, text=text, font=f.small, fg=t["text"], bg=t["info_bg"], anchor="w", justify="left",
+                         wraplength=int(440 * win.ui_scale())).grid(row=i, column=1, sticky="w", pady=(2, 0))
             if last:
                 tk.Label(box, text="上週：" + last, font=f.small, fg=t["muted"], bg=t["info_bg"], anchor="w",
-                         justify="left", wraplength=520).grid(row=2, column=0, sticky="w", pady=(4, 0))
+                         justify="left", wraplength=520).grid(row=2 + 1, column=0, sticky="w", pady=(4, 0))
             waiting = win.receive_text()
             self.receive_lbl = None
             if waiting:
                 self.receive_lbl = tk.Label(box, text=waiting, font=f.body, fg=t["owner"], bg=t["info_bg"], anchor="w",
                                             justify="left", wraplength=520)
-                self.receive_lbl.grid(row=3, column=0, sticky="w", pady=(6, 0))
+                self.receive_lbl.grid(row=4, column=0, sticky="w", pady=(6, 0))
                 Btn(box, win, "✦ 一個一個收…", kind="owner",
-                    command=lambda: (self.close(), win.open_receive_batch())).grid(row=4, column=0, sticky="w", pady=(6, 0))
+                    command=lambda: (self.close(), win.open_receive_batch())).grid(row=5, column=0, sticky="w", pady=(6, 0))
             r0 = 1
         if not evs:
             tk.Label(self.inner, text="還沒有動態。打開、更新、收更新、整理空間之後，這裡會一天一天記下來（只存在這台電腦）。",
@@ -4648,6 +5047,12 @@ def main(argv=None, hub=None):
         if err is None:
             return 0
         open_error = (aid, err)       # 打不開：開 Yeep Hub 的視窗，卡片上寫原因
+    hub = hub or Hub()
+    # 一直在背景開著（v0.10.0）：已經有一個 Yeep Hub 開著 → 叫它出來就好，不多開一個
+    from . import instance
+    from .yeep_core import receivemark as RM
+    if not getattr(hub, "demo_root", None) and instance.hand_over(hub.data_dir, "show", pid_alive=RM.pid_alive):
+        return 0
     set_app_id()
     set_dpi_aware()                    # 高解析度螢幕：字用真的解析度畫（不然 Windows 會把整個視窗放大，字會糊）
     root = tk.Tk()
@@ -4657,8 +5062,20 @@ def main(argv=None, hub=None):
             root.iconbitmap(default=ico)
         except tk.TclError:
             pass
-    hub = hub or Hub()
     win = HubWindow(root, hub)
+    server = None
+    if not getattr(hub, "demo_root", None):
+        try:
+            server = instance.Server(hub.data_dir, lambda a, arg: win.q.put(("instance", a, arg))).start()
+            win.on_quit = server.stop
+        except OSError:
+            server = None              # 開不了也沒關係：只是再點捷徑時會多開一個
+    root.protocol("WM_DELETE_WINDOW", win.on_close_button)
+    if sys.platform == "darwin":       # Mac：點 Dock 的圖示叫回來
+        try:
+            root.createcommand("::tk::mac::ReopenApplication", win.show_window)
+        except tk.TclError:
+            pass
     if open_error:
         card = win.cards.get(open_error[0])
         if card is not None:
@@ -4671,7 +5088,11 @@ def main(argv=None, hub=None):
         root.after(1500, lambda: win.do_housekeep(auto=True))
     root.after(2500, win.discover)          # 旁邊有新的 yeep.json 軟體就自動加進來（v0.7.0；只看一層，很快）
     root.after(4000, win.weekly_hello)      # 新的一週第一次打開：動態島說一句上週回顧（v0.8.0）
-    root.mainloop()
+    try:
+        root.mainloop()
+    finally:
+        if server is not None:
+            server.stop()
     return 0
 
 
@@ -4740,6 +5161,18 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
     for owner_mode in (True, False):
         hub, root_dir = demo.make(owner_mode=owner_mode)
         gif = demo.demo_gif(os.path.join(root_dir, "pics", "demo.gif"))
+        if owner_mode:
+            # v0.10.0：一張卡片上次收更新沒發佈（原因、下一步、看紀錄、再收一次），排版也不能被切
+            from . import receivelog as RL
+            for a in hub.apps():
+                pend, _ = hub.store.get_cache(a["id"], "pending")
+                if pend and pend.get("ci_state") == "success":
+                    tail = ["跑測試中…", "FAILED tests/test_很長的名字.py::test_收更新 - AssertionError", "1 failed, 300 passed",
+                            "⚠ 測試沒有全部通過，所以沒有發佈，網站沒有更新。"]
+                    hub.store.section("receive_log").setdefault("items", []).append(
+                        {"app": a["id"], "version": pend["version"], "at": time.time() - 600, "done": False, "secs": 44.6,
+                         "still_pending": True, "why": RL.diagnose(tail), "tail": tail})
+                    break
         try:
             # 常用列：釘三個（其中一個名字最長的），看排起來不會超出
             for aid in [a["id"] for a in hub.apps()][:3]:
@@ -4860,6 +5293,37 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                                 if b.winfo_rootx() + b.winfo_width() > d4.top.winfo_rootx() + d4.top.winfo_width() + 1:
                                     problems.append(f"{theme}：「收更新前檢查」的按鈕被切掉")
                                 d4.close()
+                                # v0.10.0：一個一個收的總結
+                                apps7 = hub.apps(include_hub=True)
+                                win._batch_results = [
+                                    {"app": apps7[0]["id"], "name": apps7[0]["name"], "state": "ok", "version": "1.2.3",
+                                     "secs": 95},
+                                    {"app": apps7[1]["id"], "name": apps7[1]["name"], "state": "fail", "version": "2.0.0",
+                                     "text": "這台電腦上的測試沒過",
+                                     "next": "把紀錄給 Claude 看（AI 連線開著的話，它自己讀得到）；修好會推新的 pending"},
+                                    {"app": apps7[2]["id"], "name": apps7[2]["name"], "state": "stop", "version": "0.5.4",
+                                     "text": f"沒有收：{apps7[1]['name']} 沒發佈，後面的先停下來"}]
+                                win._batch_t0 = time.time() - 300
+                                d5 = win.batch_summary()
+                                _pump(root)
+                                if shot_dir:
+                                    _shot(root, os.path.join(shot_dir, f"owner-{theme}-batch_summary.png"), d5.top)
+                                from .yeep_core import layoutcheck as _LC
+                                found5, _b = _LC.audit(d5.top, f"{theme} 一個一個收的總結")
+                                problems += found5
+                                d5.close()
+                                # v0.10.0：收更新的紀錄（沒發佈的那張卡片）
+                                fc = next((c for c in win.cards.values() if c.v.get("receive_fail")), None)
+                                if fc is None:
+                                    problems.append(f"{theme}：沒發佈的卡片沒有顯示原因")
+                                else:
+                                    d6 = fc.on_receive_log()
+                                    _pump(root)
+                                    if "測試沒有全部通過" not in d6.txt.get("1.0", "end"):
+                                        problems.append(f"{theme}：收更新紀錄沒有內容")
+                                    elif shot_dir:
+                                        _shot(root, os.path.join(shot_dir, f"owner-{theme}-receive_log.png"), d6.top)
+                                    d6.close()
                             mb = win.open_minibar()
                             _pump(root)
                             if not mb.tiles and hub.pins():

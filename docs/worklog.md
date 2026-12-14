@@ -6,9 +6,41 @@
 
 （開始做之前在這裡寫一行：哪個對話、做什麼、佔了哪個版本號（`claim/<版本>` 分支）、會改哪些檔案。推 pending 之後搬到下面。）
 
-- 2026-12-14 19:41 對話「Yeep Hub 收更新／AI 連線」：v0.10.0（`claim/v0.10.0`）。改 `yeephub/gui.py`、`hub.py`、`owner.py`、`receivelog.py`（新）、`console_tail.ps1`（新）、`ai/`、`yeep_core/`（mcpconfig）、tests、docs。內容：拖曳改大小不卡、收更新沒發佈的原因、AI 連線設定不被蓋掉、有新版一句話、這週小結。
+- （目前沒有）
 
 ---
+
+## v0.10.0（2026-12-14）— 一直在背景開著、拖曳改大小不卡、收更新沒發佈的原因、Claude Desktop 設定不被蓋掉｜狀態：已推 pending
+
+使用者 19:41 貼回改進清單（1～15）＋「放大縮小頁面會卡頓」，20:03 加「yeephub 改成可以一直在背景執行 不用關」。
+做了第 1～12 項（Yeep Hub）；第 13（Tallomi 接 receivemark）、14（Magic Tool 介面流暢度門檻）是那兩個軟體的對話的事，
+第 15（yeep-core 雲端測試）等每月額度重置。第 9 項的 LowTempAnalysis、Magic Tool 部分還沒做（見下面「還沒做」）。
+
+- **拖曳改大小卡**：量了一下（Linux xvfb，7 個軟體）拖曳每一格 99 ms → 24 ms。原因：每一下都把每張卡片的漸層重畫 32 格、重新換行、換截圖、
+  常用列整個重建、標題列重畫；`root.bind("<Configure>")` 讓每個子元件改大小都叫一次 Python（幾千次）。
+  修：`_note_resize`／`defer`／`settle`（第一下照常；連續改時貴的工作記著、停下來 160 ms 做一次）、漸層用 `canvas.scale` 拉長、
+  視窗的 Configure 用 Tcl `%W` 過濾、常用列的格子寬度用 `DockTile.est_width` 算（以前 `update_idletasks` 等整個視窗排版，最大化一下 0.17 秒）。
+  `_pump` 會 `settle_all()`（自我測試量排版前）。CLAUDE.md 第 46 條。
+- **一直在背景開著**（使用者 20:03）：視窗 ✕ → `on_close_button`（預設縮到工作列；`close_mode` 可以改 hide／quit），第一次說一聲怎麼真的結束；
+  「⋯」和 Ctrl+K 有「結束 Yeep Hub」（`quit_app`）。新的 `yeephub/instance.py`：同一台電腦只開一個（127.0.0.1 隨機埠＋金鑰，只認 show／open），
+  再從捷徑打開就叫出開著的那個。叫出來時離上次檢查超過 6 小時就再查一次（不是輪詢）。Yeep Hub 自己的檔案比正在跑的新 → 卡片提醒結束再打開。
+  Mac：Dock 圖示叫回來（`::tk::mac::ReopenApplication`）。CLAUDE.md 第 2 條改寫。
+- **收更新沒發佈的原因**（第 1、2、8 項）：`yeephub/receivelog.py`（新）、`yeephub/console_tail.ps1`（新，ASCII）、`owner.receive_command(log=)`、
+  `Hub.receive` 存 `why`／`tail`、`Hub.receive_fail`／`receive_tail`／`last_receive`；卡片寫原因、下一步、「再收一次」「看紀錄」（`LogDialog(kind="receive")`）；
+  AI `get_receive_log` 加 reason／next_step、新工具 `get_receive_tail`（只讀）、`get_state` 加 `last_receive_failed`。CLAUDE.md 第 45 條。
+  Windows 真的開主控台存最後幾行的測試：`tests/test_v0100.py::ReceiveCommandTest.test_real_console_tail`（只在雲端 Windows 跑）。
+- **這台電腦比已發佈的新**（第 3 項）：每個軟體都看（以前只有 Tallomi），「同事拿不到」；`view["ahead"]`、AI `not_published_yet`。
+- **一個一個收的總結**（第 4 項）：`BatchSummaryDialog`、`_batch_results`；**等最久的排前面**（第 11 項）：`Hub.note_pending`／`pending_since`（state.json 的 `pending_seen`）。
+- **Claude Desktop 的設定**（第 5、6、7、9 項）：yeep-core 1.4.0 `mcpconfig`（新），重新 vendor；`ai/mcp_server.py` 改用它；
+  `AiDialog.on_desktop` 先看 Claude Desktop 開著沒、`_desktop_add` 寫完再讀確認；打開時 `check_desktop_config`；`Bridge.last_seen`。CLAUDE.md 第 47 條。
+  測試用 `YEEP_CLAUDE_CONFIG`（`tests/__init__.py`）。
+- **有新版一句話、這週小結**（第 10、12 項）：`update_highlight`、`one_line`、`DockTile(note=)`；`Hub.weekly_lines`、動態視窗「這週小結」、「⋯」選單。
+- 測試：`tests/test_v0100.py`（26 項）；自我測試加「一個一個收的總結」「收更新的紀錄」和一張沒發佈的卡片。
+- **還沒做**：
+  - 第 9 項的 LowTempAnalysis、Magic Tool：它們的「加進 Claude Desktop」改用 yeep-core 1.4.0 `mcpconfig`（先看 Claude Desktop 開著沒、寫完再讀確認）。
+    要重新 vendor（LowTempAnalysis 要另開 v2.53.0；Magic Tool 的 pending v0.64.0 還沒收，可以併進去）。
+  - 系統匣圖示（右下角）：Tk 沒有，要用 ctypes 呼叫 Shell_NotifyIcon，之後再做；現在是縮在工作列。
+  - 開機自動啟動 Yeep Hub（要的話加一個選項，寫「啟動」資料夾的捷徑）。
 
 ## v0.9.1（2026-12-14）— Tallomi 的卡片也有收更新｜狀態：已推 pending
 

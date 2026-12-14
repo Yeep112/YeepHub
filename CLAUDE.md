@@ -41,7 +41,7 @@
 
 1. **apps.json 是唯一的清單**（`docs/apps.json`）：每個軟體只寫一次（repo、裝在哪、怎麼打開、怎麼發佈、怎麼收更新）。桌面版和網站都讀它。
    加軟體只加一筆，`yeephub/config.py` 的 `validate()` 會檢查格式。
-2. **只在打開時檢查一次＋按「檢查更新」**；背景不跑任何東西（不常駐、不排程）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
+2. **只在打開時檢查一次＋按「檢查更新」**；不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
 3. **每個軟體各自更新**，沒有「全部更新」。更新前：檢查磁碟空間、軟體是不是開著（問「關掉並更新／下次開啟時更新」）。
    更新：下載 → 驗證（版本號對、有啟動檔、有簽章的要過簽章）→ 逐檔覆蓋（使用者的設定、資料在 `install.preserve` 裡不動）→ 保留上一版可一鍵還原。任何一步失敗就恢復原狀。
 4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
@@ -136,7 +136,7 @@
 38. **高解析度螢幕**（使用者 2026-12-14）：`gui.main()` 開 Tk 之前呼叫 `taskbar.set_dpi_aware()`（per-monitor；不然 Windows 會把視窗放大，字糊）。
     新的寬度、高度不要只寫死像素：會影響能放多少字的（卡片、小視窗的最小寬度）乘上 `HubWindow.ui_scale()`；自我測試的 150% 一定要過。
     換螢幕：視窗移動停下來 0.4 秒後 `check_dpi()` 查一次（`taskbar.window_dpi`），不一樣才改 tk scaling、字重算、`rebuild()`；不輪詢。
-39. **一個一個收**（v0.9.0，`ReceiveBatchDialog`、`start_batch`、`_batch_next`、`_batch_done`）：開始前列出待收的軟體（照卡片順序、各要多久、雲端測試狀態），
+39. **一個一個收**（v0.9.0，`ReceiveBatchDialog`、`start_batch`、`_batch_next`、`_batch_done`）：開始前列出待收的軟體（v0.10.0 起等最久的排前面＝`Hub.pending_since`，一樣久的照卡片順序；各要多久、雲端測試狀態），
     使用者**自己勾**要收哪幾個（收不了的灰掉、寫原因）；按「開始」就是這一批的確認，之後不再一個一個問。還是**一次只跑一個**收更新視窗，
     跑完 20 秒自己關（`auto_close`，按任意鍵馬上關；單獨按卡片的收更新照舊要按鍵才關，第 19 條），接著收下一個；**有一個沒發佈就整批停下來**，動態島說哪一個。
     收更新 bat 自己要問的（例如 Tallomi 沒跑雲端時按 Y）照舊在那個視窗問。開始前先問一次有沒有網路。不是擁有者沒有這個功能。不要做成同時收好幾個。
@@ -183,3 +183,18 @@
 Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main 新、要接在最新的 pending 後面；✗ 就不要推）→ 推到 `pending` → 雲端測試（`.github/workflows/test.yml`：Windows Python 3.9、Windows、Mac、Linux＋網站）→
 使用者在電腦雙擊 `D:\YeepHub\收更新.bat`（再測一次）→ 發佈到 main → 網站和大家的 Yeep Hub 看到新版。詳見 `發佈與更新.md`。
 測試：`python -m unittest discover -s tests -t .`（Linux 要 `xvfb-run`）；網站：`node --test tests/site.test.js`。
+
+45. **收更新沒發佈的原因**（v0.10.0，`yeephub/receivelog.py`、`yeephub/console_tail.ps1`）：Windows 上收更新那一行 cmd 在 `call "<bat>"` 後面、停下來之前多跑一次
+    `console_tail.ps1`（同一個視窗的 PowerShell 讀畫面最後幾十行，存到 `logs/receive-<id>.txt`）。**bat 本身還是不帶參數**（第 12 條），雙擊資料夾的 bat 也不受影響；
+    ps1 只能放 ASCII（PowerShell 5 讀沒有 BOM 的檔用系統編碼）、出錯一律吞掉。`receivelog.diagnose` 用關鍵字分類（`REASONS`），給白話原因、下一步；
+    各軟體的收更新改了訊息寫法時，在 `REASONS` 加關鍵字、在 `tests/test_v0100.py` 的 `DiagnoseTest.CASES` 加一行。卡片：原因、下一步、「再收一次」「看紀錄」；
+    AI：`get_receive_log` 有 reason／next_step，`get_receive_tail` 只讀。Claude 推了新的一版，舊的原因就不顯示（`Hub.receive_fail` 比版本）。
+46. **拖曳改大小不卡**（v0.10.0，`HubWindow._note_resize`／`defer`／`settle`）：第一下照常重排；`RESIZE_SETTLE_MS` 內連續改 → 貴的工作（卡片 `queue_fit`、欄數 `_queue_layout`、
+    標題列）記著、停下來做一次；拖曳中漸層用 `canvas.scale` 拉長。剛打開的 `LIVE_AFTER_MS` 內不算拖曳。視窗的 `<Configure>` 用 Tcl 的 `%W` 過濾只叫視窗本身
+    （不要再用 `root.bind("<Configure>")`：每個子元件改大小都會叫一次 Python）。自我測試、測試量排版前 `_pump` 會 `settle_all()`。新的「跟著寬度重算」的工作要走 `defer`。
+    一次性的 `after` 用 `self._later`（close 時一起取消，第 13 條）。
+47. **Claude Desktop 的設定**（v0.10.0，yeep-core 1.4.0 `mcpconfig`）：加之前先看 Claude Desktop 開著沒（開著會把整份設定存回去、蓋掉剛加的；2026-12-14 就是這樣），
+    開著就請使用者先完全結束；只動 `mcpServers` 裡 `yeep-hub` 那一項、留 .bak、寫完再讀確認；Store 版的位置也寫。加過一次（或打開時看到設定裡有）就記
+    `ui.ai_desktop_added`，之後打開 Yeep Hub 發現被蓋掉 → 上面提醒（`check_desktop_config`，只讀一個小檔）。測試一律用 `YEEP_CLAUDE_CONFIG` 指到暫存。
+    AI 連線視窗寫 Claude 最後一次連進來（`Bridge.last_seen`）。
+48. **「有新版」列的一句話**（`update_highlight`、`one_line`）和**這週小結**（`Hub.weekly_lines`，動態視窗最上面、「⋯」和 Ctrl+K 都有）：只讀這台電腦存的資料。

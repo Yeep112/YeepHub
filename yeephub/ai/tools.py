@@ -81,6 +81,14 @@ def app_state(win, app, detail=False):
             "worklog": pend.get("worklog")}
         if card is not None:
             out["receive_button"] = bool(card.receive_btn is not None and not card.receive_btn.instate(["disabled"]))
+        fail = v.get("receive_fail")
+        if fail:
+            why = fail.get("why") or {}
+            out["last_receive_failed"] = {"at": fail.get("when"), "version": fail.get("version"),
+                                          "reason": why.get("title"), "next_step": why.get("next")}
+    if v.get("ahead"):
+        out["not_published_yet"] = (f"這台電腦的檔案是 v{v.get('installed')}，比已發佈的 v{pub.get('version')} 新："
+                                    "收更新套用了、還沒發佈，別人拿不到")
     if detail:
         out["release_notes"] = pub.get("notes") or []
         out["history"] = (pub.get("history") or [])[:10]
@@ -98,9 +106,14 @@ def _log_line(hub, r):
         name = hub.app(r.get("app"))["name"]
     except KeyError:
         name = r.get("app")
-    return {"app": name, "version": r.get("version"), "at": _when(r.get("at")),
-            "result": "已發佈" if r.get("done") else "沒有發佈（原因在收更新視窗最後幾行）",
-            "seconds": r.get("secs")}
+    out = {"app": name, "version": r.get("version"), "at": _when(r.get("at")),
+           "result": "已發佈" if r.get("done") else "沒有發佈", "seconds": r.get("secs")}
+    if not r.get("done"):
+        from .. import receivelog as RL
+        why = r.get("why") or RL.diagnose(r.get("tail") or [], False)
+        out["reason"], out["next_step"] = why.get("title"), why.get("next")
+        out["window_lines_saved"] = len(r.get("tail") or [])      # 用 get_receive_tail 看內容
+    return out
 
 
 def state(win):
@@ -141,6 +154,20 @@ def t_receive_log(ctx, args):
         if not rows:
             return "還沒有收更新的紀錄（從 Yeep Hub 按過「收更新」之後才有）。"
         return [_log_line(hub, r) for r in rows[-10:]]
+    return _text(ctx.main(go))
+
+
+def t_receive_tail(ctx, args):
+    def go():
+        app = _find(ctx, args)
+        lines = ctx.hub.receive_tail(app["id"])
+        it = ctx.hub.last_receive(app["id"]) or {}
+        if not lines:
+            return (f"{app['name']} 沒有存下收更新視窗的內容（v0.10.0 以後從 Yeep Hub 收、而且是 Windows 才有；"
+                    "Mac 存不到）。")
+        head = (f"{app['name']} v{it.get('version')}　{_when(it.get('at'))}　"
+                + ("已發佈" if it.get("done") else "沒有發佈") + "　收更新視窗最後幾行：")
+        return head + "\n" + "\n".join(lines)
     return _text(ctx.main(go))
 
 
@@ -239,7 +266,9 @@ TOOLS = {
                 "desc": "一個軟體的詳細資料：這版改了什麼、以前的版本、上次打不開的原因、收更新紀錄。"},
     "get_receive_log": {"perm": "read", "run": t_receive_log,
                         "schema": _schema({"app_id": dict(APP_ID["app_id"], description="只看這個軟體（可以不填）")}),
-                        "desc": "最近從 Yeep Hub 收更新的紀錄（哪一版、有沒有發佈、花多久）。"},
+                        "desc": "最近從 Yeep Hub 收更新的紀錄（哪一版、有沒有發佈、花多久；沒發佈的原因和下一步）。"},
+    "get_receive_tail": {"perm": "read", "run": t_receive_tail, "schema": _schema(APP_ID, ["app_id"]),
+                         "desc": "一個軟體最近一次從 Yeep Hub 收更新時，收更新視窗最後幾行（沒發佈時看真正的原因）。只讀。"},
     "get_open_log": {"perm": "read", "run": t_open_log,
                      "schema": _schema(dict(APP_ID, lines={"type": "integer", "description": "最後幾行（預設 40）"}),
                                        ["app_id"]),

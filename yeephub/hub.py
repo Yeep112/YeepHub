@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import time
 
@@ -17,6 +18,7 @@ from .net import Net, NetError
 from .store import Store
 from .yeep_core import netstate
 from .yeep_core import receivemark as RM
+from . import receivelog as RL
 
 
 class HubError(Exception):
@@ -267,7 +269,7 @@ class Hub:
         start = self.week_start(now) - weeks_ago * 7 * 86400
         end = start + 7 * 86400 if weeks_ago else now
         out = {"start": start, "end": end, "opens": {}, "updates": 0, "rollbacks": 0, "receives": 0, "published": 0,
-               "cleaned": 0, "fails": 0, "days": set()}
+               "cleaned": 0, "fails": 0, "days": set(), "receive_list": [], "update_list": []}
         for e in self.store.section("events").get("items", []):
             t = float(e.get("t", 0) or 0)
             if not (start <= t < end):
@@ -278,11 +280,17 @@ class Hub:
                 out["opens"][aid] = out["opens"].get(aid, 0) + 1
             elif k == "update":
                 out["updates"] += 1
+                out["update_list"].append({"t": t, "app": aid, "text": str(e.get("text", ""))})
             elif k == "rollback":
                 out["rollbacks"] += 1
             elif k == "receive":
                 out["receives"] += 1
-                out["published"] += "已發佈" in str(e.get("text", ""))
+                txt = str(e.get("text", ""))
+                out["published"] += "已發佈" in txt
+                m = re.search(r"v([0-9][0-9A-Za-z.\-]*)", txt)
+                why = re.search(r"沒有發佈（(.+?)）", txt)
+                out["receive_list"].append({"t": t, "app": aid, "version": m.group(1) if m else "",
+                                            "published": "已發佈" in txt, "reason": why.group(1) if why else ""})
             elif k == "clean":
                 out["cleaned"] += 1
             elif k == "openfail":
@@ -290,6 +298,39 @@ class Hub:
         out["days"] = len(out["days"])
         out["top"] = max(out["opens"].items(), key=lambda kv: kv[1]) if out["opens"] else None
         return out
+
+    def weekly_lines(self, now=None, weeks_ago=0):
+        """這週小結（v0.10.0）：收了哪些版本、打開了哪些軟體、更新了哪些。[(標題, 內容)]，沒有的不列。"""
+        w = self.weekly(now, weeks_ago)
+        name = lambda aid: self._name(aid)
+        out = []
+        if w["receive_list"]:
+            parts = []
+            for r in w["receive_list"]:
+                mark = "✓" if r["published"] else "✗"
+                extra = f"（{r['reason']}）" if r["reason"] and not r["published"] else ""
+                parts.append(f"{name(r['app'])} v{r['version']} {mark}{extra}")
+            out.append(("收更新", "、 ".join(parts)))
+        if w["opens"]:
+            top = sorted(w["opens"].items(), key=lambda kv: -kv[1])
+            out.append(("打開", "、 ".join(f"{name(a)} {n} 次" for a, n in top)))
+        if w["update_list"]:
+            seen = []
+            for u in w["update_list"]:
+                if u["app"] not in seen:
+                    seen.append(u["app"])
+            out.append(("更新", "、 ".join(name(a) for a in seen)))
+        if w["rollbacks"]:
+            out.append(("還原", f"{w['rollbacks']} 次"))
+        if w["fails"]:
+            out.append(("沒開起來", f"{w['fails']} 次（看「動態」）"))
+        return out
+
+    def _name(self, aid):
+        try:
+            return self.app(aid)["name"]
+        except (KeyError, TypeError):
+            return str(aid)
 
     def weekly_text(self, now=None, weeks_ago=0):
         """一句話的回顧（動態島、動態視窗用）。"""
@@ -764,8 +805,9 @@ class Hub:
                     break                    # 沒網路：其他軟體也不用試了
             if self.owners.get(app["id"]):
                 try:
-                    self.store.put_cache(app["id"], "pending", sources.pending(
-                        app, self.net, self.store.section("worklogs")))
+                    pend = sources.pending(app, self.net, self.store.section("worklogs"))
+                    self.store.put_cache(app["id"], "pending", pend)
+                    self.note_pending(app["id"], pend)
                 except NetError as e:
                     errors[app["id"] + ":pending"] = str(e)
                     if e.offline:
@@ -825,7 +867,63 @@ class Hub:
             v["pending_newer"] = newer_than_pub
             v["receive_time"] = estimate.receive_range(self.store.timings(aid, "receive_s"),
                                                        v["pending"].get("ci_seconds"))
+        # 這台電腦的檔案比網站（main）上的新：收更新套用了、還沒發佈完成，同事拿不到（v0.10.0）
+        v["ahead"] = bool(cur and latest and v["is_installed"] and sources.newer(cur, latest))
+        v["receive_fail"] = self.receive_fail(aid, v["pending"]) if self.owners.get(aid) else None
+        v["pending_since"] = self.pending_since(aid, v["pending"]) if v["pending"] else None
         return v
+
+    def note_pending(self, app_id, pend, now=None):
+        """記下這一版待收的是什麼時候第一次看到（v0.10.0：待收很多個時，等最久的排前面）。"""
+        seen = self.store.section("pending_seen")
+        ver = str((pend or {}).get("version") or "")
+        if not ver:
+            seen.pop(app_id, None)
+            return
+        cur = seen.get(app_id)
+        if not isinstance(cur, dict) or cur.get("version") != ver:
+            seen[app_id] = {"version": ver, "since": now or time.time()}
+
+    def pending_since(self, app_id, pend=None):
+        """這一版從什麼時候開始等你收（time.time()）；不知道 → None。"""
+        cur = self.store.section("pending_seen").get(app_id)
+        if not isinstance(cur, dict):
+            return None
+        if pend is not None and str(pend.get("version")) != cur.get("version"):
+            return None
+        try:
+            return float(cur.get("since"))
+        except (TypeError, ValueError):
+            return None
+
+    def last_receive(self, app_id):
+        """這個軟體最近一次從 Yeep Hub 收更新的紀錄（沒有 → None）。"""
+        for it in reversed(self.receive_log()):
+            if isinstance(it, dict) and it.get("app") == app_id:
+                return it
+        return None
+
+    def receive_fail(self, app_id, pending=None):
+        """上次收更新沒發佈、而且待收的還是同一版 → {at, when, version, why, tail_lines}；不然 None。
+        why：receivelog.diagnose 的結果（舊紀錄沒有 → 重新從存下來的最後幾行判斷）。"""
+        it = self.last_receive(app_id)
+        if not it or it.get("done"):
+            return None
+        if pending is not None and str(pending.get("version")) != str(it.get("version")):
+            return None             # Claude 已經推了新的一版：舊的原因不算了
+        if pending is None and not it.get("still_pending"):
+            return None
+        tail = it.get("tail") or []
+        why = it.get("why") or RL.diagnose(tail, False)
+        return {"at": it.get("at"), "when": _fmt_at(it.get("at")), "version": it.get("version"), "why": why,
+                "tail_lines": len(tail)}
+
+    def receive_tail(self, app_id):
+        """最近一次收更新視窗的最後幾行（list）。先看紀錄裡存的，沒有再讀 logs/ 的檔。"""
+        it = self.last_receive(app_id)
+        if it and it.get("tail"):
+            return list(it["tail"])
+        return RL.read_tail(app_id)
 
     def installed_size(self, app):
         folder = self.folder(app)
@@ -1179,7 +1277,14 @@ class Hub:
         if busy:
             raise HubError(str(RM.Busy(busy)))
         before, _ = self.store.get_cache(app_id, "pending")
-        _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks)
+        # 收更新視窗最後幾行（v0.10.0）：先刪掉上一次的，跑完再讀（沒發佈時看得到原因）
+        RL.clear(app_id)
+        log = RL.tail_path(app_id)
+        try:
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+        except OSError:
+            log = None
+        _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks, log=log)
         mark = RM.read(info["clone"]) if self.marks else None
         if mark and mark.get("finished"):    # 這次是 Yeep Hub 自己收的：之後不再當成「資料夾那邊剛收了」提醒
             self.store.section("receive_seen")[app_id] = mark["finished"]
@@ -1188,14 +1293,24 @@ class Hub:
         done = bool(before) and (not after or bool(after.get("same_as_main")))
         if done:
             self.store.add_timing(app_id, "receive_s", secs)
+        tail = RL.read_tail(app_id)
+        why = RL.diagnose(tail, done)
         items = self.store.section("receive_log").setdefault("items", [])
         items.append({"app": app_id, "version": (before or {}).get("version"), "at": time.time(), "done": done,
-                      "secs": round(secs, 1), "still_pending": bool(after and not after.get("same_as_main"))})
+                      "secs": round(secs, 1), "still_pending": bool(after and not after.get("same_as_main")),
+                      "why": why, "tail": tail})
         del items[:-20]
         self.log_event("receive", app_id, f"收更新 v{(before or {}).get('version')}："
-                       + ("已發佈" if done else "沒有發佈"), save=False)
+                       + ("已發佈" if done else "沒有發佈" + (f"（{why['title']}）" if why else "")), save=False)
         self.store.save()
         return done, secs
+
+
+def _fmt_at(ts):
+    try:
+        return time.strftime("%m/%d %H:%M", time.localtime(float(ts)))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
 
 
 def _remove(path):

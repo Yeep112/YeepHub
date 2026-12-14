@@ -130,11 +130,9 @@ def server_command():
 
 
 def desktop_config_path():
-    if sys.platform.startswith("win"):
-        return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Claude", "claude_desktop_config.json")
-    if sys.platform == "darwin":
-        return os.path.expanduser("~/Library/Application Support/Claude/claude_desktop_config.json")
-    return os.path.expanduser("~/.config/Claude/claude_desktop_config.json")
+    """Claude Desktop 主要的設定檔（v0.10.0 起由 yeep-core mcpconfig 找；Store 版的位置也找）。"""
+    from ..yeep_core import mcpconfig as MC
+    return MC.config_path()
 
 
 def desktop_entry():
@@ -143,24 +141,20 @@ def desktop_entry():
 
 
 def add_to_desktop_config(path=None):
-    """把 Yeep Hub 加進 Claude Desktop 的設定檔（保留其他設定；改之前先備份 .bak）。回傳設定檔路徑。
-    只有你在「🤖 AI」按「加進 Claude Desktop」時才會做。"""
-    import shutil
+    """把 Yeep Hub 加進 Claude Desktop 的設定檔（只動 yeep-hub 那一項；改之前先備份 .bak；寫完再讀一次確認）。
+    回傳設定檔路徑（寫了好幾份時回傳第一份）。只有你在「AI 連線」按「加進 Claude Desktop」時才會做。
+    Claude Desktop 開著的時候會把設定存回去、蓋掉這一項（v0.10.0）：先確認它關著是呼叫的人（畫面）的事。"""
+    from ..yeep_core import mcpconfig as MC
     from . import SERVER_NAME
-    path = path or desktop_config_path()
-    cfg = {}
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            text = f.read().strip()
-        cfg = json.loads(text) if text else {}
-        shutil.copy2(path, path + ".bak")
-    cfg.setdefault("mcpServers", {})[SERVER_NAME] = desktop_entry()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
-    return path
+    done = MC.add_server(SERVER_NAME, desktop_entry(), path=path)
+    return done[0]
+
+
+def desktop_has_us(path=None, exact=False):
+    """Claude Desktop 的設定裡還有沒有 Yeep Hub（exact：連指令都要跟現在的一樣）。"""
+    from ..yeep_core import mcpconfig as MC
+    from . import SERVER_NAME
+    return MC.has_server(SERVER_NAME, desktop_entry() if exact else None, path=path)
 
 
 def claude_code_command():

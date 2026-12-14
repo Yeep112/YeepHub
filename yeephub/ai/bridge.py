@@ -49,6 +49,8 @@ class Bridge:
         self.httpd = None
         self.thread = None
         self.calls = 0
+        self.last_seen = None                   # Claude 最後一次來問的時間（v0.10.0，AI 連線視窗顯示）
+        self.last_what = ""
 
     def set_perm(self, perm):
         """非擁有者永遠只能看。"""
@@ -131,6 +133,8 @@ class Bridge:
     def handle(self, req):
         from . import tools as TL
         op = req.get("op")
+        self.last_seen = time.time()
+        self.last_what = str(req.get("tool") or op or "")[:40]
         if op == "hello":
             return {"ok": True, "version": self.version, "perm": self.perm, "owner": self.owner}
         if op == "list":

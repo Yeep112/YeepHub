@@ -10,6 +10,7 @@ os.environ["YEEPHUB_TEST_START"] = str(time.time())                  # 這一輪
 os.environ["YEEPHUB_TEST_NO_NETWORK"] = "1"
 os.environ["YEEP_NO_GH_TOKEN"] = "1"                               # 測試不借用 GitHub 登入（v0.9.0）
 os.environ["YEEPHUB_STATUS_DIR"] = os.path.join(_DATA, "status")     # 即時數據也不碰真的（v0.7.0）
+os.environ["YEEP_CLAUDE_CONFIG"] = os.path.join(_DATA, "claude", "claude_desktop_config.json")  # 不碰真的 Claude Desktop 設定（v0.10.0）
 
 os.environ.pop("YEEP_RECEIVE_BY", None)                              # 收更新的紀錄：測試一律當成「資料夾」
 
