@@ -104,7 +104,8 @@ class ReceiveCommandTest(unittest.TestCase):
         with tempdir() as d:
             bat = os.path.join(d, "收更新.bat")
             with open(bat, "w", encoding="utf-8", newline="\r\n") as f:
-                f.write("@echo off\nchcp 65001 >nul\necho line-one\necho 測試沒有全部通過，所以沒有發佈\necho last-line\n")
+                f.write("@echo off\nchcp 65001 >nul\necho line-one\necho 測試沒有全部通過，所以沒有發佈\necho 測測 AA\n"
+                        "echo last-line\n")
             log = os.path.join(d, "logs", "receive-test.txt")
             cmd, extra = owner.receive_command({"clone": d, "receive": bat}, auto_close=True, log=log)
             # 不給 stdin／stdout：給了任何一個，Python 會把沒給的接到測試自己的輸出（不是新的主控台），畫面上就沒有字。
@@ -116,6 +117,7 @@ class ReceiveCommandTest(unittest.TestCase):
             self.assertIn("line-one", text)
             self.assertIn("last-line", text)
             self.assertIn("測試沒有全部通過", text)
+            self.assertIn("測測 AA", text)                  # 真的兩個一樣的字不會被當成重複拿掉
             self.assertEqual(RL.diagnose(lines)["key"], "tests")
 
 

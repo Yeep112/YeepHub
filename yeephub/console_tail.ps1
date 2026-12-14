@@ -16,10 +16,27 @@ try {
     $list = New-Object System.Collections.Generic.List[string]
     for ($r = 0; $r -lt $rows; $r++) {
         $sb = New-Object System.Text.StringBuilder
+        $skipDup = $false
+        $prev = [char]0
         for ($c = 0; $c -lt $cols; $c++) {
             $cell = $cells[$r, $c]
-            if ($cell.BufferCellType -ne [System.Management.Automation.Host.BufferCellType]::Trailing) {
-                [void]$sb.Append($cell.Character)
+            if ($cell.BufferCellType -eq [System.Management.Automation.Host.BufferCellType]::Trailing) { continue }
+            $ch = $cell.Character
+            # Newer conhost reports a wide (CJK) character as two "Complete" cells with the same character:
+            # keep the first, drop the copy right after it. (Two real identical characters are four cells.)
+            if ($skipDup) {
+                $skipDup = $false
+                if ($ch -eq $prev) { continue }
+            }
+            [void]$sb.Append($ch)
+            $code = [int]$ch
+            $wide = (($code -ge 0x1100 -and $code -le 0x115F) -or ($code -ge 0x2E80 -and $code -le 0xA4CF) -or
+                     ($code -ge 0xAC00 -and $code -le 0xD7A3) -or ($code -ge 0xF900 -and $code -le 0xFAFF) -or
+                     ($code -ge 0xFE30 -and $code -le 0xFE4F) -or ($code -ge 0xFF00 -and $code -le 0xFF60) -or
+                     ($code -ge 0xFFE0 -and $code -le 0xFFE6))
+            if ($wide -and $cell.BufferCellType -eq [System.Management.Automation.Host.BufferCellType]::Complete) {
+                $skipDup = $true
+                $prev = $ch
             }
         }
         $list.Add($sb.ToString().TrimEnd())
