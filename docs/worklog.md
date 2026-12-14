@@ -29,7 +29,7 @@
 - **網站**（第 37 條）：新頁 `docs/connect.html`、`app.js` 的 `yeepJsonExample`／`renderConnect`／`startConnect`；首頁下面加連結；`sw.js` CACHE v3、SHELL 加 connect.html。
 - 文件：README「v0.8.0 新增」、docs/integration.md（context、`{sample}`）、CLAUDE.md 第 34–37 條。
 - 測試：新檔 `tests/test_v080.py`（自己做 .lnk 測讀捷徑）、`tests/site.test.js` 多一項。
-- 截圖：commit 加 `[shots]` 重拍 Yeep Hub 自己的圖（網站卡片用）。
+- 截圖：commit 88ef74e 加 `[shots]` 重拍，截圖工作 49195514520 成功；`tools/shots_from_log.py --only yeephub` 只拿 `docs/shots/yeephub.png`（640×400，假資料，打開看過：首頁三列、篩選列、卡片都在），其他軟體的圖沒動。
 - **高解析度螢幕字糊**（使用者 10:10 回報「文字解析度不夠高」，附 150% 以上縮放的截圖）：原因是程式沒宣告 DPI awareness，
   Windows 把整個視窗當 96 DPI 的圖片放大。`taskbar.set_dpi_aware()`（shcore.SetProcessDpiAwareness(1)，舊 Windows 用 user32.SetProcessDPIAware；
   `YEEPHUB_NO_DPI=1` 可關）在 `gui.main()` 開 Tk 之前呼叫；之後 Tk 自己依 DPI 算 tk scaling，字用真的解析度畫。
