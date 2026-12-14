@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import tempfile
 import time
 
@@ -1090,6 +1091,55 @@ class Hub:
         self.store.save()
         return version
 
+    # ---- 關掉時自動更新（v0.12.0）：軟體開著時先下載好，Yeep Hub 看到它關了就在背景裝 ----
+    def set_install_on_close(self, app_id, version):
+        self.store.section("install_on_close")[app_id] = {"version": str(version or ""), "at": time.time()}
+        self.store.save()
+
+    def clear_install_on_close(self, app_id):
+        if self.store.section("install_on_close").pop(app_id, None) is not None:
+            self.store.save()
+
+    def install_on_close(self):
+        """[軟體 id]：等它關掉就裝（下載好的還在才算）。"""
+        staged = self.store.section("staged")
+        return [aid for aid in list(self.store.section("install_on_close")) if staged.get(aid)]
+
+    def install_when_closed(self, app_id, progress=None):
+        """看一下軟體關了沒：關了就裝下載好的那一版 → 版本；還開著 → None；看不出來 → None。"""
+        app = self.app(app_id)
+        running = procs.is_running(self.folder(app), self.proc_runner)
+        if running is not False:
+            return None
+        ver = self.apply_staged(app_id, progress=progress)
+        self.clear_install_on_close(app_id)
+        if ver:
+            self.log_event("update", app_id, f"關掉後自動更新到 v{ver}")
+        return ver
+
+    # ---- 在背景自動檢查更新：只說一次（v0.12.0）----
+    def news_to_tell(self):
+        """這次檢查後新出現的：[(種類 update/receive, 軟體 id, 版本)]，每一個只說一次（記在 notified）。"""
+        seen = self.store.section("notified")
+        out = []
+        for app in self.apps():
+            v = self.view(app)
+            pub = v.get("published") or {}
+            if v.get("update") and not v.get("hidden") and not v.get("dev_folder"):
+                out.append(("update", app["id"], str(pub.get("version"))))
+            pend = v.get("pending") or {}
+            if v.get("can_receive") and pend.get("ci_state") == "success":
+                out.append(("receive", app["id"], str(pend.get("version"))))
+        new = []
+        for kind, aid, ver in out:
+            key = f"{kind}:{aid}"
+            if seen.get(key) != ver:
+                seen[key] = ver
+                new.append((kind, aid, ver))
+        if new:
+            self.store.save()
+        return new
+
     def apply_staged(self, app_id, progress=None):
         """有排好的更新就裝（打開軟體前呼叫）。回傳裝好的版本或 None。"""
         st = self.store.section("staged").get(app_id)
@@ -1299,7 +1349,26 @@ class Hub:
             self.store.save()
         return out
 
-    def receive(self, app_id, popen=None, auto_close=False):
+    def receive_in_background(self, app_id, platform=None):
+        """這個軟體的收更新可以在背景跑嗎（v0.12.0）→ (可以嗎, 為什麼不行)。
+        只有 Windows；收更新會問你問題的（apps.json owner.receive_asks，例如 Tallomi 問要不要套用、launcher 問要不要發佈）
+        一定開視窗，不然沒辦法回答；你在「⋯」關掉「收更新在背景跑」也開視窗。"""
+        if not (platform or sys.platform).startswith("win"):
+            return False, "只有 Windows 能在背景收"
+        if not self.ui_get("receive_bg", True):
+            return False, "你設定收更新開視窗"
+        try:
+            asks = bool((self.app(app_id).get("owner") or {}).get("receive_asks"))
+        except KeyError:
+            asks = False
+        if asks:
+            return False, "這個軟體的收更新會問你問題（要你按 Y／Enter），所以開視窗"
+        pend, _ = self.store.get_cache(app_id, "pending")
+        if (pend or {}).get("ci_state") == "no_cloud":
+            return False, "這一版沒跑雲端測試，收更新要你按 Y，所以開視窗"
+        return True, ""
+
+    def receive(self, app_id, popen=None, auto_close=False, background=False, on_line=None):
         """執行收更新 bat，結束後重新看 pending。回傳 (成功了嗎, 秒)。auto_close：一次收好幾個時視窗跑完自己關。"""
         info = self.owners.get(app_id)
         if not info:
@@ -1315,7 +1384,8 @@ class Hub:
             os.makedirs(os.path.dirname(log), exist_ok=True)
         except OSError:
             log = None
-        _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks, log=log)
+        _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks, log=log,
+                                        background=background, on_line=on_line)
         mark = RM.read(info["clone"]) if self.marks else None
         if mark and mark.get("finished"):    # 這次是 Yeep Hub 自己收的：之後不再當成「資料夾那邊剛收了」提醒
             self.store.section("receive_seen")[app_id] = mark["finished"]

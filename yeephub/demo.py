@@ -116,6 +116,7 @@ def make(owner_mode=True, root=None, extra=0):
               exists=exists, offline_mode=True, proc_runner=lambda *a, **k: None, status_dir=sdir)
     hub.demo_root = root
     hub.marks = False          # 示範的開發資料夾是真的路徑（D:\\YeepHub…）：不讀寫那裡的收更新紀錄（使用者電腦上收更新時跑測試，v0.9.1）
+    hub.ui_set("receive_bg", False)   # 示範資料：收更新照舊「開視窗」那條路（背景的另外測，v0.12.0）
     return hub, root
 
 

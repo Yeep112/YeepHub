@@ -889,8 +889,10 @@ class Card(tk.Frame):
             if not compact:
                 self.label(p, basis, "muted").grid(row=rr + 1, column=0, sticky="ew")
             if v["staged"]:
-                self.label(p, f"v{v['staged'].get('version')} 已經下載好：下次從這裡按「開啟」時先更新再開",
-                           "muted").grid(row=rr + 2, column=0, sticky="ew")
+                waiting = self.app["id"] in self.win.hub.install_on_close()
+                self.label(p, f"v{v['staged'].get('version')} 已經下載好："
+                              + (f"你關掉 {self.app['name']} 之後會在背景自動裝好" if waiting
+                                 else "下次從這裡按「開啟」時先更新再開"), "muted").grid(row=rr + 2, column=0, sticky="ew")
             fl = Flow(p, p.cget("bg"))
             fl.grid(row=rr + 3, column=0, sticky="ew", pady=(8, 0))
             self.update_btn = fl.add(Btn(fl, self.win, "更新", command=self.on_update, kind="primary"))
@@ -1466,6 +1468,7 @@ class HubWindow:
         self.on_quit = None                        # 真的結束時（main 停掉「只開一個」的伺服器）
         self.tray = None                           # 右下角的小圖示（v0.11.0，Windows；main 放上去）
         self._bg_job = None                        # 藏在背景時看收更新紀錄（v0.11.0）
+        self._auto_job = self._close_job = None    # 自動檢查更新、關掉時自動更新（v0.12.0）
         self._later_jobs = set()
         self._refresh_t = None
         self._batch_results, self._batch_t0 = [], None
@@ -2096,6 +2099,10 @@ class HubWindow:
                                        lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES
                                       if k != "tray" or self.tray_ok()]),
                 (("✓ " if _autostart_on() else "　") + "開機時在背景開 Yeep Hub", self.toggle_autostart),
+                (("✓ " if self.hub.ui_get("auto_check", True) else "　") + "在背景自動檢查更新（每 4 小時）",
+                 lambda: self.toggle_ui("auto_check", True, "在背景每 4 小時檢查一次更新", "不再自動檢查更新")),
+                (("✓ " if self.hub.ui_get("receive_bg", True) else "　") + "收更新在背景跑（不開視窗；要按 Y 的照舊開）",
+                 lambda: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
                 (("✓ " if self.hub.ui_get("ai_auto", False) else "　") + "AI 連線跟著 Yeep Hub 一起開", self.toggle_ai_auto),
                 ("結束 Yeep Hub", self.quit_app)]
 
@@ -3325,6 +3332,94 @@ class HubWindow:
         elif action == "quit":
             self.quit_app()
 
+    # ---- 在背景自動檢查更新、關掉時自動更新（v0.12.0）----
+    AUTO_CHECK_S = 4 * 3600
+    CLOSE_WATCH_MS = 30000
+
+    def toggle_ui(self, key, default, on_text, off_text):
+        on = not self.hub.ui_get(key, default)
+        self.hub.ui_set(key, on)
+        self.show_flash(on_text if on else off_text, force=True)
+        if key == "auto_check":
+            self.schedule_auto_check()
+        return on
+
+    def schedule_auto_check(self):
+        """開著（包括藏在背景）的時候每 4 小時檢查一次更新；關掉這個選項、離線模式時不查。"""
+        if self._auto_job is not None:
+            try:
+                self.root.after_cancel(self._auto_job)
+            except tk.TclError:
+                pass
+            self._auto_job = None
+        if self._closed or getattr(self.hub, "demo_root", None) or not self.hub.ui_get("auto_check", True):
+            return False
+        self._auto_job = self.root.after(self.AUTO_CHECK_S * 1000, self._auto_tick)
+        return True
+
+    def _auto_tick(self):
+        self._auto_job = None
+        if self._closed:
+            return
+        try:
+            offline = self.hub.offline_mode()
+        except Exception:  # noqa: BLE001
+            offline = False
+        if not offline:
+            self.start_refresh(auto=True)
+        self.schedule_auto_check()
+
+    def tell_news(self):
+        """檢查更新後新出現的版本：藏在背景時跳一個通知（一次說完）；視窗開著時只記下來（卡片上就看得到）。"""
+        try:
+            new = self.hub.news_to_tell()
+        except Exception:  # noqa: BLE001
+            return None
+        if not new or not self.hidden():
+            return None
+        name = lambda aid: self.hub._name(aid)
+        ups = [f"{name(a)} v{v}" for k, a, v in new if k == "update"]
+        rec = [f"{name(a)} v{v}" for k, a, v in new if k == "receive"]
+        parts = []
+        if ups:
+            parts.append("有新版：" + "、".join(ups))
+        if rec:
+            parts.append("可以收：" + "、".join(rec))
+        text = "；".join(parts)
+        self.notify("檢查更新", text)
+        return text
+
+    def start_close_watch(self):
+        """有「關掉時自動更新」的軟體：每 30 秒看一下關了沒（在背景執行緒看，不卡畫面），關了就裝、跳通知。"""
+        if self._close_job is not None or self._closed or not self.hub.install_on_close():
+            return False
+        self._close_job = self.root.after(self.CLOSE_WATCH_MS, self._close_tick)
+        return True
+
+    def _close_tick(self):
+        self._close_job = None
+        if self._closed:
+            return
+        for aid in self.hub.install_on_close():
+            card = self.cards.get(aid)
+            if card is not None and card.busy:
+                continue
+
+            def done(card, ver, err, aid=aid):
+                if err:
+                    if card is not None:
+                        card.say(f"關掉後自動更新沒有成功：{err}", error=True)
+                    self.notify("更新", f"{self.hub._name(aid)} 自動更新沒有成功：{err}")
+                    self.hub.clear_install_on_close(aid)
+                elif ver:
+                    if card is not None:
+                        card.say(f"{card.app['name']} 關掉了，已在背景更新到 v{ver}；上一版留著，可以一鍵還原")
+                    self.notify("更新", f"{self.hub._name(aid)} 已更新到 v{ver}（下次打開就是新版）")
+                if card is not None:
+                    self.after_change(card)
+            self.run_bg(card, lambda aid=aid: self.hub.install_when_closed(aid), done)
+        self.start_close_watch()
+
     # ---- 開機自動啟動、AI 連線跟著開（v0.11.0）----
     def toggle_autostart(self):
         from . import autostart
@@ -3527,7 +3622,8 @@ class HubWindow:
         self.check_dlg = self.summary_dlg = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
-                    self._settle_job, self._live_job, self._desk_job, self._bg_job):
+                    self._settle_job, self._live_job, self._desk_job, self._bg_job, self._auto_job,
+                    self._close_job):
             if job:
                 try:
                     self.root.after_cancel(job)
@@ -3536,6 +3632,7 @@ class HubWindow:
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
         self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
         self._settle_job = self._live_job = self._desk_job = self._bg_job = None
+        self._auto_job = self._close_job = None
         self._deferred = {}
         if self.tray is not None:
             try:
@@ -3608,6 +3705,13 @@ class HubWindow:
                 if item[0] == "tray":
                     self.on_tray(item[1])
                     continue
+                if item[0] == "recvline":            # 背景收更新的進度（v0.12.0）
+                    _, card, text = item
+                    if card.winfo_exists() and card.busy:
+                        card.activity = "收更新：" + text.strip()[:60]
+                        card.say("背景收更新：" + text.strip()[:120])
+                        self.island_changed()
+                    continue
                 if item[0] == "openfail":
                     _, card, code, log = item
                     self.hub.mark_open_failed(card.app["id"], code)
@@ -3656,6 +3760,7 @@ class HubWindow:
             self.show_status(res if not err else {"*": f"檢查失敗：{err}"})
             if not err and not (res or {}).get("*"):
                 self.check_queue()         # 連上網路了：離線時排的收更新提醒你
+                self.tell_news()           # 新出現的版本：藏在背景時跳通知（v0.12.0）
 
         self.run_bg(None, lambda: self.hub.refresh(auto=auto), done)
 
@@ -3714,7 +3819,10 @@ class HubWindow:
                 return
             if pf["running"] is True:
                 choice = ask_running(self, card.app["name"])
-                if choice == "next":
+                if choice == "onclose":           # v0.12.0：先下載，關掉時在背景裝
+                    download(lambda c: self.hub.stage(aid, progress=self.progress_cb(card), cancel=c), onclose_done,
+                             "在背景下載中…")
+                elif choice == "next":
                     download(lambda c: self.hub.stage(aid, progress=self.progress_cb(card), cancel=c), staged_done,
                              "下載中…")
                 elif choice == "close":
@@ -3737,7 +3845,18 @@ class HubWindow:
                 card.say(f"v{ver} 已經下載並驗證好；下次從這裡按「開啟」時會先更新再打開")
             self.after_change(card)
 
+        def onclose_done(card, ver, err):
+            if err:
+                card.say("已取消下載，什麼都沒有改" if cancelled(err) else f"下載失敗：{err}", error=not cancelled(err))
+            else:
+                self.hub.set_install_on_close(aid, ver)
+                card.say(f"v{ver} 已經下載並驗證好；你關掉 {card.app['name']} 之後會在背景自動裝好、跳通知")
+                self.start_close_watch()
+            self.after_change(card)
+
         def update_done(card, res, err):
+            if not err and self.hidden():           # 藏在背景時裝好：跳通知（v0.12.0）
+                self.notify("更新", f"{card.app['name']} 已更新到 v{res['version']}")
             if err:
                 card.say("已取消下載，什麼都沒有改" if cancelled(err) else f"沒有更新：{err}", error=not cancelled(err))
             else:
@@ -3772,8 +3891,12 @@ class HubWindow:
     def start_receive(self, card, from_queue=False, probe=None):
         pend = card.v.get("pending") or {}
         aid = card.app["id"]
-        if not messagebox.askokcancel(self.hub.name, f"收 {card.app['name']} v{pend.get('version')}？\n"
-                                      "會開一個新視窗跑收更新（和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈）。",
+        bg, why_not = self.hub.receive_in_background(aid)
+        how = ("會在背景收（不開視窗；和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈），"
+               "進度寫在卡片上，跑完跳通知。" if bg else
+               "會開一個新視窗跑收更新（和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈）。"
+               + (f"\n（{why_not}）" if why_not and sys.platform.startswith("win") else ""))
+        if not messagebox.askokcancel(self.hub.name, f"收 {card.app['name']} v{pend.get('version')}？\n" + how,
                                       parent=self.root):
             return
         if from_queue and self.notice_state and self.notice_state.get("queue"):
@@ -3823,9 +3946,14 @@ class HubWindow:
             else:
                 self._chain_next(not err and res and res[0])
 
-        self.run_bg(card, (lambda: self.hub.receive(card.app["id"], auto_close=True)) if batch
-                    else (lambda: self.hub.receive(card.app["id"])), done,
-                    "收更新視窗執行中…（跑完會自動更新這張卡片）")
+        aid = card.app["id"]
+        bg, _why = self.hub.receive_in_background(aid)
+        on_line = (lambda text: self.q.put(("recvline", card, text))) if bg else None
+        kw = {"auto_close": True} if batch else {}
+        if bg:
+            kw.update(background=True, on_line=on_line)
+        self.run_bg(card, lambda: self.hub.receive(aid, **kw), done,
+                    "在背景收更新…（不開視窗，跑完跳通知）" if bg else "收更新視窗執行中…（跑完會自動更新這張卡片）")
 
 
 def columns_for(avail, compact, scale=1.0):
@@ -5109,7 +5237,7 @@ class MiniBar:
             pass
 
 def ask_running(win, name):
-    """軟體正開著：關掉並更新 / 下次開啟時更新 / 取消。回傳 "close" / "next" / None。"""
+    """軟體正開著：你關掉時自動更新 / 現在關掉並更新 / 下次開啟時更新 / 取消。回傳 "onclose" / "close" / "next" / None。"""
     root, t, f = win.root, win.t, win.f
     top = tk.Toplevel(root, bg=t["surface"])
     top.title(win.hub.name)
@@ -5118,7 +5246,8 @@ def ask_running(win, name):
     out = {"v": None}
     tk.Label(top, text=f"{name} 正開著", font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
         row=0, column=0, sticky="w", padx=20, pady=(18, 4))
-    tk.Label(top, text="「關掉並更新」會請它關閉（跟按視窗的 × 一樣，沒存的東西它會問你），關好之後更新。\n"
+    tk.Label(top, text="「你關掉時自動更新」現在先在背景下載好，你用完關掉它之後 Yeep Hub 自己裝好、跳通知（不用盯著）。\n"
+                       "「現在關掉並更新」會請它關閉（跟按視窗的 × 一樣，沒存的東西它會問你），關好之後更新。\n"
                        "「下次開啟時更新」現在先下載好，下次從 Yeep Hub 打開它時先更新。",
              font=f.body, fg=t["sub"], bg=t["surface"], wraplength=440, justify="left").grid(
         row=1, column=0, sticky="w", padx=20)
@@ -5129,9 +5258,10 @@ def ask_running(win, name):
         out["v"] = v
         top.destroy()
 
-    Btn(fl, win, "關掉並更新", command=lambda: pick("close"), kind="primary").grid(row=0, column=0, padx=(0, 6))
-    Btn(fl, win, "下次開啟時更新", command=lambda: pick("next")).grid(row=0, column=1, padx=(0, 6))
-    Btn(fl, win, "取消", command=lambda: pick(None), kind="ghost").grid(row=0, column=2)
+    Btn(fl, win, "你關掉時自動更新", command=lambda: pick("onclose"), kind="primary").grid(row=0, column=0, padx=(0, 6))
+    Btn(fl, win, "現在關掉並更新", command=lambda: pick("close")).grid(row=0, column=1, padx=(0, 6))
+    Btn(fl, win, "下次開啟時更新", command=lambda: pick("next")).grid(row=0, column=2, padx=(0, 6))
+    Btn(fl, win, "取消", command=lambda: pick(None), kind="ghost").grid(row=0, column=3)
     top.grab_set()
     root.wait_window(top)
     return out["v"]
@@ -5208,6 +5338,8 @@ def main(argv=None, hub=None):
     if background:
         win.hide_to_background("tray" if win.tray_ok() else "minimize")
     root.after(1200, win.restore_ai)       # 上次 AI 連線開著 → 自動開（v0.11.0）
+    win.schedule_auto_check()              # 開著的時候每 4 小時檢查一次更新（v0.12.0）
+    root.after(3000, win.start_close_watch)  # 上次說「關掉時自動更新」的還沒裝（v0.12.0）
     if sys.platform == "darwin":       # Mac：點 Dock 的圖示叫回來
         try:
             root.createcommand("::tk::mac::ReopenApplication", win.show_window)

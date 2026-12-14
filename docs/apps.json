@@ -97,6 +97,7 @@
    },
    "owner": {
     "clone": "D:\\pennyworth",
+    "receive_asks": true,
     "receive": "receive_update.bat",
     "signing_key": "D:\\pennyworth\\app\\owner_profile.json",
     "pending": {
@@ -339,6 +340,7 @@
    },
    "owner": {
     "clone": "D:\\inspectr-launcher",
+    "receive_asks": true,
     "receive": "收更新.bat",
     "pending": {
      "kind": "branch",
@@ -392,6 +394,7 @@
    },
    "owner": {
     "clone": "D:\\notebook-launcher",
+    "receive_asks": true,
     "receive": "收更新.bat",
     "pending": {
      "kind": "branch",

@@ -41,7 +41,7 @@
 
 1. **apps.json 是唯一的清單**（`docs/apps.json`）：每個軟體只寫一次（repo、裝在哪、怎麼打開、怎麼發佈、怎麼收更新）。桌面版和網站都讀它。
    加軟體只加一筆，`yeephub/config.py` 的 `validate()` 會檢查格式。
-2. **只在打開時檢查一次＋按「檢查更新」**；不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。v0.11.0：Windows 右下角小圖示（`tray.py`，ctypes、不裝套件；`close_mode` 多 tray，有圖示時是預設）；開機自動啟動（`autostart.py`，只在使用者打勾時寫「啟動」資料夾的捷徑，`--background` 開好就藏起來）；**藏在背景時**每 30 秒讀一次收更新紀錄（`bg_watch`／`_bg_tick`，只讀這台電腦的小檔、不連網；叫出來就停），另一邊收完跳通知（使用者要求的例外，和第 44 條一樣只看本機）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
+2. **檢查更新：打開時一次＋按「檢查更新」＋開著的時候每 4 小時一次**（v0.12.0 使用者選「自動檢查更新」；`schedule_auto_check`／`AUTO_CHECK_S`，「⋯」可以關，離線模式不查；新的版本藏在背景時跳通知、同一版只說一次＝`Hub.news_to_tell`）；其他不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。v0.11.0：Windows 右下角小圖示（`tray.py`，ctypes、不裝套件；`close_mode` 多 tray，有圖示時是預設）；開機自動啟動（`autostart.py`，只在使用者打勾時寫「啟動」資料夾的捷徑，`--background` 開好就藏起來）；**藏在背景時**每 30 秒讀一次收更新紀錄（`bg_watch`／`_bg_tick`，只讀這台電腦的小檔、不連網；叫出來就停），另一邊收完跳通知（使用者要求的例外，和第 44 條一樣只看本機）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
 3. **每個軟體各自更新**，沒有「全部更新」。更新前：檢查磁碟空間、軟體是不是開著（問「關掉並更新／下次開啟時更新」）。
    更新：下載 → 驗證（版本號對、有啟動檔、有簽章的要過簽章）→ 逐檔覆蓋（使用者的設定、資料在 `install.preserve` 裡不動）→ 保留上一版可一鍵還原。任何一步失敗就恢復原狀。
 4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
@@ -88,7 +88,7 @@
     （`owner.key_verified`）。不是擁有者：工具清單沒有操作類，呼叫也擋（`tests/test_ai.py` 檢查）。
     操作類工具只能「按 Yeep Hub 上同一個按鈕」：按鈕灰色就不做，收更新一樣跳確認視窗、發佈前要使用者自己按 Y。**不要加 AI 能刪檔、執行任意指令、改設定或跳過確認的工具。**
     加新工具時：只看的標 read，會改東西的標 write（自動變成只有擁有者能用），並加測試。
-19. **收更新視窗留著**：Windows 用 `cmd /d /s /c "call "<bat>" & echo. & echo 收更新結束… & pause >nul"`，bat 本身還是不帶參數（第 12 條）；
+19. **收更新視窗留著**（v0.12.0 起 Windows 預設在背景跑、不開視窗，見第 51 條；下面是開視窗的時候）：Windows 用 `cmd /d /s /c "call "<bat>" & echo. & echo 收更新結束… & pause >nul"`，bat 本身還是不帶參數（第 12 條）；
     跑完要按任意鍵才關，沒發佈時看得到原因。
 20. **首頁三列、指令面板、快捷鍵**（v0.5.0）：有新版／最近開過／常用三列（`shelf_apps`、`draw_dock`）；Ctrl+K 指令面板（`Palette`、`palette_items`）
     裡的動作**只能是畫面上本來就有的按鈕**（收更新一樣跳確認、擁有者才有），不要加面板才有的危險動作。數字鍵 1–9 只在焦點不在輸入框時有用。
@@ -203,3 +203,11 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     `restore_ai` 打開時照上次的。開機那次（`--background`）看到已經有一個開著 → `instance` 的 ping，什麼都不做。
 50. **資料夾雙擊收的那次也有原因**（yeep-core 1.5.0 receivemark `finish(tail=)`）：`Hub._folder_mark`、`receive_fail`（比 Yeep Hub 自己收的那次新就用它）、`receive_tail`、`receive_news` 的文字。
     各軟體的收更新程式結束時把印出來的最後幾行傳給 `RM.finish(..., tail=)`（Yeep Hub 自己的 `tools/receive.py` 已接；LowTempAnalysis、Magic Tool 跟著做，Magpie、launcher 之後）。
+51. **收更新在背景跑**（v0.12.0，使用者選「收更新視窗不跳出來」）：`owner.background_command`（`cmd /d /s /c "call "<bat>""`＋`CREATE_NO_WINDOW`，bat 一樣不帶參數）、
+    `run_receive(background=True)`：stdin 接 NUL、輸出由 `pump_output` 一行一行存進 `logs/receive-<id>.txt`（UTF-8；不是 UTF-8 的行用這台電腦的編碼讀）、每一行給卡片當進度；
+    加 `PYTHONIOENCODING=utf-8`。**收更新會問你問題的一定開視窗**：apps.json `owner.receive_asks: true`（Tallomi 問要不要套用、launcher 的 Read-Host 問要不要發佈——
+    背景跑的話 stdin 是空的，launcher 會當成「Enter＝是」直接發佈，跳過你的確認），pending 是 no_cloud（要按 Y）也開視窗；只有 Windows；「⋯」可以關（`ui.receive_bg`）。
+    新的軟體加進 apps.json 時，收更新程式會 `input()`／`Read-Host`／`set /p` 的一定要寫 `receive_asks: true`。
+52. **你關掉時自動更新**（v0.12.0，使用者選「下載、安裝在背景做」）：軟體開著時 `ask_running` 多一個「你關掉時自動更新」→ `Hub.stage` 下載驗證好 → `set_install_on_close`；
+    `start_close_watch` 每 30 秒在背景執行緒看一次關了沒（`procs.is_running`，只有有在等的時候才排），關了就 `install_when_closed`（`apply_staged`）、跳通知；看不出來（None）就繼續等。
+    Yeep Hub 重開會接著等（`main` 裡 `start_close_watch`）。不會替你關掉軟體。

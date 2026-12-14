@@ -14,6 +14,7 @@ import time
 from . import config
 
 CREATE_NEW_CONSOLE = 0x00000010
+CREATE_NO_WINDOW = 0x08000000
 
 
 def needs_git(app):
@@ -100,6 +101,49 @@ def _tail_part(log):
             f' -Out "{log}" 2>nul')
 
 
+def decode_line(raw):
+    """一行輸出 → 文字：先試 UTF-8（Python 的字），不行就用這台電腦的編碼（cmd、git 的字，例如 cp950）。"""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    for enc in ("mbcs", "cp950"):
+        try:
+            return raw.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def pump_output(stream, log=None, on_line=None):
+    """把背景收更新的輸出一行一行存進 log（UTF-8），每一行也交給 on_line。讀到結束才回來。"""
+    f = None
+    try:
+        if log:
+            os.makedirs(os.path.dirname(log) or ".", exist_ok=True)
+            f = open(log, "w", encoding="utf-8")
+        for raw in iter(stream.readline, b""):
+            text = decode_line(raw.rstrip(b"\r\n"))
+            if f is not None:
+                f.write(text + "\n")
+                f.flush()
+            if on_line is not None and text.strip():
+                try:
+                    on_line(text)
+                except Exception:  # noqa: BLE001 — 顯示進度出錯不能讓收更新停下來
+                    pass
+    finally:
+        if f is not None:
+            f.close()
+
+
+def background_command(info, platform=None):
+    """收更新在背景跑（v0.12.0，Windows）：不開視窗，輸出由 Yeep Hub 接走存成紀錄。bat 一樣不帶參數、不加 pause。
+    只用在收更新程式不會問你任何問題的軟體（apps.json 的 owner.receive_asks 不是 true）。"""
+    bat = info["receive"]
+    return f'cmd /d /s /c "call "{bat}""', {"creationflags": CREATE_NO_WINDOW}
+
+
 def receive_command(info, platform=None, auto_close=False, log=None):
     """收更新要跑的指令 → (指令, Popen 的額外參數)。
 
@@ -126,21 +170,33 @@ def receive_command(info, platform=None, auto_close=False, log=None):
     return ["bash", bat], {}
 
 
-def run_receive(info, popen=None, platform=None, auto_close=False, mark=True, log=None):
+def run_receive(info, popen=None, platform=None, auto_close=False, mark=True, log=None, background=False,
+                on_line=None):
     """在新的視窗執行收更新 bat（看得到、可以按 Y），等它結束。回傳 (結束代碼, 秒)。
-    log：Windows 上把收更新視窗最後幾十行存到這個檔（v0.10.0）。"""
+    log：Windows 上把收更新視窗最後幾十行存到這個檔（v0.10.0）。
+    background（v0.12.0，只有 Windows）：不開視窗，整個輸出存到 log、每一行也交給 on_line（卡片顯示進度）。"""
     popen = popen or subprocess.Popen
     t0 = time.monotonic()
-    cmd, extra = receive_command(info, platform, auto_close, log=log)
+    background = bool(background and (platform or sys.platform).startswith("win"))
+    if background:
+        cmd, extra = background_command(info, platform)
+    else:
+        cmd, extra = receive_command(info, platform, auto_close, log=log)
     # 讓收更新知道是 Yeep Hub 叫它跑的（yeep-core receivemark：資料夾那邊之後看得到「上次從 Yeep Hub 收了 …」）。
     # 只多一個環境變數，bat 本身不帶參數；直接雙擊沒有這個變數，就記成「資料夾的收更新」。
-    extra = dict(extra, env=dict(os.environ, YEEP_RECEIVE_BY="yeephub"))
+    env = dict(os.environ, YEEP_RECEIVE_BY="yeephub")
+    if background:
+        env["PYTHONIOENCODING"] = "utf-8"          # 輸出接到 Yeep Hub（不是主控台）：Python 的字用 UTF-8，紀錄才不會亂碼
+        extra = dict(extra, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    extra = dict(extra, env=env)
     from .yeep_core import receivemark as RM
     # Mac 的 Terminal 傳不了環境變數：留一次性標記（收更新開始時讀到就刪）。只放在 git 副本的 .git 裡：
     # Tallomi 的程式資料夾（沒有 .git）不放，免得收更新檢查檔案時多一個不認得的檔
     marked = mark and os.path.isdir(os.path.join(info["clone"], ".git")) and RM.mark_hub(info["clone"])
     try:
         proc = popen(cmd, cwd=info["clone"], **extra)
+        if background and getattr(proc, "stdout", None) is not None:
+            pump_output(proc.stdout, log, on_line)
         code = proc.wait()
     finally:
         if marked:
