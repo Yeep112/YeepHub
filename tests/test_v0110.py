@@ -30,7 +30,7 @@ class AutostartTest(unittest.TestCase):
                 with open(p, encoding="utf-8") as f:
                     text = f.read()
                 self.assertIn("--background", text)
-                self.assertIn("/opt/YeepHub/YeepHub.pyw", text)
+                self.assertIn(os.path.join("/opt/YeepHub", "YeepHub.pyw"), text)
                 self.assertTrue(autostart.disable(plat, env))
                 self.assertFalse(autostart.enabled(plat, env))
                 self.assertFalse(autostart.disable(plat, env))
