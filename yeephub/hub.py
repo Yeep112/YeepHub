@@ -111,8 +111,9 @@ class Hub:
             raise HubError(str(e))
         known = self.known_ids()
         if man and man["id"] in known:
-            self.set_folder(man["id"], path)
-            self.log_event("folder", man["id"], f"用 yeep.json 找到它在 {path}", now=now)
+            where = localapps.install_folder(path, man)       # Mac 的 .app：裝在 .app 所在的資料夾
+            self.set_folder(man["id"], where)
+            self.log_event("folder", man["id"], f"用 yeep.json 找到它在 {where}", now=now)
             return "known", man["id"]
         if man:
             self.store.section("local_apps")[man["id"]] = {"folder": path, "at": now or time.time()}
@@ -167,6 +168,14 @@ class Hub:
             k = os.path.normcase(os.path.abspath(p))
             if k in have or k in ignored:
                 continue
+            if p.rstrip("/\\").lower().endswith(".app"):
+                # Mac 的 .app：裝在 .app 所在的資料夾；那個資料夾已經是這個軟體的就不用再加（不然每次打開都記一筆）
+                try:
+                    man = localapps.read(p)
+                except localapps.ManifestError:
+                    continue
+                if man and os.path.normcase(os.path.abspath(localapps.install_folder(p, man))) in have:
+                    continue
             try:
                 kind, aid = self.add_folder(p, now=now)
             except HubError:
@@ -203,19 +212,37 @@ class Hub:
         p_acts, _st = plugins.for_app(self.plugins, app["id"])
         return (acts + [dict(a, base=None) for a in p_acts])[:plugins.MAX_ACTIONS]
 
-    def action_context(self, app):
-        """按鈕的 {名字} 用哪些值：這個軟體即時數據的 context（例如 Magic Tool 現在選的樣品），
-        再補上次你自己填過的（記在 ui.ctx_last）。"""
-        ctx = dict(self.store.section("ui").get("ctx_last") or {})
+    def live_context(self, app):
+        """這個軟體即時數據的 context（例如 Magic Tool 現在選的樣品）；沒有回傳 {}。"""
         data = self.status.read(dict(app, status_file=self._status_override(app))) if app else None
-        if data:
-            ctx.update(data.get("context") or {})
+        return dict((data or {}).get("context") or {})
+
+    def action_context(self, app):
+        """按鈕的 {名字} 用哪些值：軟體的即時數據優先，再補上次你自己填過的（ui.ctx_last）。"""
+        ctx = dict(self.store.section("ui").get("ctx_last") or {})
+        ctx.update(self.live_context(app))
         return ctx
 
+    CTX_HISTORY = 5
+
+    def context_history(self, key):
+        """這個 {名字} 最近填過的值（新的在前，最多 5 個；v0.8.0 下拉選單用）。"""
+        hist = (self.store.section("ui").get("ctx_hist") or {}).get(key) or []
+        last = (self.store.section("ui").get("ctx_last") or {}).get(key)
+        out = [v for v in ([last] if last else []) + list(hist) if isinstance(v, str) and v]
+        return list(dict.fromkeys(out))[:self.CTX_HISTORY]
+
     def remember_context(self, values):
-        last = dict(self.store.section("ui").get("ctx_last") or {})
-        last.update({k: v for k, v in values.items() if v})
+        ui = self.store.section("ui")
+        last = dict(ui.get("ctx_last") or {})
+        hist = dict(ui.get("ctx_hist") or {})
+        for k, v in values.items():
+            if not v:
+                continue
+            last[k] = v
+            hist[k] = list(dict.fromkeys([v] + [x for x in hist.get(k) or [] if isinstance(x, str)]))[:self.CTX_HISTORY]
         self.ui_set("ctx_last", dict(list(last.items())[-12:]))
+        self.ui_set("ctx_hist", dict(list(hist.items())[-12:]))
 
     def _status_override(self, app):
         if app.get("status_file"):

@@ -36,11 +36,39 @@ def set_dpi_aware(platform=None, shcore=None, user32=None, environ=None):
             user32 = ctypes.windll.user32
         if shcore is not None:
             try:
-                # 1 = system aware：整個程式用開啟時主螢幕的 DPI（Tk 8.6 不會處理視窗搬到別的螢幕時的 DPI 變化）
-                if shcore.SetProcessDpiAwareness(1) in (0, -2147024891):   # S_OK、E_ACCESSDENIED（已經設過）
+                # 2 = per-monitor aware：每個螢幕都用它自己的解析度畫。Tk 8.6 不會自己處理換螢幕，
+                # 所以 HubWindow 在視窗移動後用 window_dpi() 查，變了就改 tk scaling、重排（v0.8.0）。
+                if shcore.SetProcessDpiAwareness(2) in (0, -2147024891):   # S_OK、E_ACCESSDENIED（已經設過）
                     return True
             except (AttributeError, OSError):
                 pass
         return bool(user32 and user32.SetProcessDPIAware())            # Windows 7、8
     except Exception:  # noqa: BLE001
         return False
+
+
+def window_dpi(root, platform=None, user32=None, shcore=None):
+    """這個視窗現在所在螢幕的 DPI（96 = 100%）；不是 Windows 或查不到 → None。"""
+    if not (platform or sys.platform).startswith("win"):
+        return None
+    try:
+        if user32 is None:
+            import ctypes
+            user32 = ctypes.windll.user32
+            shcore = getattr(ctypes.windll, "shcore", None)
+        hwnd = user32.GetAncestor(root.winfo_id(), 2)          # GA_ROOT：Tk 的最外層視窗
+        try:
+            dpi = int(user32.GetDpiForWindow(hwnd))             # Windows 10 1607 起
+            if dpi > 0:
+                return dpi
+        except (AttributeError, OSError):
+            pass
+        if shcore is not None:                                 # Windows 8.1
+            import ctypes
+            mon = user32.MonitorFromWindow(hwnd, 2)            # MONITOR_DEFAULTTONEAREST
+            x, y = ctypes.c_uint(), ctypes.c_uint()
+            if shcore.GetDpiForMonitor(mon, 0, ctypes.byref(x), ctypes.byref(y)) == 0 and x.value:
+                return int(x.value)
+    except Exception:  # noqa: BLE001
+        pass
+    return None

@@ -34,7 +34,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, procs, textfix
 from . import hotkey as HK
 from . import jumplist, looks, media, shortcuts
-from .taskbar import set_app_id, set_dpi_aware
+from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
 PAD = 16
@@ -241,6 +241,32 @@ class Images:
             out = img.zoom(a, a) if a > 1 else img
             self.small[key] = out.subsample(b, b) if b > 1 else out
         return self.small[key]
+
+
+    HD_WIDTHS = (480, 800, 960, 1280)
+
+    def variants(self, path):
+        """[(寬, 檔案)]：640 的那張＋旁邊有的高解析度版（<名字>-w480.png…，v0.8.0），小的在前。"""
+        if not path:
+            return []
+        stem, ext = os.path.splitext(path)
+        out = [(640, path)]
+        for w in self.HD_WIDTHS:
+            p = f"{stem}-w{w}{ext}"
+            if os.path.isfile(p):
+                out.append((w, p))
+        return sorted(out)
+
+    def best(self, path, max_w, max_h=None):
+        """挑放得進 max_w×max_h 的最大一張、原尺寸顯示（不用 tk 的 subsample：它只會跳著取點，字會糊）；
+        全部都太大才退回 fit() 縮小。"""
+        fits = [(w, p) for w, p in self.variants(path)
+                if w <= max_w and (not max_h or w * 400 // 640 <= max_h)]
+        if fits:
+            img = self.load(fits[-1][1])
+            if img is not None:
+                return img
+        return self.fit(path, max_w, max_h)
 
 
 def scale_fraction(target, max_zoom=3, max_sub=8):
@@ -613,7 +639,7 @@ class Card(tk.Frame):
                                     lambda f: self.thumb.configure(image=f))
             self.thumb.grid(row=1, column=0, sticky="ew")
         elif self.shot_path:
-            img = self.win.img.fit(self.shot_path, width - 2, int(width * 0.62))
+            img = self.win.img.best(self.shot_path, width - 2, int(width * 0.63))
             if img is not None:
                 self.thumb.configure(image=img, text="")
                 self.thumb.grid(row=1, column=0, sticky="ew")
@@ -1307,6 +1333,10 @@ class HubWindow:
         self._focus_job = None          # 專注模式到時間自動結束（只排一次，不輪詢）
         self.log_dlgs = []
         self._idle_job = self._data_job = None     # 閒置休眠、視窗回到前面時讀即時數據（v0.7.0）
+        self._job_chain = None                     # 一個一個收：收完一個、稍等再問下一個（v0.8.0）
+        self._dpi_job = None                       # 換螢幕查縮放（v0.8.0）
+        self.dpi_finder = window_dpi
+        self._receive_chain = False
         self.sleeping = False
         self.minibar = self.plugins_dlg = self.activity_dlg = self.health_dlg = None
         self.build()
@@ -1412,6 +1442,33 @@ class HubWindow:
                 self.status.configure(wraplength=max(200, e.width - 2 * PAD - 12))
             except tk.TclError:
                 pass
+            if self._dpi_job is None and not getattr(self, "_closed", False):
+                self._dpi_job = self.root.after(400, self._dpi_tick)   # 移動、改大小停下來之後才查一次
+
+    # ---- 換螢幕（v0.8.0）：兩個螢幕縮放不同時，拖過去就用那個螢幕的解析度重排 ----
+    def _dpi_tick(self):
+        self._dpi_job = None
+        self.check_dpi()
+
+    def check_dpi(self, dpi=None):
+        """視窗所在螢幕的 DPI 和現在用的不一樣 → 改 tk scaling、字重算、整個重排。回傳有沒有換。"""
+        dpi = dpi if dpi is not None else self.dpi_finder(self.root)
+        if not dpi:
+            return False
+        want = dpi / 72.0
+        try:
+            cur = float(self.root.tk.call("tk", "scaling"))
+        except (tk.TclError, ValueError):
+            return False
+        if abs(want - cur) < 0.02:
+            return False
+        self.root.tk.call("tk", "scaling", want)
+        for fnt in vars(self.f).values():
+            if isinstance(fnt, tkfont.Font):
+                fnt.configure(size=fnt.cget("size"))           # 字的大小是「點」：重設一次就用新的 scaling 算像素
+        self.rebuild()
+        self.show_flash(f"換到另一個螢幕：用 {round(dpi / 96 * 100)}% 重新排版", secs=4)
+        return True
 
     def _view_text(self):
         return "☰ 精簡" if not self.compact else "▦ 卡片"
@@ -1794,14 +1851,17 @@ class HubWindow:
         from . import plugins
         keys = plugins.placeholders(a)
         if keys:
-            ctx = self.hub.action_context(card.app)
+            ctx = self.hub.live_context(card.app)        # 軟體自己說的（例如 Magic Tool 現在選的樣品）直接用
             asked = {}
             for k in keys:
                 if not ctx.get(k):
+                    # 軟體沒說：問你，下拉有最近填過的 5 個（v0.8.0；以前只記一個、之後就不再問，想換也換不了）
                     name = CTX_NAMES.get(k, k)
-                    v = (ask or ask_text)(self, f"{name}？", f"「{a['label']}」要用{name}（例如 P038）。下次會記住。",
-                                         (self.hub.store.section("ui").get("ctx_last") or {}).get(k, ""), max_len=80)
-                    if not v:
+                    hist = self.hub.context_history(k)
+                    v = (ask or ask_text)(self, f"{name}？",
+                                          f"「{a['label']}」要用{name}（例如 P038）。" + ("下拉可以選最近用過的。" if hist else "下次會記住。"),
+                                          hist[0] if hist else "", max_len=80, choices=hist)
+                    if not v or not v.strip():
                         return False
                     asked[k] = v.strip()
             ctx.update(asked)
@@ -2082,9 +2142,61 @@ class HubWindow:
             return None
         self.hub.ui_set("week_seen", start)
         text = self.hub.weekly_text(now, weeks_ago=1)
-        if text:
-            self.show_flash("上週回顧：" + text, secs=10)
+        waiting = self.receive_text()
+        if text or waiting:
+            self.show_flash("；".join(x for x in ("上週回顧：" + text if text else "", waiting) if x), secs=10)
         return text
+
+    # ---- 一個一個收（v0.8.0）：還沒收的新版照卡片順序，收完一個問要不要收下一個 ----
+    def receive_cards(self):
+        """等你收的卡片（照畫面上的順序）；不是擁有者 → []。"""
+        if not self.hub.owner_mode:
+            return []
+        order = [a["id"] for _g, _l, apps in self.groups()[0] for a in apps]
+        order += [aid for aid in self.cards if aid not in order]
+        return [self.cards[aid] for aid in order if aid in self.cards and has_pending(self.cards[aid].v)]
+
+    def receive_text(self):
+        cards = self.receive_cards()
+        if not cards:
+            return ""
+        names = "、".join(f"{c.app['name']} v{(c.v.get('pending') or {}).get('version')}" for c in cards[:4])
+        return f"還有 {len(cards)} 個新版沒收：{names}" + ("…" if len(cards) > 4 else "")
+
+    def receive_next(self, chain=True):
+        """「一個一個收」：找第一個雲端測試過了、可以收的，捲過去、照常問你要不要收（一樣一次一個）。
+        回傳那張卡片；沒有可以收的回傳 None（雲端還沒過的會說原因）。"""
+        cards = self.receive_cards()
+        ready = [c for c in cards if c.v.get("can_receive") and not c.busy]
+        if not ready:
+            if cards:
+                c = cards[0]
+                self.show_flash(f"{c.app['name']} 還不能收：{c.v.get('receive_note') or '雲端測試還沒通過'}", force=True)
+            else:
+                self.show_flash("沒有等你收的新版", force=True)
+            return None
+        card = ready[0]
+        self._receive_chain = bool(chain)
+        self.jump_to(card.app["id"])
+        self.start_receive(card)
+        return card
+
+    def _chain_next(self, ok):
+        """收完一個：有發佈、還有下一個 → 再問一次（不會自己收）；沒發佈就停。"""
+        if not getattr(self, "_receive_chain", False):
+            return
+        if not ok:
+            self._receive_chain = False
+            return
+        if self.receive_cards():
+            self._job_chain = self.root.after(600, self._chain_tick)
+        else:
+            self._receive_chain = False
+            self.show_flash("全部收完了", force=True)
+
+    def _chain_tick(self):
+        self._job_chain = None
+        self.receive_next(chain=True)
 
     def discover(self):
         def done(_c, added, err):
@@ -2763,6 +2875,9 @@ class HubWindow:
         if self.hub.owner_mode:
             acts.append({"text": "版本紀錄：待收", "keys": "versions pending worklog 版本 待收", "hint": "擁有者",
                          "run": lambda: self.open_versions("pending")})
+            if self.receive_cards():
+                acts.append({"text": "一個一個收", "keys": "receive all one by one 一個一個 收更新 依序", "hint": "擁有者・每個都會先確認",
+                             "run": self.receive_next})
         acts += [{"text": f"外觀：{nm}", "keys": f"theme look {k} 外觀 主題", "hint": "現在用的" if k == self.theme else "",
                   "run": lambda k=k: self.set_theme(k)} for k, nm in THEME_ORDER]
         acts += [
@@ -2823,14 +2938,14 @@ class HubWindow:
                 dlg.close()
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
-                    self._idle_job, self._data_job):
+                    self._idle_job, self._data_job, self._job_chain, self._dpi_job):
             if job:
                 try:
                     self.root.after_cancel(job)
                 except Exception:  # noqa: BLE001
                     pass
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
-        self._idle_job = self._data_job = None
+        self._idle_job = self._data_job = self._job_chain = self._dpi_job = None
 
     def show_status(self, errors=None):
         self.errors = errors
@@ -3077,6 +3192,7 @@ class HubWindow:
                 self.hub.unqueue_receive(card.app["id"])
             self.after_change(card)
             self.check_queue()
+            self._chain_next(not err and res and res[0])
 
         self.run_bg(card, lambda: self.hub.receive(card.app["id"]), done, "收更新視窗執行中…（跑完會自動更新這張卡片）")
 
@@ -3434,9 +3550,10 @@ class VersionsDialog:
             pass
 
 
-def ask_text(win, title, desc, value="", max_len=200, answer=None):
-    """問一行字（改名字、啟動參數）。回傳輸入的字；按取消或關掉 → None。
-    answer：測試用，不開視窗直接回傳（模擬使用者打的字）。"""
+def ask_text(win, title, desc, value="", max_len=200, answer=None, choices=None, on_open=None):
+    """問一行字（改名字、啟動參數、按鈕的 {sample}）。回傳輸入的字；按取消或關掉 → None。
+    choices：給下拉選單（可以選，也可以自己打；v0.8.0 最近用過的樣品編號）。
+    answer：測試用，不開視窗直接回傳（模擬使用者打的字）。on_open(top, entry)：測試用，視窗開好時呼叫。"""
     if answer is not None:
         return answer
     root, t, f = win.root, win.t, win.f
@@ -3455,9 +3572,14 @@ def ask_text(win, title, desc, value="", max_len=200, answer=None):
                    highlightcolor=t["accent"])
     box.grid(row=2, column=0, sticky="ew", padx=20, pady=(12, 0))
     box.columnconfigure(0, weight=1)
-    entry = tk.Entry(box, textvariable=var, font=f.body, bd=0, relief="flat", bg=t["surface2"], fg=t["text"],
-                     insertbackground=t["text"], highlightthickness=0, width=44)
-    entry.grid(row=0, column=0, sticky="ew", ipady=7, padx=10)
+    if choices:
+        entry = ttk.Combobox(box, textvariable=var, values=list(choices), font=f.body, width=42, height=6)
+        entry.grid(row=0, column=0, sticky="ew", ipady=4, padx=6, pady=4)
+    else:
+        entry = tk.Entry(box, textvariable=var, font=f.body, bd=0, relief="flat", bg=t["surface2"], fg=t["text"],
+                         insertbackground=t["text"], highlightthickness=0, width=44)
+        entry.grid(row=0, column=0, sticky="ew", ipady=7, padx=10)
+    top.entry = entry
     count = tk.Label(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="e")
     count.grid(row=3, column=0, sticky="e", padx=20)
 
@@ -3484,6 +3606,8 @@ def ask_text(win, title, desc, value="", max_len=200, answer=None):
     top.geometry(f"+{root.winfo_rootx() + max(0, (root.winfo_width() - top.winfo_reqwidth()) // 2)}"
                  f"+{root.winfo_rooty() + 120}")
     entry.focus_set()               # 游標在最後（textfix）
+    if on_open:
+        top.after_idle(lambda: on_open(top, entry, ok))
     top.grab_set()
     root.wait_window(top)
     return out["v"]
@@ -3710,6 +3834,14 @@ class ActivityDialog(_Dialog):
             if last:
                 tk.Label(box, text="上週：" + last, font=f.small, fg=t["muted"], bg=t["info_bg"], anchor="w",
                          justify="left", wraplength=520).grid(row=2, column=0, sticky="w", pady=(4, 0))
+            waiting = win.receive_text()
+            self.receive_lbl = None
+            if waiting:
+                self.receive_lbl = tk.Label(box, text=waiting, font=f.body, fg=t["owner"], bg=t["info_bg"], anchor="w",
+                                            justify="left", wraplength=520)
+                self.receive_lbl.grid(row=3, column=0, sticky="w", pady=(6, 0))
+                Btn(box, win, "✦ 一個一個收", kind="owner",
+                    command=lambda: (self.close(), win.receive_next())).grid(row=4, column=0, sticky="w", pady=(6, 0))
             r0 = 1
         if not evs:
             tk.Label(self.inner, text="還沒有動態。打開、更新、收更新、整理空間之後，這裡會一天一天記下來（只存在這台電腦）。",

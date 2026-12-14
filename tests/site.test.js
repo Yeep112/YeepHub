@@ -147,3 +147,17 @@ test("connect page: yeep.json examples match the repo's own and are escaped", ()
   assert.ok(html.includes("&lt;script&gt;"));
   assert.ok(html.includes("yeep.json"));
 });
+
+test("high-resolution screenshots: srcset only from sizes.json widths", () => {
+  assert.strictEqual(S.shotSrcset("shots/magpie.png", null), "");
+  assert.strictEqual(S.shotSrcset("shots/magpie.png", [123]), "");          // 不認得的寬度不放
+  const s = S.shotSrcset("shots/magpie.png", [480, 1280, "960"]);
+  assert.ok(s.includes("shots/magpie.png 640w"));
+  assert.ok(s.includes("shots/magpie-w480.png 480w"));
+  assert.ok(s.includes("shots/magpie-w960.png 960w"));
+  assert.ok(s.includes("shots/magpie-w1280.png 1280w"));
+  assert.ok(s.includes('sizes="'));
+  const card = S.renderCard(Object.assign({}, app("magpie"), { screenshot_hd: [960] }), null);
+  assert.ok(card.includes('srcset="shots/magpie.png 640w, shots/magpie-w960.png 960w"'));
+  assert.ok(!S.renderCard(app("magpie"), null).includes("srcset"));       // 沒有高解析度版：照舊一張
+});

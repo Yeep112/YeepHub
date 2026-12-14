@@ -20,7 +20,8 @@ def _to_end(widget):
 def _on_focus(event):
     w = event.widget
     try:
-        w.after_idle(_to_end, w)
+        # 排在主視窗上（不是輸入框自己）：小視窗馬上關掉時，排好的這次不會變成「invalid command name」（v0.8.0）
+        w.nametowidget(".").after_idle(_to_end, w)
     except Exception:  # noqa: BLE001
         pass
 

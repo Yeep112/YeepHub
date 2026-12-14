@@ -89,5 +89,31 @@ class ConfigTest(unittest.TestCase):
                 self.assertTrue(w <= size[0] and h <= size[1], f"{rel}: {w}×{h}")
 
 
+    def test_hd_screenshots_match_sizes_json(self):
+        """高解析度截圖（v0.8.0）：docs/shots/sizes.json 列的檔都在、尺寸對、不會太大；沒列的不能偷放。"""
+        import struct
+        shots = os.path.join(config.ROOT, "docs", "shots")
+        path = os.path.join(shots, "sizes.json")
+        sizes = {}
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                sizes = json.load(f)
+        limits = {480: 250_000, 800: 600_000, 960: 800_000, 1280: 1_200_000}
+        listed = set()
+        for aid, widths in sizes.items():
+            for w in widths:
+                self.assertIn(w, limits)
+                name = f"{aid}-w{w}.png"
+                listed.add(name)
+                p = os.path.join(shots, name)
+                self.assertTrue(os.path.isfile(p), name)
+                self.assertLessEqual(os.path.getsize(p), limits[w], name)
+                with open(p, "rb") as f:
+                    head = f.read(24)
+                self.assertEqual(struct.unpack(">II", head[16:24]), (w, w * 400 // 640), name)
+        extra = [n for n in os.listdir(shots) if "-w" in n and n not in listed]
+        self.assertEqual(extra, [], "有高解析度截圖沒列在 sizes.json（用 tools/shots_from_log.py 放，會自動更新）")
+
+
 if __name__ == "__main__":
     unittest.main()

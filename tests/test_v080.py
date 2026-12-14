@@ -104,6 +104,16 @@ class HubV080Test(unittest.TestCase):
         self.assertEqual(hub.action_context(hub.app("inspectr"))["sample"], "P099")      # 沒有 context 的用上次填的
         self.assertEqual(hub.action_context(app)["sample"], "P038")                     # 軟體自己的優先
 
+    def test_context_history(self):
+        hub = self.hub
+        self.assertEqual(hub.context_history("sample"), [])
+        for v in ("P030", "P031", "P032", "P031", "P033", "P034", "P035"):
+            hub.remember_context({"sample": v})
+        self.assertEqual(hub.context_history("sample"), ["P035", "P034", "P033", "P031", "P032"])   # 新的在前、不重複、最多 5 個
+        self.assertEqual(hub.live_context(hub.app("inspectr")), {})
+        hub.remember_context({"sample": ""})                                                       # 空的不記
+        self.assertEqual(hub.context_history("sample")[0], "P035")
+
     def test_health_python_and_shortcuts(self):
         hub = self.hub
         app = hub.app("magictool")
@@ -124,6 +134,54 @@ class HubV080Test(unittest.TestCase):
             issues = [i for i in hub.health() if "捷徑" in i["text"]]
             self.assertEqual([i["app"] for i in issues], ["magictool"])
             self.assertIn("C:\\Gone", issues[0]["text"])
+
+
+class MacBundleTest(unittest.TestCase):
+    """Mac 的 .app 裡的 yeep.json（Contents/Resources/yeep.json，v0.8.0）。"""
+
+    def setUp(self):
+        self.hub, self.d = demo.make(owner_mode=False)
+        self.addCleanup(demo.cleanup, self.d)
+        self.apps_dir = os.path.join(self.d, "Applications")
+
+    def bundle(self, name, aid, version="1.2.3"):
+        app = os.path.join(self.apps_dir, name + ".app")
+        res = os.path.join(app, "Contents", "Resources")
+        write(os.path.join(res, "tool.py"), f'VERSION = "{version}"\n')
+        write(os.path.join(app, "Contents", "MacOS", "Tool"), "#!/bin/sh\n")
+        import json
+        write(os.path.join(res, "yeep.json"), json.dumps(
+            {"yeep": 1, "id": aid, "name": name, "launch": ["Contents/MacOS/Tool"],
+             "version": {"file": "Contents/Resources/tool.py", "regex": r'^VERSION = "([0-9.]+)"'}}))
+        return app
+
+    def test_read_bundle(self):
+        from yeephub import localapps
+        app = self.bundle("My Tool", "my-mac-tool")
+        man = localapps.read(app)
+        self.assertEqual(man["_bundle"], "My Tool.app")
+        self.assertEqual(localapps.install_folder(app, man), self.apps_dir)
+        a = localapps.to_app(man, app)
+        self.assertEqual(a["install"]["launch"], ["My Tool.app"])              # 用 .app 本身打開
+        self.assertEqual(a["install"]["version_probe"][0]["file"], "My Tool.app/Contents/Resources/tool.py")
+        self.assertEqual(a["local_folder"], os.path.abspath(self.apps_dir))
+        self.assertIsNone(localapps.read(self.apps_dir))                       # .app 所在的資料夾本身沒有
+        self.assertEqual(localapps.candidates([self.apps_dir]), [app])
+
+    def test_known_app_in_bundle(self):
+        app = self.bundle("Notebook Launcher", "notebook")
+        kind, aid = self.hub.add_folder(app)
+        self.assertEqual((kind, aid), ("known", "notebook"))
+        self.assertEqual(self.hub.folder(self.hub.app("notebook")), os.path.abspath(self.apps_dir))
+        n = len(self.hub.events())
+        self.assertEqual(self.hub.discover(roots=[self.apps_dir]), [])             # 已經是它：不再加、不再記
+        self.assertEqual(len(self.hub.events()), n)
+
+    def test_local_bundle_gets_card(self):
+        app = self.bundle("Lab Clock", "lab-clock", "2.0.1")
+        self.assertEqual(self.hub.discover(roots=[self.apps_dir]), ["lab-clock"])
+        a = self.hub.app("lab-clock")
+        self.assertEqual(self.hub.installed_version(a), "2.0.1")
 
 
 @unittest.skipUnless(HAVE_TK, "沒有螢幕可以開視窗")
@@ -193,6 +251,38 @@ class WindowV080Test(unittest.TestCase):
         texts = [b.cget("text") for b in win.cards["magictool"].actions.items]
         self.assertIn("▤ 量測資料夾（P038）", texts)
 
+    def test_placeholder_asks_with_recent_choices(self):
+        win = self.win
+        card = win.cards["inspectr"]
+        data = os.path.join(self.d, "Data2")
+        for v in ("P001", "P002"):
+            os.makedirs(os.path.join(data, v))
+        act = {"label": "量測（{sample}）", "open": data + os.sep + "{sample}"}
+        seen = []
+
+        def ask(_w, _title, _desc, value="", max_len=80, choices=None):
+            seen.append((value, list(choices or [])))
+            return seen and ("P001" if len(seen) == 1 else "P002")
+        with mock.patch.object(self.gui, "open_path"):
+            win.run_action(card, act, ask=ask)
+            win.run_action(card, act, ask=ask)        # 記住的值不會直接用：還是問，下拉有最近的
+        self.assertEqual(seen[0], ("", []))
+        self.assertEqual(seen[1], ("P001", ["P001"]))
+        self.assertEqual(self.hub.context_history("sample"), ["P002", "P001"])
+
+    def test_ask_text_dropdown(self):
+        got = []
+
+        def pick(top, entry, ok):
+            got.append(entry.winfo_class())
+            got.append(tuple(entry.cget("values")))
+            entry.set("P099")
+            ok()
+        v = self.gui.ask_text(self.win, "樣品編號？", "說明", "P001", choices=["P001", "P002"], on_open=pick)
+        self.assertEqual(v, "P099")
+        self.assertEqual(got[0], "TCombobox")
+        self.assertEqual(got[1], ("P001", "P002"))
+
     def test_minibar_side_and_memory(self):
         win = self.win
         win.pin("magictool")
@@ -220,6 +310,43 @@ class WindowV080Test(unittest.TestCase):
         self.assertNotIn("y", self.hub.ui_get("minibar"))
         win.close_minibar()
 
+    def test_screenshot_picks_native_size(self):
+        d = os.path.join(self.d, "shots")
+        os.makedirs(d)
+        base = os.path.join(d, "x.png")
+        for w, name in ((640, "x.png"), (480, "x-w480.png"), (960, "x-w960.png")):
+            tk.PhotoImage(master=self.root, width=w, height=w * 400 // 640).write(os.path.join(d, name), format="png")
+        img = self.gui.Images()
+        self.assertEqual([w for w, _p in img.variants(base)], [480, 640, 960])
+        self.assertEqual(img.best(base, 1000, 630).width(), 960)          # 放得下最大的、原尺寸
+        self.assertEqual(img.best(base, 700, 440).width(), 640)
+        self.assertEqual(img.best(base, 500, 315).width(), 480)
+        self.assertLessEqual(img.best(base, 300, 190).width(), 300)        # 全部太大：退回縮小（tk 的整數倍）
+        self.assertEqual(img.variants(None), [])
+
+    def test_moved_to_other_monitor(self):
+        win = self.win
+        self.root.tk.call("tk", "scaling", 96 / 72)
+        self.gui._pump(self.root, 3)
+        self.assertEqual(win.dpi_finder(self.root), None)                 # 不是 Windows：查不到就不動
+        self.assertFalse(win.check_dpi())
+        before = win.f.body.metrics("linespace")
+        self.assertTrue(win.check_dpi(dpi=144))                            # 拖到 150% 的螢幕
+        self.gui._pump(self.root, 4)
+        self.assertAlmostEqual(win.ui_scale(), 1.5, places=2)
+        self.assertGreaterEqual(win.f.body.metrics("linespace"), before)  # 字用新的縮放重算（沒有向量字型的環境量不出差別）
+        self.assertAlmostEqual(float(self.root.tk.call("tk", "scaling")), 2.0, places=2)
+        self.assertFalse(win.check_dpi(dpi=144))                           # 同一個螢幕不再重排
+        self.assertIn("magictool", win.cards)                              # 重排完卡片都還在
+        win.dpi_finder = lambda root: 96
+        win._on_root_conf(type("E", (), {"widget": self.root, "width": 1100})())
+        self.assertIsNotNone(win._dpi_job)                                 # 移動後排一次查（不是每次 Configure 都查）
+        self.gui._pump(self.root, 2)
+        time.sleep(0.45)
+        self.gui._pump(self.root, 3)
+        self.assertIsNone(win._dpi_job)
+        self.assertAlmostEqual(win.ui_scale(), 1.0, places=2)              # 拖回 100%
+
     def test_weekly_hello_once_a_week(self):
         win = self.win
         now = time.time()
@@ -233,3 +360,79 @@ class WindowV080Test(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_TK, "沒有螢幕可以開視窗")
+class ReceiveChainTest(unittest.TestCase):
+    """一個一個收（v0.8.0）：照順序、每個都先確認、沒發佈就停、不是擁有者沒有。"""
+
+    def setUp(self):
+        from yeephub import gui
+        self.gui = gui
+        self.hub, self.d = demo.make(owner_mode=True)
+        self.hub.online = lambda probe=None: True
+        self.root = tk.Tk()
+        self.root.geometry("1100x760")
+        self.win = gui.HubWindow(self.root, self.hub)
+        gui._pump(self.root, 6)
+
+    def tearDown(self):
+        self.win.close()
+        self.root.destroy()
+        demo.cleanup(self.d)
+
+    def _wait(self, secs=0.4):
+        end = time.time() + secs
+        while time.time() < end:
+            self.gui._pump(self.root, 1)
+            time.sleep(0.02)
+
+    def test_one_by_one(self):
+        win = self.win
+        cards = win.receive_cards()
+        self.assertGreaterEqual(len(cards), 2)
+        self.assertIn("個新版沒收", win.receive_text())
+        ready = [c.app["id"] for c in cards if c.v.get("can_receive")]
+        self.assertTrue(ready)
+        got = []
+
+        def receive(aid, popen=None):
+            got.append(aid)
+            # 收完：那個軟體的 pending 變成已發佈（這張卡片不再等你收）
+            self.hub.store.put_cache(aid, "pending", None)
+            return True, 1.0
+        self.hub.receive = receive
+        asked = []
+        with mock.patch.object(self.gui.messagebox, "askokcancel",
+                               side_effect=lambda *a, **k: asked.append(a[1]) or len(asked) <= 1):
+            first = win.receive_next()
+            self._wait(2.0)
+        self.assertEqual(first.app["id"], ready[0])
+        self.assertEqual(got, [ready[0]])                     # 第二個問了、你按取消 → 不收
+        self.assertGreaterEqual(len(asked), 2 if len(ready) > 1 else 1)
+        self.assertTrue(all("收 " in q for q in asked))         # 每個都先確認
+
+    def test_failed_publish_stops_chain(self):
+        win = self.win
+        self.hub.receive = lambda aid, popen=None: (False, 1.0)
+        with mock.patch.object(self.gui.messagebox, "askokcancel", return_value=True) as ok:
+            win.receive_next()
+            self._wait(1.5)
+        self.assertEqual(ok.call_count, 1)
+        self.assertFalse(win._receive_chain)
+        self.assertIsNone(win._job_chain)
+
+    def test_not_owner_has_nothing(self):
+        from yeephub.hub import Hub
+        with mock.patch.object(Hub, "owner_mode", new_callable=mock.PropertyMock, return_value=False):
+            self.assertEqual(self.win.receive_cards(), [])
+            self.assertEqual(self.win.receive_text(), "")
+            with mock.patch.object(self.gui.messagebox, "askokcancel") as ok:
+                self.assertIsNone(self.win.receive_next())
+            ok.assert_not_called()
+
+    def test_activity_dialog_button(self):
+        dlg = self.win.open_activity()
+        self.assertIsNotNone(dlg.receive_lbl)
+        self.assertIn("個新版沒收", dlg.receive_lbl.cget("text"))
+        dlg.close()

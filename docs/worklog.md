@@ -30,6 +30,16 @@
 - 文件：README「v0.8.0 新增」、docs/integration.md（context、`{sample}`）、CLAUDE.md 第 34–37 條。
 - 測試：新檔 `tests/test_v080.py`（自己做 .lnk 測讀捷徑）、`tests/site.test.js` 多一項。
 - 截圖：commit 88ef74e 加 `[shots]` 重拍，截圖工作 49195514520 成功；`tools/shots_from_log.py --only yeephub` 只拿 `docs/shots/yeephub.png`（640×400，假資料，打開看過：首頁三列、篩選列、卡片都在），其他軟體的圖沒動。
+- **11:14 追加**（使用者貼回「可以改進」清單，v0.8.0 還沒收，併進同一版）：
+  - 高解析度截圖：`tools/capture_shots.py` 多做 `<id>-w480／800／960／1280.png`（全彩，原圖夠寬才做）；`shots_from_log.py` 收這些、寫 `docs/shots/sizes.json`；
+    桌面 `Images.variants`／`best`（挑放得下的最大一張原尺寸顯示，全部太大才退回 `fit`）；網站 `shotSrcset`（`start()` 讀 sizes.json）。CLAUDE.md 第 15 條。
+  - 換螢幕：`set_dpi_aware` 改 per-monitor（2）；`taskbar.window_dpi`；`HubWindow._on_root_conf` 排 `_dpi_job`（0.4 秒）→ `check_dpi`：改 tk scaling、`Fonts` 每個字重設 size、`rebuild()`。第 38 條。
+  - 一個一個收：`receive_cards`／`receive_text`／`receive_next`／`_chain_next`；ActivityDialog 本週回顧下面「✦ 一個一個收」、指令面板也有；`weekly_hello` 也說還有幾個沒收。第 39 條。
+  - `{sample}` 下拉：`Hub.live_context`、`context_history`、`remember_context` 記 `ui.ctx_hist`；`ask_text(choices=)` 用 ttk.Combobox；
+    以前「記住的值直接用、之後不再問」改成「軟體沒說就問，下拉預設上次的」。第 40 條。
+  - Mac .app：`localapps.manifest_path`／`install_folder`、`read` 標 `_bundle`、`to_app` 換成 .app 所在的資料夾；`discover` 已經是它的就不再加。第 41 條。
+  - 順便：`textfix` 的 after_idle 排在主視窗上（小視窗馬上關掉時不會印「invalid command name …_to_end」）；`tests/test_shots.py` 沒關的檔。
+  - 測試：`tests/test_v080.py`（ContextHistory、下拉、ReceiveChainTest、換螢幕、截圖挑選、MacBundleTest）、`tests/test_shots.py`、`tests/test_config.py`、`tests/test_taskbar.py`、`tests/site.test.js`。
 - **高解析度螢幕字糊**（使用者 10:10 回報「文字解析度不夠高」，附 150% 以上縮放的截圖）：原因是程式沒宣告 DPI awareness，
   Windows 把整個視窗當 96 DPI 的圖片放大。`taskbar.set_dpi_aware()`（shcore.SetProcessDpiAwareness(1)，舊 Windows 用 user32.SetProcessDPIAware；
   `YEEPHUB_NO_DPI=1` 可關）在 `gui.main()` 開 Tk 之前呼叫；之後 Tk 自己依 DPI 算 tk scaling，字用真的解析度畫。

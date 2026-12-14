@@ -108,6 +108,19 @@
   }
 
   // ---- 畫卡片（回傳 HTML 字串；所有文字都先 esc） ----
+  // 高解析度截圖（v0.8.0）：shots/sizes.json 說有哪幾種寬度（shots/x-w960.png…），瀏覽器依卡片寬度和螢幕縮放挑
+  var HD_WIDTHS = [480, 800, 960, 1280];
+  function shotSrcset(shot, widths) {
+    if (!widths || !widths.length || !/\.png$/.test(shot)) return "";
+    var stem = shot.slice(0, -4), parts = [shot + " 640w"];
+    widths.forEach(function (w) {
+      w = Number(w);
+      if (HD_WIDTHS.indexOf(w) >= 0) parts.push(stem + "-w" + w + ".png " + w + "w");
+    });
+    if (parts.length < 2) return "";
+    return ' srcset="' + esc(parts.join(", ")) + '" sizes="(max-width: 420px) 94vw, (max-width: 760px) 46vw, 360px"';
+  }
+
   function renderCard(app, info, opts) {
     opts = opts || {};
     var h = [];
@@ -119,8 +132,8 @@
     h.push("<div><h2>" + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") + "</h2>");
     h.push('<p class="note">' + esc(app.tagline || "") + "</p></div></div>");
     var shot = assetUrl(app.screenshot);
-    if (shot) h.push('<img class="shot" src="' + esc(shot) + '" alt="' + esc(app.name) + ' 的畫面" loading="lazy"' +
-      ' onerror="this.remove()">');
+    if (shot) h.push('<img class="shot" src="' + esc(shot) + '"' + shotSrcset(shot, app.screenshot_hd) + ' alt="' +
+      esc(app.name) + ' 的畫面" loading="lazy" onerror="this.remove()">');
     if (app.description) h.push("<p>" + esc(app.description) + "</p>");
     if (app.requires) h.push('<p class="warn">需要：' + esc(app.requires) + "</p>");
     if (info) {
@@ -301,7 +314,9 @@
     }
     status.textContent = "讀取中…";
     var state = root._yeepState || (root._yeepState = { query: "", group: "" });
-    return getJson("apps.json").then(function (cfg) {
+    return Promise.all([getJson("apps.json"), getJson("shots/sizes.json").catch(function () { return {}; })]).then(function (got) {
+      var cfg = got[0], sizes = got[1] || {};
+      cfg.apps.forEach(function (a) { if (Array.isArray(sizes[a.id])) a.screenshot_hd = sizes[a.id]; });
       doc.getElementById("hub-name").textContent = cfg.hub.name;
       doc.getElementById("tagline").textContent = cfg.hub.tagline || "";
       doc.title = cfg.hub.name;
@@ -367,7 +382,7 @@
               normalizeReleaseJson: normalizeReleaseJson, normalizeReleases: normalizeReleases,
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
-              startConnect: startConnect };
+              startConnect: startConnect, shotSrcset: shotSrcset };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

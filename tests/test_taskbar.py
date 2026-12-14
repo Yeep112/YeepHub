@@ -80,13 +80,40 @@ class DpiTest(unittest.TestCase):
         from yeephub import taskbar
         sh, u = self.Shcore(), self.User32()
         self.assertTrue(taskbar.set_dpi_aware("win32", sh, u, environ={}))
-        self.assertEqual((sh.got, u.called), ([1], 0))
+        self.assertEqual((sh.got, u.called), ([2], 0))
         self.assertTrue(taskbar.set_dpi_aware("win32", self.Shcore(ret=-2147024891), u, environ={}))   # 已經設過
         self.assertTrue(taskbar.set_dpi_aware("win32", self.Shcore(boom=True), u, environ={}))          # 舊 Windows
         self.assertEqual(u.called, 1)
         self.assertTrue(taskbar.set_dpi_aware("win32", None, u, environ={}))
         self.assertFalse(taskbar.set_dpi_aware("darwin", sh, u, environ={}))
         self.assertFalse(taskbar.set_dpi_aware("win32", sh, u, environ={"YEEPHUB_NO_DPI": "1"}))
+
+    def test_per_monitor_first(self):
+        from yeephub import taskbar
+        sh = self.Shcore()
+        taskbar.set_dpi_aware("win32", sh, self.User32(), environ={})
+        self.assertEqual(sh.got, [2])                       # 每個螢幕各自的解析度（換螢幕由 HubWindow.check_dpi 處理）
+
+    def test_window_dpi(self):
+        from yeephub import taskbar
+
+        class Root:
+            def winfo_id(self):
+                return 77
+
+        class U:
+            def GetAncestor(self, h, flag):
+                return h + 1
+
+            def GetDpiForWindow(self, hwnd):
+                return 144 if hwnd == 78 else 0
+        self.assertEqual(taskbar.window_dpi(Root(), "win32", U()), 144)
+        self.assertIsNone(taskbar.window_dpi(Root(), "linux", U()))
+
+        class Broken:
+            def GetAncestor(self, h, flag):
+                raise OSError("no")
+        self.assertIsNone(taskbar.window_dpi(Root(), "win32", Broken()))
 
     def test_columns_follow_scale(self):
         from yeephub.gui import columns_for

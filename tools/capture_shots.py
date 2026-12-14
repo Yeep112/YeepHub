@@ -6,7 +6,8 @@
 雲端的 Windows 會跑這支（字型和你電腦一樣）。拍好之後用 tools/shots_from_log.py 把圖放進 docs/shots。
 
 每個軟體都用自己的範例或合成資料，不讀任何真實資料；暫存資料夾用完就刪。
-輸出資料夾裡：<id>.png 是網站用的格式（640×400），raw/ 是原圖（960 寬）。
+輸出資料夾裡：<id>.png 是網站用的格式（640×400，256 色，舊版 Yeep Hub 也讀這張），
+<id>-w480／-w800／-w960／-w1280.png 是高解析度螢幕用的全彩版（v0.8.0；原圖夠寬才做），raw/ 是原圖（960 寬）。
 網站格式的圖會用 base64 印進 log（在下載不了 artifact 的地方也拿得到）。任何一個軟體拍不到不會影響其他的。
 """
 import base64
@@ -26,6 +27,7 @@ PY = sys.executable
 WORK = None
 RAW_WIDTH = 960
 DOCS_SIZE = (640, 400)
+HD_WIDTHS = (480, 800, 960, 1280)      # 全彩、寬:高 = 16:10；Yeep Hub 和網站依卡片寬度、螢幕縮放挑（不用 tk 縮放，字不會糊）
 
 
 def log(*a):
@@ -85,11 +87,12 @@ def browser_shot(url, path, size=(1280, 800), wait_ms=2500, click=None):
         b.close()
 
 
-def docs_image(src):
-    """一張截圖 → 網站和卡片用的格式：640×400、上方對齊（太長切掉下面，太短用最下面的顏色補），256 色 PNG。"""
+def docs_image(src, size=DOCS_SIZE, colors=256):
+    """一張截圖 → 網站和卡片用的格式：size（預設 640×400）、上方對齊（太長切掉下面，太短用最下面的顏色補）。
+    colors=256 → 256 色 PNG（小）；None → 全彩（高解析度版）。"""
     from PIL import Image
     img = Image.open(src).convert("RGB")
-    w, h = DOCS_SIZE
+    w, h = size
     img = img.resize((w, max(1, round(img.height * w / img.width))), Image.LANCZOS)
     if img.height >= h:
         img = img.crop((0, 0, w, h))
@@ -97,7 +100,17 @@ def docs_image(src):
         canvas = Image.new("RGB", (w, h), img.getpixel((0, img.height - 1)))
         canvas.paste(img, (0, 0))
         img = canvas
-    return img.quantize(colors=256, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG)
+    if not colors:
+        return img
+    return img.quantize(colors=colors, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG)
+
+
+def hd_sizes(src):
+    """原圖夠寬（不放大）才做的高解析度寬度。"""
+    from PIL import Image
+    with Image.open(src) as img:
+        width = img.width
+    return [w for w in HD_WIDTHS if w <= width]
 
 
 def save_raw(app_id, files, out):
@@ -130,6 +143,11 @@ def keep(app_id, files, out):
     path = os.path.join(out, app_id + ".png")
     docs_image(files[0]).save(path, optimize=True)
     print_b64(app_id + ".png", path, DOCS_SIZE)
+    for w in hd_sizes(files[0]):
+        size = (w, w * DOCS_SIZE[1] // DOCS_SIZE[0])
+        hd = os.path.join(out, f"{app_id}-w{w}.png")
+        docs_image(files[0], size, colors=None).save(hd, optimize=True)
+        print_b64(os.path.basename(hd), hd, size)
     if app_id == "yeephub":
         # 各種風格的大張預覽（給人看；shots_from_log 只有指名時才寫出來）
         from PIL import Image

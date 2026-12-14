@@ -39,6 +39,9 @@ Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程�
   產生一份：`python tools/make_yeep_json.py magictool`。
 - 其他的 → 「自己加的」軟體：能打開、看版本、即時數據、按鈕；**不從 Yeep Hub 更新**（沒有發佈的地方）。
 
+**Mac 的 .app**（v0.8.0）：放在 `X.app/Contents/Resources/yeep.json`，路徑相對於 .app 本身
+（例如 `"version": {"file": "Contents/Resources/x.py", "regex": "..."}`）；Yeep Hub 用 .app 本身打開，`launch` 寫 .app 裡的執行檔就好。
+
 怎麼加進 Yeep Hub：
 
 1. 「⋯」→「加入既有資料夾…」選那個資料夾；或
@@ -107,7 +110,7 @@ os.replace(tmp, tmp[:-4])
 - 每張卡片最多 8 個按鈕。外掛可以在同一個視窗停用。
 - **「我的資料夾」**（v0.8.0）：`label`、`open`、`url` 裡可以寫 `{sample}`（或 `{run}`、`{project}`…），
   會換成那個軟體即時數據的 `context`；沒有的話第一次按時問你，之後記住。值只能有字母、數字、底線、點、減號、空白
-  （不能有 `/`、`\`、`..`，路徑跑不出去），網址裡的值會先編碼。
+  （不能有 `/`、`\`、`..`，路徑跑不出去），網址裡的值會先編碼。軟體沒說的時候，問你的小視窗有下拉，可以選最近用過的 5 個。
 
 ```json
 {"label": "量測資料夾（{sample}）", "open": "D:\\Data\\{sample}"}

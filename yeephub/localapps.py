@@ -16,6 +16,10 @@
     "actions": [{"label": "使用說明", "open": "docs/說明.pdf"}, {"label": "網站", "url": "https://…"}]
   }
 
+Mac 的 .app（v0.8.0）：yeep.json 放在 `<名字>.app/Contents/Resources/yeep.json`，裡面的路徑相對於 .app 本身
+（例如 version.file = "Contents/Resources/x.py"）。選資料夾時選 .app 或它所在的資料夾都可以；
+Yeep Hub 把 .app 所在的資料夾當成「裝在哪」，用 .app 本身打開（和 apps.json 寫 "X.app" 一樣）。
+
 自己加的軟體（不在 apps.json 裡）只能打開、看版本和即時數據；**不從 Yeep Hub 更新**（沒有發佈的地方）。
 id 跟 apps.json 裡的軟體一樣 → 當作「那個軟體裝在這裡」（等於「選資料夾」），不另外加卡片。
 """
@@ -44,10 +48,32 @@ def _rel_ok(rel):
     return not (os.path.isabs(rel) or rel.startswith(("/", "\\")) or ".." in parts or ":" in rel)
 
 
+IN_BUNDLE = ("Contents", "Resources", MANIFEST)
+
+
+def manifest_path(folder):
+    """這個資料夾的 yeep.json 在哪：資料夾裡的，或（Mac）.app 裡的 Contents/Resources/yeep.json；沒有回傳 None。"""
+    p = os.path.join(folder, MANIFEST)
+    if os.path.isfile(p):
+        return p
+    if folder.rstrip("/\\").lower().endswith(".app"):
+        p = os.path.join(folder, *IN_BUNDLE)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def install_folder(folder, man):
+    """「裝在哪」：一般就是那個資料夾；.app 裡的 yeep.json → .app 所在的資料夾。"""
+    if man and man.get("_bundle"):
+        return os.path.dirname(os.path.abspath(folder.rstrip("/\\")))
+    return folder
+
+
 def read(folder):
     """讀資料夾裡的 yeep.json → 檢查過的 dict；沒有回傳 None；寫錯丟 ManifestError（訊息給使用者看）。"""
-    path = os.path.join(folder, MANIFEST)
-    if not os.path.isfile(path):
+    path = manifest_path(folder)
+    if not path:
         return None
     try:
         if os.path.getsize(path) > MAX_BYTES:
@@ -56,7 +82,10 @@ def read(folder):
             man = json.load(f)
     except (OSError, ValueError) as e:
         raise ManifestError(f"yeep.json 讀不了：{e}")
-    return validate(man)
+    out = validate(man)
+    if os.path.basename(path) == MANIFEST and path != os.path.join(folder, MANIFEST):
+        out["_bundle"] = os.path.basename(folder.rstrip("/\\"))          # 從 .app 裡讀到的
+    return out
 
 
 def validate(man):
@@ -109,6 +138,16 @@ def validate(man):
 def to_app(man, folder):
     """yeep.json → Yeep Hub 裡一個軟體（跟 apps.json 的格式一樣，published.kind = local）。"""
     folder = os.path.abspath(folder)
+    bundle = man.get("_bundle")
+    if bundle:
+        # .app 裡的 yeep.json：裝在 .app 所在的資料夾、用 .app 打開，路徑改成相對於那個資料夾
+        folder = install_folder(folder, man)
+        man = dict(man, launch=[bundle])
+        if man.get("version"):
+            man["version"] = dict(man["version"], file=bundle + "/" + man["version"]["file"])
+        for k in ("icon", "status"):
+            if man.get(k):
+                man[k] = bundle + "/" + man[k]
     app = {"id": man["id"], "name": man["name"], "tagline": man.get("tagline", ""),
            "description": man.get("description", ""), "repo": man.get("repo", ""),
            "published": {"kind": "local"}, "local": True, "local_folder": folder,
@@ -156,6 +195,6 @@ def candidates(roots):
             if key in seen:
                 continue
             seen.add(key)
-            if os.path.isfile(os.path.join(p, MANIFEST)):
+            if manifest_path(p):
                 out.append(p)
     return out

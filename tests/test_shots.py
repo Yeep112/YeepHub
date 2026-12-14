@@ -60,9 +60,12 @@ class ShotsTest(unittest.TestCase):
         with open(os.path.join(out, "inspectr.png"), "rb") as f:
             want = f.read()
         got = shots_from_log.extract(stamp(buf.getvalue().splitlines()))
-        self.assertEqual(list(got), ["inspectr"])
+        hd = ["inspectr-w480", "inspectr-w800", "inspectr-w960", "inspectr-w1280"]   # 原圖 1280 寬：四種都做（v0.8.0）
+        self.assertEqual(sorted(got), sorted(["inspectr"] + hd))
         self.assertEqual(got["inspectr"], want)
         self.assertLessEqual(len(want), 120 * 1024)
+        big = Image.open(io.BytesIO(got["inspectr-w1280"]))
+        self.assertEqual((big.size, big.mode), ((1280, 800), "RGB"))              # 全彩
 
         docs = os.path.join(self.dir, "docs")
         log = os.path.join(self.dir, "log.txt")
@@ -71,10 +74,27 @@ class ShotsTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(shots_from_log.main([log, "--out", docs]), 0)
             self.assertEqual(shots_from_log.main([log, "--out", docs, "--only", "magpie"]), 1)
-        self.assertEqual(os.listdir(docs), ["inspectr.png"])
+        self.assertEqual(sorted(os.listdir(docs)), sorted(["inspectr.png", "sizes.json"] + [h + ".png" for h in hd]))
+        with open(os.path.join(docs, "sizes.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"inspectr": [480, 800, 960, 1280]})
+
+    def test_hd_only_when_source_is_wide_enough(self):
+        self.assertEqual(capture_shots.hd_sizes(self.img("s.png", (1024, 640))), [480, 800, 960])
+        self.assertEqual(capture_shots.hd_sizes(self.img("t.png", (390, 844))), [])
+        im = capture_shots.docs_image(self.img("u.png", (1366, 768)), (960, 600), colors=None)
+        self.assertEqual((im.size, im.mode), ((960, 600), "RGB"))
+
+    def test_hd_names_and_sizes_checked(self):
+        ok = shots_from_log.ok_size
+        self.assertTrue(ok("magpie-w960", (960, 600)))
+        self.assertFalse(ok("magpie-w960", (640, 400)))
+        self.assertFalse(ok("magpie-w700", (700, 437)))          # 不認得的寬度
+        self.assertFalse(ok("magpie", (960, 600)))
+        self.assertEqual(shots_from_log.base_id("lowtempanalysis-w1280"), "lowtempanalysis")
 
     def test_log_reader_refuses_odd_things(self):
-        good = base64.b64encode(open(self.make_docs(), "rb").read()).decode()
+        with open(self.make_docs(), "rb") as f:
+            good = base64.b64encode(f.read()).decode()
         wrong_size = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (10).to_bytes(4, "big") * 2).decode()
         lines = [
             f"==SHOT ../evil.png 640x400 {len(good)}==", good, "==END==",
