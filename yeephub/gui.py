@@ -1333,7 +1333,9 @@ class HubWindow:
         self._focus_job = None          # 專注模式到時間自動結束（只排一次，不輪詢）
         self.log_dlgs = []
         self._idle_job = self._data_job = None     # 閒置休眠、視窗回到前面時讀即時數據（v0.7.0）
-        self._job_chain = None                     # 一個一個收：收完一個、稍等再問下一個（v0.8.0）
+        self._job_chain = None                     # 一個一個收：收完一個、稍等再接下一個（v0.9.0）
+        self._batch, self._batch_total = [], 0     # 一次選好要收的（v0.9.0）
+        self.receive_dlg = None
         self._dpi_job = None                       # 換螢幕查縮放（v0.8.0）
         self.dpi_finder = window_dpi
         self._receive_chain = False
@@ -2196,7 +2198,67 @@ class HubWindow:
 
     def _chain_tick(self):
         self._job_chain = None
-        self.receive_next(chain=True)
+        if self._batch:
+            self._batch_next()
+        else:
+            self.receive_next(chain=True)
+
+    # ---- 一次選好、照順序收（v0.9.0）：開始前勾一次，之後只在有一個沒發佈時停下來 ----
+    def open_receive_batch(self):
+        """「一個一個收」：先列出要收哪幾個、各要多久，勾好按一次開始。不是擁有者 → None。"""
+        if not self.hub.owner_mode:
+            return None
+        if self.receive_dlg is not None:
+            self.receive_dlg.top.lift()
+            return self.receive_dlg
+        self.receive_dlg = ReceiveBatchDialog(self)
+        return self.receive_dlg
+
+    def start_batch(self, ids, probe=None):
+        """照順序收 ids（你在小視窗勾的；那一次就是確認）：一次一個，每個跑完視窗 20 秒自己關、接著下一個；
+        有一個沒發佈就停，後面的不收。先問一次有沒有網路。"""
+        ready = [aid for aid in ids if aid in self.cards and self.cards[aid].v.get("can_receive")
+                 and not self.cards[aid].busy]
+        if not ready:
+            return False
+        self._batch, self._batch_total, self._receive_chain = list(ready), len(ready), True
+
+        def after_probe(_card, online, _err):
+            if online:
+                self._batch_next()
+                return
+            self._batch, self._receive_chain = [], False
+            self.show_flash("現在連不上網路，收不了：連上網路後再按一次「一個一個收」", force=True)
+        self.run_bg(None, lambda: self.hub.online(probe), after_probe)
+        return True
+
+    def _batch_next(self):
+        while self._batch:
+            aid = self._batch.pop(0)
+            card = self.cards.get(aid)
+            if card is None or not card.v.get("can_receive"):
+                continue
+            n = self._batch_total - len(self._batch)
+            self.jump_to(aid)
+            self.show_flash(f"收第 {n}／{self._batch_total} 個：{card.app['name']}", force=True)
+            self._run_receive(card, batch=True)
+            return card
+        self._receive_chain = False
+        self.show_flash(f"選的 {self._batch_total} 個都收好了", force=True)
+        return None
+
+    def _batch_done(self, card, ok):
+        if not ok:
+            left = len(self._batch)
+            self._batch, self._receive_chain = [], False
+            self.show_flash(f"{card.app['name']} 沒有發佈，" + (f"後面的 {left} 個先不收" if left else "停下來了")
+                            + "：按那張卡片的「收更新」再跑一次可以看原因", secs=12, force=True)
+            return
+        if self._batch:
+            self._job_chain = self.root.after(800, self._chain_tick)
+        else:
+            self._receive_chain = False
+            self.show_flash(f"選的 {self._batch_total} 個都收好了", force=True)
 
     def discover(self):
         def done(_c, added, err):
@@ -2876,8 +2938,8 @@ class HubWindow:
             acts.append({"text": "版本紀錄：待收", "keys": "versions pending worklog 版本 待收", "hint": "擁有者",
                          "run": lambda: self.open_versions("pending")})
             if self.receive_cards():
-                acts.append({"text": "一個一個收", "keys": "receive all one by one 一個一個 收更新 依序", "hint": "擁有者・每個都會先確認",
-                             "run": self.receive_next})
+                acts.append({"text": "一個一個收…", "keys": "receive all one by one 一個一個 收更新 依序", "hint": "擁有者・先勾要收的",
+                             "run": self.open_receive_batch})
         acts += [{"text": f"外觀：{nm}", "keys": f"theme look {k} 外觀 主題", "hint": "現在用的" if k == self.theme else "",
                   "run": lambda k=k: self.set_theme(k)} for k, nm in THEME_ORDER]
         acts += [
@@ -2933,10 +2995,11 @@ class HubWindow:
         for card in self.cards.values():
             if card._anim is not None:
                 card._anim.stop()
-        for dlg in list(self.log_dlgs) + [self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar]:
+        for dlg in list(self.log_dlgs) + [self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
+                                           self.receive_dlg]:
             if dlg is not None:
                 dlg.close()
-        self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = None
+        self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job):
             if job:
@@ -3179,7 +3242,7 @@ class HubWindow:
 
         self.run_bg(card, lambda: self.hub.online(probe), after_probe, "先看看連不連得上網路…")
 
-    def _run_receive(self, card):
+    def _run_receive(self, card, batch=False):
         pend = card.v.get("pending") or {}
 
         def done(card, res, err):
@@ -3188,13 +3251,19 @@ class HubWindow:
             else:
                 ok, secs = res
                 card.say(f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
-                         else "收更新沒有發佈：原因在收更新視窗最後幾行（視窗會留著，看完按任意鍵關）", error=not ok)
+                         else ("收更新沒有發佈：按這張卡片的「收更新」再跑一次，可以看完整的原因" if batch
+                               else "收更新沒有發佈：原因在收更新視窗最後幾行（視窗會留著，看完按任意鍵關）"), error=not ok)
                 self.hub.unqueue_receive(card.app["id"])
             self.after_change(card)
             self.check_queue()
-            self._chain_next(not err and res and res[0])
+            if batch:
+                self._batch_done(card, bool(not err and res and res[0]))
+            else:
+                self._chain_next(not err and res and res[0])
 
-        self.run_bg(card, lambda: self.hub.receive(card.app["id"]), done, "收更新視窗執行中…（跑完會自動更新這張卡片）")
+        self.run_bg(card, (lambda: self.hub.receive(card.app["id"], auto_close=True)) if batch
+                    else (lambda: self.hub.receive(card.app["id"])), done,
+                    "收更新視窗執行中…（跑完會自動更新這張卡片）")
 
 
 def columns_for(avail, compact, scale=1.0):
@@ -3786,6 +3855,76 @@ class _Dialog:
             pass
 
 
+class ReceiveBatchDialog(_Dialog):
+    """一個一個收（v0.9.0）：列出待收的版本，可以收的預設勾好、旁邊寫大約要多久；按一次「開始」就照順序收，
+    中間不再一個一個問（有一個沒發佈就停）。收不了的（雲端沒過、pending 分岔）列出來但不能勾。"""
+
+    def __init__(self, win):
+        super().__init__(win, "一個一個收", "620x520", attr="receive_dlg")
+        t, f = self.t, self.f
+        self.vars = {}
+        cards = win.receive_cards()
+        self.sub.configure(text="勾要收的，按「開始」就照順序一個一個收（一次只收一個）。\n"
+                                "每個收更新視窗跑完 20 秒自己關，接著收下一個；有一個沒發佈就停下來。")
+        for r, card in enumerate(cards):
+            v, pend = card.v, card.v.get("pending") or {}
+            ok = bool(v.get("can_receive"))
+            fr = self.row_frame(r, t["surface2"])
+            var = tk.BooleanVar(self.top, value=ok)
+            self.vars[card.app["id"]] = var
+            cb = tk.Checkbutton(fr, variable=var, bg=t["surface2"], activebackground=t["surface2"],
+                                fg=t["text"], selectcolor=t["surface"], command=self.update_total)
+            cb.grid(row=0, column=0, rowspan=2, sticky="n", padx=(0, 6))
+            if not ok:
+                cb.configure(state="disabled")
+            name = f"{card.app['name']}  v{pend.get('version')}"
+            tk.Label(fr, text=name, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+                row=0, column=1, sticky="w")
+            lo, hi, _basis = v.get("receive_time") or (None, None, "")
+            when = estimate.fmt_range(lo, hi) if lo else "時間還不知道"
+            # 中文沒有空格，Tk 只會在空格斷行：時間、雲端狀態各一行，才不會斷在「11 / 分鐘」中間
+            lines = ([f"時間：{when}", pend.get("ci_text") or "", v.get("receive_note") or ""] if ok
+                     else [f"現在收不了：{v.get('receive_note') or '雲端測試沒有通過'}"])
+            text = "\n".join(x for x in lines if x)
+            tk.Label(fr, text=text, font=f.small, fg=t["sub"] if ok else t["bad"], bg=t["surface2"], anchor="w",
+                     justify="left", wraplength=int(480 * win.ui_scale())).grid(row=1, column=1, sticky="w")
+            for w in (fr,) + tuple(fr.winfo_children()):          # 點整列都可以勾（使用者的固定規則）
+                if w is not cb and ok:
+                    w.bind("<Button-1>", lambda e, var=var: (var.set(not var.get()), self.update_total()))
+        if not cards:
+            tk.Label(self.inner, text="沒有等你收的新版。", font=f.body, fg=t["muted"], bg=t["surface"]).grid(
+                row=0, column=0, sticky="w", padx=8, pady=12)
+        self.total = tk.Label(self.foot, text="", font=f.small, fg=t["muted"], bg=t["surface"])
+        self.start_btn = Btn(self.foot, win, "開始", kind="owner", command=self.start)
+        self.foot.add(self.start_btn)
+        self.foot.add(Btn(self.foot, win, "取消", kind="ghost", command=self.close))
+        self.foot.add(self.total)
+        self.update_total()
+
+    def chosen(self):
+        return [aid for aid, var in self.vars.items() if var.get() and self.win.cards[aid].v.get("can_receive")]
+
+    def update_total(self):
+        ids = self.chosen()
+        lo = hi = 0
+        known = True
+        for aid in ids:
+            a, b, _ = self.win.cards[aid].v.get("receive_time") or (None, None, "")
+            if a is None:
+                known = False
+            else:
+                lo, hi = lo + a, hi + (b or a)
+        txt = f"選了 {len(ids)} 個" + (f"，合計{estimate.fmt_range(lo, hi)}" if ids and known else "")
+        self.total.configure(text=txt)
+        self.start_btn.state(["!disabled"] if ids else ["disabled"])
+        return ids
+
+    def start(self, probe=None):
+        ids = self.chosen()
+        self.close()
+        return self.win.start_batch(ids, probe=probe)
+
+
 class ActivityDialog(_Dialog):
     """動態（v0.7.0）：所有軟體發生過的事（打開、更新、還原、收更新、整理空間、加軟體），依日子分組；可以只看一個軟體。"""
 
@@ -3840,8 +3979,8 @@ class ActivityDialog(_Dialog):
                 self.receive_lbl = tk.Label(box, text=waiting, font=f.body, fg=t["owner"], bg=t["info_bg"], anchor="w",
                                             justify="left", wraplength=520)
                 self.receive_lbl.grid(row=3, column=0, sticky="w", pady=(6, 0))
-                Btn(box, win, "✦ 一個一個收", kind="owner",
-                    command=lambda: (self.close(), win.receive_next())).grid(row=4, column=0, sticky="w", pady=(6, 0))
+                Btn(box, win, "✦ 一個一個收…", kind="owner",
+                    command=lambda: (self.close(), win.open_receive_batch())).grid(row=4, column=0, sticky="w", pady=(6, 0))
             r0 = 1
         if not evs:
             tk.Label(self.inner, text="還沒有動態。打開、更新、收更新、整理空間之後，這裡會一天一天記下來（只存在這台電腦）。",
@@ -4435,6 +4574,19 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                                     _shot(root, os.path.join(shot_dir, f"{'owner' if owner_mode else 'user'}-{theme}-"
                                                                        f"{opener.__name__}.png"), d2.top)
                                 d2.close()
+                            if owner_mode:                     # v0.9.0：一個一個收的勾選視窗
+                                d3 = win.open_receive_batch()
+                                _pump(root)
+                                if d3 is None:
+                                    problems.append(f"{theme}：擁有者打不開「一個一個收」")
+                                else:
+                                    if shot_dir:
+                                        _shot(root, os.path.join(shot_dir, f"owner-{theme}-receive_batch.png"), d3.top)
+                                    b = d3.start_btn
+                                    if (b.winfo_rootx() + b.winfo_width() > d3.top.winfo_rootx() + d3.top.winfo_width() + 1
+                                            or b.winfo_rooty() + b.winfo_height() > d3.top.winfo_rooty() + d3.top.winfo_height() + 1):
+                                        problems.append(f"{theme}：「一個一個收」的開始按鈕被切掉")
+                                    d3.close()
                             mb = win.open_minibar()
                             _pump(root)
                             if not mb.tiles and hub.pins():

@@ -111,6 +111,23 @@ class PendingTest(unittest.TestCase):
         self.assertTrue(sources.pending(app, fake)["same_as_main"])
         self.assertFalse([c for c in fake.calls if c[0] == "compare"])
 
+    def test_diverged_pending_cannot_be_received(self):
+        """v0.9.0：pending 沒接在 main 後面（分岔）→ 卡片的收更新按鈕不能按、體檢說（收更新會停下來）。"""
+        from yeephub import owner
+        app = app_cfg("magictool")
+        repo = "Yeep112/MagicTool"
+        base = dict(refs={repo: {"main": SHA_MAIN, "pending": SHA_PEND}},
+                    raw={(repo, SHA_PEND, "release.json"): b'{"version": "9.9.9"}'},
+                    runs={(repo, SHA_PEND): [{"name": "Windows", "status": "completed", "conclusion": "success"}]})
+        for rel, ok in (("ahead", True), ("diverged", False), ("behind", False)):
+            p = sources.pending(app, FakeNet(compare={(repo, SHA_MAIN, SHA_PEND): rel}, **base))
+            self.assertEqual(p["main_relation"], rel)
+            self.assertEqual(owner.can_receive(p)[0], ok, rel)
+        self.assertIn("main 後面", owner.can_receive({"version": "1", "main_relation": "diverged"})[1])
+        p = sources.pending(app, FakeNet(**base))               # 問不到 → 不擋
+        self.assertIsNone(p["main_relation"])
+        self.assertTrue(owner.can_receive(p)[0])
+
     def test_net_compare_asks_once(self):
         from yeephub import net as netmod
         seen = []

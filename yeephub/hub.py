@@ -408,6 +408,33 @@ class Hub:
         for folder, why in self.local_errors.items():
             out.append({"app": None, "name": os.path.basename(folder) or folder, "level": "bad", "fix": "yeepjson",
                         "text": f"{folder}：{why}"})
+        out += self._receive_health()
+        return out
+
+    def _receive_health(self):
+        """擁有者：每個待收的版本現在收得了嗎（v0.9.0；和卡片的收更新按鈕、tools/check_receive.py 同一套判斷）。
+        只用上次檢查更新存下來的資料，不連網。開發資料夾在但收更新 bat 或金鑰不見了也說（不然卡片上就沒有收更新按鈕）。"""
+        out = []
+        for app in self.apps(include_hub=True):
+            aid, own = app["id"], app.get("owner") or {}
+            clone = config.expand(own.get("clone", "")) if own else ""
+            if not clone or not self.exists(os.path.join(clone, ".git")):
+                continue
+            info = self.owners.get(aid)
+            if not info:
+                bat = os.path.join(clone, own.get("receive", "收更新.bat"))
+                why = (f"找不到收更新：{bat}" if not self.exists(bat)
+                       else f"找不到發佈金鑰：{config.expand(own.get('signing_key', ''))}")
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                            "text": f"有開發資料夾，但{why}，所以卡片上沒有收更新"})
+                continue
+            pend, _ = self.store.get_cache(aid, "pending")
+            if not pend or pend.get("same_as_main"):
+                continue
+            ok, why = owner.can_receive(pend)
+            if not ok:
+                out.append({"app": aid, "name": app["name"], "level": "bad", "fix": "card",
+                            "text": f"待收的 v{pend.get('version')} 現在收不了：{why}"})
         return out
 
     # 體檢：找不找得到 Python（v0.8.0）
@@ -1024,13 +1051,13 @@ class Hub:
         self.store.save()
 
     # ---- 收更新（擁有者） ----
-    def receive(self, app_id, popen=None):
-        """執行收更新 bat，結束後重新看 pending。回傳 (成功了嗎, 秒)。"""
+    def receive(self, app_id, popen=None, auto_close=False):
+        """執行收更新 bat，結束後重新看 pending。回傳 (成功了嗎, 秒)。auto_close：一次收好幾個時視窗跑完自己關。"""
         info = self.owners.get(app_id)
         if not info:
             raise HubError("這台電腦沒有這個軟體的開發資料夾")
         before, _ = self.store.get_cache(app_id, "pending")
-        _code, secs = owner.run_receive(info, popen=popen)
+        _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close)
         self.refresh(auto=False, only={app_id})
         after, _ = self.store.get_cache(app_id, "pending")
         done = bool(before) and (not after or bool(after.get("same_as_main")))

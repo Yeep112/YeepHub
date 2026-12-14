@@ -123,6 +123,19 @@ def published(app, net, platform="windows", sizes=None):
     raise NetError(f"不認得的發佈方式：{kind}")
 
 
+def main_relation(net, repo, main, sha):
+    """pending 跟 main 比：ahead（接在 main 後面，可以收）／behind、identical（發佈過了）／diverged（分岔，收更新會停）；
+    問不到或沒有 main → None（不擋）。兩邊都是 sha，Net 會記住結果（v0.9.0）。"""
+    if not main or not sha:
+        return None
+    if main == sha:
+        return "identical"
+    try:
+        return net.compare(repo, main, sha) or None
+    except NetError:
+        return None
+
+
 def already_released(net, repo, main, sha):
     """pending 這一版是不是已經在 main 裡（發佈過了）。
 
@@ -204,8 +217,9 @@ def pending(app, net, worklogs=None):
             text = None
         state, text_ci, secs = summarize_runs(net.check_runs(repo, sha))
         version = read_version_from(text, src)
+        rel = main_relation(net, repo, refs.get("main"), sha)
         return {"version": version, "sha": sha, "ci_state": state, "ci_text": text_ci,
-                "ci_seconds": secs, "same_as_main": already_released(net, repo, refs.get("main"), sha),
+                "ci_seconds": secs, "same_as_main": rel in ("behind", "identical"), "main_relation": rel,
                 "worklog": _worklog(net, repo, sha, version, worklogs)}
     if spec["kind"] == "tallomi_update_json":
         repo = app["repo"]

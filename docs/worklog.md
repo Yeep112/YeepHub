@@ -29,6 +29,11 @@
 - **收更新前的檢查**（使用者 11:32：想從 Yeep Hub 一次收、每次都要確認收更新能用）：新工具 `tools/check_receive.py`（和卡片的收更新按鈕同一套判斷，
   另外查 pending 接在 main 後面（compare）、pending 上有收更新 bat），`tests/test_check_receive.py`（假的 Net）。CLAUDE.md 第 42 條、`發佈與更新.md`。
   「一次收」照 multi-chat 規則第 5 條還是一次一個：用「一個一個收」，每個先問、收完自動問下一個。
+- **一個一個收改成先勾好再收**（使用者 12:01 清單第 1 項）：`gui.ReceiveBatchDialog`（勾選、預計時間 `estimate.fmt_range`、雲端狀態、收不了的灰掉寫原因、點整列都能勾）
+  → `HubWindow.start_batch`（先問一次網路）→ `_batch_next`／`_batch_done`；`hub.receive(auto_close=True)` → `owner.receive_command` 的 `timeout /t 20`，視窗自己關才接得下去；
+  沒發佈就整批停。舊的 `receive_next`（每個都問）留著，指令面板和動態的按鈕改開勾選視窗。第 39 條。測試：`tests/test_v080.py::ReceiveChainTest`（5 項）、`tests/test_launch.py`。
+- **體檢查收更新**（12:01 第 5 項）：`sources.main_relation`（compare：ahead／behind／identical／diverged），`pending()` 多 `main_relation`；
+  `owner.can_receive` 看到 diverged 就擋（收更新會停在那一步）；`Hub._receive_health`。第 42 條。測試：`tests/test_sources.py`、`tests/test_v080.py::ReceiveHealthTest`。
 - 第一次推上去雲端 Windows（兩台）`test_moved_to_other_monitor` 失敗：測試假設查不到 DPI，真的 Windows 查到 96（反而證明 `window_dpi` 在 Windows 上能用）。測試改成先記下真的值、再換成假的查法。
 - 順便：`textfix` 的 after_idle 排在主視窗上（小視窗馬上關掉時不會印「invalid command name …_to_end」）；`tests/test_shots.py` 沒關的檔。
 - 測試：`tests/test_v080.py`（ContextHistory、下拉、ReceiveChainTest、換螢幕、截圖挑選、MacBundleTest）、`tests/test_shots.py`、`tests/test_config.py`、`tests/test_taskbar.py`、`tests/site.test.js`。

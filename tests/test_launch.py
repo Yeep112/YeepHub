@@ -92,6 +92,11 @@ class ReceiveCommandTest(unittest.TestCase):
             for ch in "&|<>()^%!":
                 self.assertNotIn(ch, owner.RECEIVE_END)
             self.assertTrue(extra["creationflags"] & owner.CREATE_NEW_CONSOLE)   # 看得到、可以按 Y
+            # 一次收好幾個（v0.9.0）：一樣不帶參數，跑完 20 秒自己關
+            cmd2, _e2 = owner.receive_command(info, "win32", auto_close=True)
+            self.assertEqual(cmd2, f'cmd /d /s /c "call "{bat}" & echo. & echo {owner.RECEIVE_END_AUTO} & timeout /t 20 >nul"')
+            for ch in "&|<>()^%!":
+                self.assertNotIn(ch, owner.RECEIVE_END_AUTO)
             n += 1
         self.assertGreaterEqual(n, 6)
 
@@ -112,6 +117,14 @@ class ReceiveCommandTest(unittest.TestCase):
             with open(ran, encoding="ascii", errors="replace") as f:
                 self.assertIn("ok MaxWaitSeconds=900", f.read())
             self.assertNotIn("MaxWaitSeconds'", out)
+            os.remove(ran)
+            cmd2, _e = owner.receive_command(info, auto_close=True)          # 一次收好幾個：一樣不帶參數
+            p = subprocess.run(cmd2, cwd=clone, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=180)
+            out = p.stdout.decode("cp950", "replace")
+            self.assertTrue(os.path.exists(ran), out)
+            with open(ran, encoding="ascii", errors="replace") as f:
+                self.assertIn("ok MaxWaitSeconds=900", f.read())
 
     @unittest.skipIf(sys.platform.startswith("win"), "用 bash")
     def test_real_run_passes_no_args(self):

@@ -136,6 +136,28 @@ class HubV080Test(unittest.TestCase):
             self.assertIn("C:\\Gone", issues[0]["text"])
 
 
+class ReceiveHealthTest(unittest.TestCase):
+    """v0.9.0：體檢也說每個待收的版本收不收得了（和收更新按鈕、tools/check_receive.py 同一套判斷；不連網）。"""
+
+    def test_owner_sees_which_cannot_be_received(self):
+        hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        items = [i for i in hub.health() if "收不了" in i["text"]]
+        bad = {i["app"] for i in items}
+        for app in hub.apps(include_hub=True):
+            pend, _ = hub.store.get_cache(app["id"], "pending")
+            if pend and app["id"] in hub.owners:
+                from yeephub import owner
+                self.assertEqual(app["id"] in bad, not owner.can_receive(pend)[0], app["id"])
+        self.assertTrue(bad)                                   # 示範資料裡有雲端沒過的
+        self.assertTrue(all(i["fix"] == "card" for i in items))
+
+    def test_not_owner_sees_nothing(self):
+        hub, d = demo.make(owner_mode=False)
+        self.addCleanup(demo.cleanup, d)
+        self.assertFalse([i for i in hub.health() if "收不了" in i["text"] or "收更新" in i["text"]])
+
+
 class MacBundleTest(unittest.TestCase):
     """Mac 的 .app 裡的 yeep.json（Contents/Resources/yeep.json，v0.8.0）。"""
 
@@ -438,3 +460,69 @@ class ReceiveChainTest(unittest.TestCase):
         self.assertIsNotNone(dlg.receive_lbl)
         self.assertIn("個新版沒收", dlg.receive_lbl.cget("text"))
         dlg.close()
+
+    # ---- v0.9.0：開始前勾一次，之後不再一個一個問 ----
+    def test_batch_dialog_lists_and_estimates(self):
+        win = self.win
+        dlg = win.open_receive_batch()
+        self.assertIs(win.open_receive_batch(), dlg)                     # 開著就不再開第二個
+        cards = win.receive_cards()
+        self.assertEqual(set(dlg.vars), {c.app["id"] for c in cards})
+        for c in cards:
+            self.assertEqual(dlg.vars[c.app["id"]].get(), bool(c.v.get("can_receive")))   # 收得了的預設勾好
+        self.assertEqual(set(dlg.chosen()), {c.app["id"] for c in cards if c.v.get("can_receive")})
+        self.assertIn("選了", dlg.total.cget("text"))
+        for var in dlg.vars.values():
+            var.set(False)
+        dlg.update_total()
+        self.assertIn("disabled", dlg.start_btn.state())                # 沒勾就不能按開始
+        dlg.close()
+        self.assertIsNone(win.receive_dlg)
+
+    def test_batch_receives_in_order_without_asking_each(self):
+        win = self.win
+        got = []
+
+        def receive(aid, popen=None, auto_close=False):
+            got.append((aid, auto_close))
+            self.hub.store.put_cache(aid, "pending", None)
+            return True, 1.0
+        self.hub.receive = receive
+        dlg = win.open_receive_batch()
+        want = dlg.chosen()
+        self.assertGreaterEqual(len(want), 1)
+        with mock.patch.object(self.gui.messagebox, "askokcancel") as ask:
+            self.assertTrue(dlg.start(probe=lambda: True))
+            self._wait(1.5 + len(want) * 1.2)
+        ask.assert_not_called()                                         # 開始前勾的那一次就是確認
+        self.assertEqual([a for a, _ in got], want)                     # 照畫面上的順序、一次一個
+        self.assertTrue(all(auto for _a, auto in got))                  # 視窗 20 秒自己關，才接得下去
+        self.assertFalse(win._receive_chain)
+        self.assertIsNone(win._job_chain)
+
+    def test_batch_stops_when_one_is_not_published(self):
+        win = self.win
+        got = []
+        self.hub.receive = lambda aid, popen=None, auto_close=False: got.append(aid) or (False, 1.0)
+        dlg = win.open_receive_batch()
+        want = dlg.chosen()
+        win.start_batch(want, probe=lambda: True)
+        self._wait(1.5)
+        self.assertEqual(got, want[:1])                                  # 第一個沒發佈 → 後面的不收
+        self.assertEqual(win._batch, [])
+        self.assertFalse(win._receive_chain)
+
+    def test_batch_offline_does_nothing(self):
+        got = []
+        self.hub.receive = lambda aid, popen=None, auto_close=False: got.append(aid) or (True, 1.0)
+        self.hub.online = lambda probe=None: False
+        dlg = self.win.open_receive_batch()
+        dlg.start(probe=lambda: False)
+        self._wait(0.6)
+        self.assertEqual(got, [])
+        self.assertFalse(self.win._receive_chain)
+
+    def test_batch_not_owner(self):
+        from yeephub.hub import Hub
+        with mock.patch.object(Hub, "owner_mode", new_callable=mock.PropertyMock, return_value=False):
+            self.assertIsNone(self.win.open_receive_batch())

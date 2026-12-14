@@ -56,6 +56,8 @@ def can_receive(pend):
         return False, "沒有待收的更新"
     if pend.get("same_as_main"):
         return False, "這一版已經發佈過了"
+    if pend.get("main_relation") == "diverged":
+        return False, "pending 沒有接在最新的 main 後面（收更新會停下來）：請 Claude 重新整理 pending"
     state = pend.get("ci_state")
     if state == "failure":
         return False, "雲端測試沒有通過，不能收"
@@ -69,9 +71,11 @@ def can_receive(pend):
 
 
 RECEIVE_END = "===== 收更新結束。看完上面的訊息後，按任意鍵關閉這個視窗 ====="
+AUTO_CLOSE_S = 20
+RECEIVE_END_AUTO = "===== 收更新結束。20 秒後自動關閉，按任意鍵馬上關 ====="     # 一次收好幾個時（v0.9.0）
 
 
-def receive_command(info, platform=None):
+def receive_command(info, platform=None, auto_close=False):
     """收更新要跑的指令 → (指令, Popen 的額外參數)。
 
     只跑 bat 本身、不帶任何參數（跟你雙擊一樣）。v0.1.0 用 `start 收更新 /wait ...`：start 把沒加引號的
@@ -84,18 +88,23 @@ def receive_command(info, platform=None):
     platform = platform or sys.platform
     bat = info["receive"]
     if platform.startswith("win"):
-        line = f'cmd /d /s /c "call "{bat}" & echo. & echo {RECEIVE_END} & pause >nul"'
+        if auto_close:
+            # 一次收好幾個（v0.9.0）：跑完 20 秒自己關，下一個才接得下去；沒發佈的話 Yeep Hub 會停下來說，
+            # 按那張卡片的收更新可以再跑一次、看完整的訊息（那時候照舊等你按鍵）。bat 本身一樣不帶參數。
+            line = f'cmd /d /s /c "call "{bat}" & echo. & echo {RECEIVE_END_AUTO} & timeout /t {AUTO_CLOSE_S} >nul"'
+        else:
+            line = f'cmd /d /s /c "call "{bat}" & echo. & echo {RECEIVE_END} & pause >nul"'
         return line, {"creationflags": CREATE_NEW_CONSOLE}
     if platform == "darwin":
         return ["open", "-W", "-a", "Terminal", bat], {}
     return ["bash", bat], {}
 
 
-def run_receive(info, popen=None, platform=None):
+def run_receive(info, popen=None, platform=None, auto_close=False):
     """在新的視窗執行收更新 bat（看得到、可以按 Y），等它結束。回傳 (結束代碼, 秒)。"""
     popen = popen or subprocess.Popen
     t0 = time.monotonic()
-    cmd, extra = receive_command(info, platform)
+    cmd, extra = receive_command(info, platform, auto_close)
     proc = popen(cmd, cwd=info["clone"], **extra)
     code = proc.wait()
     return code, time.monotonic() - t0

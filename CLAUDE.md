@@ -131,12 +131,15 @@
 38. **高解析度螢幕**（使用者 2026-12-14）：`gui.main()` 開 Tk 之前呼叫 `taskbar.set_dpi_aware()`（per-monitor；不然 Windows 會把視窗放大，字糊）。
     新的寬度、高度不要只寫死像素：會影響能放多少字的（卡片、小視窗的最小寬度）乘上 `HubWindow.ui_scale()`；自我測試的 150% 一定要過。
     換螢幕：視窗移動停下來 0.4 秒後 `check_dpi()` 查一次（`taskbar.window_dpi`），不一樣才改 tk scaling、字重算、`rebuild()`；不輪詢。
-39. **一個一個收**（v0.9.0，`receive_next`、`_chain_next`）：照卡片順序、只收雲端測試過了的；**每一個都跳原本的確認視窗**，沒發佈就停，
-    不是擁有者沒有這個功能。不要做成「全部一起收」或跳過確認。
+39. **一個一個收**（v0.9.0，`ReceiveBatchDialog`、`start_batch`、`_batch_next`、`_batch_done`）：開始前列出待收的軟體（照卡片順序、各要多久、雲端測試狀態），
+    使用者**自己勾**要收哪幾個（收不了的灰掉、寫原因）；按「開始」就是這一批的確認，之後不再一個一個問。還是**一次只跑一個**收更新視窗，
+    跑完 20 秒自己關（`auto_close`，按任意鍵馬上關；單獨按卡片的收更新照舊要按鍵才關，第 19 條），接著收下一個；**有一個沒發佈就整批停下來**，動態島說哪一個。
+    收更新 bat 自己要問的（例如 Tallomi 沒跑雲端時按 Y）照舊在那個視窗問。開始前先問一次有沒有網路。不是擁有者沒有這個功能。不要做成同時收好幾個。
 40. **按鈕的 `{名字}` 下拉**：軟體自己說的（即時數據的 context）直接用；沒有就問，下拉是最近填過的 5 個（`ui.ctx_hist`，`Hub.context_history`）。
 41. **Mac 的 .app**：yeep.json 可以放在 `X.app/Contents/Resources/yeep.json`（路徑相對於 .app），`localapps.install_folder` 把「裝在哪」換成 .app 所在的資料夾。
 
-42. **叫使用者收之前一定先跑 `python tools/check_receive.py`**（使用者 2026-12-14：「記得每次都幫我確認收更新是可以運作的」）：
+42. **體檢也查收更新**（`Hub._receive_health`）：有開發資料夾卻沒有收更新 bat／簽章金鑰、或待收的版本收不了（例如 pending 沒接在最新 main 後面，`sources.main_relation` = diverged）都列出來。
+    **叫使用者收之前一定先跑 `python tools/check_receive.py`**（使用者 2026-12-14：「記得每次都幫我確認收更新是可以運作的」）：
     和 Yeep Hub 卡片的收更新按鈕同一套判斷（版本比 main 新、雲端測試過了、pending 接在 main 後面、pending 上有收更新 bat）。
     全部「✓ 可以收」才請使用者收；「… 等雲端」就等跑完再跑一次；「✗」要先修。使用者從 Yeep Hub 收（卡片的「收更新」或 v0.9.0 的「一個一個收」）。
 
