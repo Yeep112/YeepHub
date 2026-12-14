@@ -6,7 +6,7 @@
 
 （開始做之前在這裡寫一行：哪個對話、做什麼、佔了哪個版本號（`claim/<版本>` 分支）、會改哪些檔案。推 pending 之後搬到下面。）
 
-- （目前沒有）
+- 2026-12-14 19:41 對話「Yeep Hub 收更新／AI 連線」：v0.10.0（`claim/v0.10.0`）。改 `yeephub/gui.py`、`hub.py`、`owner.py`、`receivelog.py`（新）、`console_tail.ps1`（新）、`ai/`、`yeep_core/`（mcpconfig）、tests、docs。內容：拖曳改大小不卡、收更新沒發佈的原因、AI 連線設定不被蓋掉、有新版一句話、這週小結。
 
 ---
 

@@ -29,6 +29,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
+import weakref
 from tkinter import filedialog, messagebox, ttk
 
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
@@ -42,6 +43,9 @@ GAP = 14
 MIN_CARD = 330          # 卡片最窄（欄數 = 可用寬度 ÷ 這個）
 MIN_ROW = 520           # 精簡排法一列最窄
 MAX_COLS = 4
+RESIZE_SETTLE_MS = 160   # 拖曳改大小：停下來這麼久才重排卡片、換行（v0.10.0；之前每一下都整個重排，很卡）
+LIVE_AFTER_MS = 1500     # 剛打開的這段時間不算拖曳（開視窗時會連續改好幾次大小）
+_WINDOWS = weakref.WeakSet()   # 開著的 HubWindow（自我測試量排版前先 settle）
 
 THEMES = {
     "light": {
@@ -501,6 +505,7 @@ class Card(tk.Frame):
         self.open_btn = None
         self.prog = self.prog_lbl = None
         self._width = 0
+        self._band_key, self._band_w = None, 0
         self._fit_job = None
         self._anim = None          # 卡片圖片是會動的 GIF 時
         self.activity = None       # 正在做什麼（動態島顯示用）：打開中、收更新中…
@@ -577,6 +582,8 @@ class Card(tk.Frame):
             self.queue_fit()
 
     def queue_fit(self):
+        if self.win.defer(("fit", id(self)), self.queue_fit):   # 拖曳改大小中：停下來再換行、換截圖（v0.10.0）
+            return
         if self._fit_job is None:
             self._fit_job = self.after_idle(self.fit)
 
@@ -602,9 +609,16 @@ class Card(tk.Frame):
         if w <= 1:
             return
         t = self.t
-        c.delete("all")
         a = self.app.get("color") or t["accent"]
         b = _mix(a, t.get("band", t["accent2"]), 0.75)
+        key = (a, b, self.busy, self.stage, self.stage_pct)
+        if key == self._band_key and self._band_w > 1:
+            if w != self._band_w:            # 只是寬度變了：整條橫向拉長（一次呼叫），不用重畫 32 格（v0.10.0）
+                c.scale("all", 0, 0, w / self._band_w, 1)
+                self._band_w = w
+            return
+        self._band_key, self._band_w = key, w
+        c.delete("all")
         end = w
         if self.busy:
             end = max(int(w * 0.04), int(w * min(100, self.stage_pct or 0) / 100)) if self.stage else w
@@ -1274,6 +1288,7 @@ class DockTile(tk.Frame):
         if dot:
             self.dot.create_oval(0, 0, 7, 7, fill=dot, outline=dot)
         self.dot.grid(row=0, column=3, rowspan=2, padx=(0, 10))
+        self.icon_w = ic
         tip = {"update": "有新版", "missing": "還沒裝"}.get(st, "")
         self.tip = tip
         for w in [self] + self.winfo_children():
@@ -1282,6 +1297,12 @@ class DockTile(tk.Frame):
             w.bind("<Button-2>", self.on_menu)        # Mac 的右鍵
             w.bind("<Enter>", lambda e: self.configure(highlightbackground=self.win.t["accent"]))
             w.bind("<Leave>", lambda e: self.configure(highlightbackground=self.win.t["border"]))
+
+    def est_width(self):
+        """不用等 Tk 排版就算得出來的寬度（v0.10.0）：各個子元件自己要的寬度＋間距。
+        以前用 update_idletasks 等整個視窗排完才量，最大化一下要 0.2 秒。"""
+        text = max(self.name_lbl.winfo_reqwidth(), self.sub_lbl.winfo_reqwidth() if self.sub_lbl else 0)
+        return 4 + 10 + self.icon_w.winfo_reqwidth() + 8 + text + 6 + 8 + 10 + 2
 
     def on_click(self):
         if self.shelf == "updates":            # 「有新版」列：跳到卡片（更新、收更新的按鈕在卡片上）
@@ -1363,7 +1384,15 @@ class HubWindow:
         self.sleeping = False
         self.minibar = self.plugins_dlg = self.activity_dlg = self.health_dlg = None
         self.check_dlg = None                      # 收更新前檢查（v0.9.1）
+        # 拖曳改大小（v0.10.0）：連續改大小時，重排卡片、換行、標題列等停下來再做一次（settle）
+        self.resizing = False
+        self._deferred = {}
+        self._settle_job = self._live_job = None
+        self._last_size, self._last_resize_t, self._live = None, 0.0, False
+        self._hdr_w = 0
+        _WINDOWS.add(self)
         self.build()
+        self._live_job = root.after(LIVE_AFTER_MS, self._go_live)
         root.bind("<FocusIn>", self.on_focus_in, add="+")
         root.bind("<FocusOut>", self.on_focus_out, add="+")
         root.bind("<Control-f>", lambda e: self.focus_search())
@@ -1452,7 +1481,11 @@ class HubWindow:
         self.status.grid(row=1, column=0, sticky="ew")
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
-        self.root.bind("<Configure>", self._on_root_conf)
+        # 只聽視窗本身的改大小、移動：root.bind 的話每個子元件改大小都會叫一次 Python（拖曳時幾千次，v0.10.0）
+        if getattr(self, "_root_conf_cmd", None) is None:
+            self._root_conf_cmd = self.root.register(self._root_conf_cb)
+        self.root.tk.call("bind", self.root._w, "<Configure>",
+                          'if {"%%W" eq "%s"} {%s %%w %%h}' % (self.root._w, self._root_conf_cmd))
         self._cols = None
         self.draw_notice()
         self.draw_dock()
@@ -1460,14 +1493,67 @@ class HubWindow:
         self.show_status(self.errors)
         self._draw_header()
 
+    def _root_conf_cb(self, w, h):
+        try:
+            w, h = int(w), int(h)
+        except ValueError:
+            return
+        self._on_root_conf(_Ev(self.root, w, h))
+
     def _on_root_conf(self, e):
         if e.widget is self.root:
+            self._note_resize(e.width, getattr(e, "height", 0))
             try:
                 self.status.configure(wraplength=max(200, e.width - 2 * PAD - 12))
             except tk.TclError:
                 pass
             if self._dpi_job is None and not getattr(self, "_closed", False):
                 self._dpi_job = self.root.after(400, self._dpi_tick)   # 移動、改大小停下來之後才查一次
+
+    # ---- 拖曳改大小不卡（v0.10.0） ----
+    def _go_live(self):
+        self._live_job = None
+        self._live = True
+
+    def _note_resize(self, w, h):
+        """視窗大小變了。第一下馬上照常重排（最大化、還原只有一下）；接著 RESIZE_SETTLE_MS 內又變 → 拖曳中：
+        貴的工作（卡片換行、重排欄數、常用列、標題列）先記著，停下來再做一次。剛打開的前 1.5 秒不算（開視窗時會連續改好幾次）。"""
+        if (w, h) == self._last_size or self._closed:
+            return
+        self._last_size = (w, h)
+        now = time.monotonic()
+        if self._live and now - self._last_resize_t < RESIZE_SETTLE_MS / 1000:
+            self.resizing = True
+        self._last_resize_t = now
+        if self._settle_job is not None:
+            try:
+                self.root.after_cancel(self._settle_job)
+            except tk.TclError:
+                pass
+        self._settle_job = self.root.after(RESIZE_SETTLE_MS, self.settle)
+
+    def defer(self, key, fn):
+        """拖曳中：把 fn 記下來（同一個 key 只留一個），回傳 True；不是拖曳中回傳 False（呼叫的人照常做）。"""
+        if not self.resizing:
+            return False
+        self._deferred[key] = fn
+        return True
+
+    def settle(self):
+        """拖曳停下來了（或測試要馬上看結果）：把記著的工作做一次。"""
+        if self._settle_job is not None:
+            try:
+                self.root.after_cancel(self._settle_job)
+            except tk.TclError:
+                pass
+        self._settle_job = None
+        self.resizing = False
+        jobs, self._deferred = self._deferred, {}
+        for fn in jobs.values():
+            try:
+                fn()
+            except tk.TclError:
+                pass            # 元件已經被換掉（例如中途換了外觀）
 
     # ---- 換螢幕（v0.8.0）：兩個螢幕縮放不同時，拖過去就用那個螢幕的解析度重排 ----
     def _dpi_tick(self):
@@ -1510,7 +1596,13 @@ class HubWindow:
 
     # ---- 標題列 ----
     def _queue_header(self):
-        if self._header_job or self._closed:
+        if self._closed:
+            return
+        if self.resizing:
+            self._stretch_header()           # 拖曳中：漸層先拉長蓋滿，停下來再整個重畫
+            self.defer("header", self._queue_header)
+            return
+        if self._header_job:
             return
         self._header_job = self.root.after(30, self._header_tick)
 
@@ -1534,6 +1626,7 @@ class HubWindow:
             return
         t = self.t
         w = max(c.winfo_width(), 300)
+        self._hdr_w = w
         c.delete("all")
         x0, y = PAD + 4, PAD
         tx = x0
@@ -1592,6 +1685,16 @@ class HubWindow:
         c.tag_lower("bg")
         if int(c.cget("height")) != h:
             c.configure(height=h)
+
+    def _stretch_header(self):
+        """拖曳中便宜的做法：背景（漸層、裝飾）照新寬度橫向拉長，一次 Tcl 呼叫。"""
+        try:
+            w = self.header.winfo_width()
+            if self._hdr_w > 1 and w > 1 and w != self._hdr_w:
+                self.header.scale("bg", 0, 0, w / self._hdr_w, 1)
+                self._hdr_w = w
+        except tk.TclError:
+            pass
 
     def _stop_header_anim(self):
         if self._hdr_anim is not None:
@@ -2462,12 +2565,11 @@ class HubWindow:
                 tiles = [DockTile(fl, self, app, name_px, sub=sub, shelf=key) for app, sub in items]
                 if key != "pins" and self._dock_w > 1:      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
                     # 「有新版」「最近開過」只排一行（v0.7.0）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
-                    d.update_idletasks()               # 新建的格子要先算過大小，reqwidth 才準
                     row_w = (avail - (title_w if side else 0)) - 24
                     more_w = self.f.chip.measure("＋99 個") + 34
                     used, keep = 0, 0
                     for i, tile in enumerate(tiles):
-                        w = tile.winfo_reqwidth() + 10
+                        w = tile.est_width() + 10      # 不等整個視窗排版（v0.10.0）
                         last = i == len(tiles) - 1
                         if used + w > row_w - (0 if last else more_w):
                             break
@@ -2575,6 +2677,8 @@ class HubWindow:
     # ---- 篩選、排序、分組、排版 ----
     def _queue_layout(self):
         if self._layout_job or self._closed:
+            return
+        if self.defer("layout", self._queue_layout):
             return
         self._layout_job = self.root.after(60, self._relayout_cols)
 
@@ -3058,7 +3162,8 @@ class HubWindow:
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None
         self.check_dlg = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
-                    self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job):
+                    self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
+                    self._settle_job, self._live_job):
             if job:
                 try:
                     self.root.after_cancel(job)
@@ -3066,6 +3171,8 @@ class HubWindow:
                     pass
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
         self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
+        self._settle_job = self._live_job = None
+        self._deferred = {}
 
     def show_status(self, errors=None):
         self.errors = errors
@@ -4576,10 +4683,25 @@ def main(argv=None, hub=None):
 SIZES = [(560, 420), (900, 700), (1366, 768)]
 
 
+class _Ev:
+    """視窗改大小的事件（只有用到的欄位）。"""
+
+    def __init__(self, widget, width, height):
+        self.widget, self.width, self.height = widget, width, height
+
+
+def settle_all():
+    """拖曳改大小記著的工作全部馬上做（自我測試、測試量排版之前）。"""
+    for w in list(_WINDOWS):
+        if not w._closed:
+            w.settle()
+
+
 def _pump(root, n=4):
     for _ in range(n):
         root.update_idletasks()
         root.update()
+        settle_all()
 
 
 def check_window(root, win, where, problems):
