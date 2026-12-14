@@ -1,0 +1,109 @@
+# 讓軟體接上 Yeep Hub：yeep.json、即時數據、外掛
+
+Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程式**：
+
+| 想做什麼 | 放什麼 | 放在哪 |
+|---|---|---|
+| 讓 Yeep Hub 認得這個軟體（加一張卡片／知道它裝在哪） | `yeep.json` | 軟體資料夾的最上層 |
+| 卡片上顯示即時數據（本月支出、最近分析的檔…） | `<id>.json` | `%LOCALAPPDATA%\Yeep\status\` |
+| 幫卡片加按鈕（網址、資料夾、文件） | 外掛 `*.json` | Yeep Hub 資料夾的 `plugins\` |
+
+這三種都只能「宣告」，**不能讓 Yeep Hub 執行任意程式**（按鈕只能打開 https 網址、資料夾、文件；.exe、.bat、.py 這類程式檔一律不行）。
+
+## yeep.json
+
+```json
+{
+  "yeep": 1,
+  "id": "sample-tool",
+  "name": "樣品工具",
+  "tagline": "一句話說明",
+  "icon": "icon.png",
+  "color": "#7c5cff",
+  "group": "lab",
+  "launch": ["run.bat", "run.command"],
+  "version": {"file": "release.json", "json": "version"},
+  "repo": "Yeep112/SampleTool",
+  "status": "yeep_status.json",
+  "actions": [
+    {"label": "使用說明", "open": "docs/說明.pdf"},
+    {"label": "網站", "url": "https://example.com"}
+  ]
+}
+```
+
+- 一定要有：`yeep`、`id`（小寫英文、數字、`-`，2～40 個字）、`name`、`launch`（資料夾裡的檔，第一個存在的用來打開）。
+- `version` 也可以用 `{"file": "x.py", "regex": "VERSION = \"(.+)\""}`。
+- 路徑都是**相對於這個資料夾**，不能用 `..` 跑出去。
+- `id` 跟 Yeep Hub 清單裡的軟體一樣（例如 `magictool`）→ 當作「那個軟體裝在這裡」，不另外加卡片。
+  產生一份：`python tools/make_yeep_json.py magictool`。
+- 其他的 → 「自己加的」軟體：能打開、看版本、即時數據、按鈕；**不從 Yeep Hub 更新**（沒有發佈的地方）。
+
+怎麼加進 Yeep Hub：
+
+1. 「⋯」→「加入既有資料夾…」選那個資料夾；或
+2. 放在已經裝好的軟體旁邊（例如 `D:\` 底下、`D:\Yeep` 底下），打開 Yeep Hub 時會自動找到（只看一層）。
+
+拿掉：卡片「⋯ 更多」→「拿掉這張卡片」（資料夾裡的東西不動，之後自動找也不會再加回來）。
+
+## 即時數據
+
+每個軟體自己寫一個小 JSON（覆蓋就好，Yeep Hub 打開時、視窗回到前面時讀；不輪詢、離線也看得到）：
+
+`%LOCALAPPDATA%\Yeep\status\<id>.json`（Mac：`~/Library/Application Support/Yeep/status/`）
+
+```json
+{
+  "updated": "2026-12-14T09:30:00",
+  "items": [
+    {"label": "本月支出", "value": "NT$12,340"},
+    {"label": "預算剩", "value": "32%", "tone": "warn"}
+  ],
+  "line": "最近一次分析：P038_RT.db（1D）"
+}
+```
+
+- 最多 6 個 `items`；`label` 12 字、`value` 24 字、`line` 80 字，超過截掉。`tone` 可以是 `good`、`warn`、`bad`、`info`。
+- 7 天沒更新的會標「舊資料」。
+- 寫的時候先寫暫存檔再換名（不會被讀到寫一半的）。Python 範例：
+
+```python
+import json, os, time
+d = os.path.join(os.environ["LOCALAPPDATA"], "Yeep", "status")
+os.makedirs(d, exist_ok=True)
+tmp = os.path.join(d, "magictool.json.tmp")
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump({"updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+               "items": [{"label": "樣品", "value": "18 片"}]}, f, ensure_ascii=False)
+os.replace(tmp, tmp[:-4])
+```
+
+使用者可以在卡片「⋯ 更多」隱藏某個軟體的數據（例如分享螢幕時），或在「⋯」關掉全部。
+
+## 外掛
+
+放在 Yeep Hub 資料夾的 `plugins\`（「⋯」→「外掛…」→「打開外掛資料夾」；「放一個範例」會放一份給你改）。
+
+```json
+{
+  "yeep_plugin": 1,
+  "name": "實驗室連結",
+  "about": "一句話說明這個外掛做什麼",
+  "for": ["magictool", "lowtempanalysis"],
+  "actions": [
+    {"label": "儀器預約", "url": "https://…"},
+    {"label": "量測資料夾", "open": "D:\\Data"},
+    {"label": "SOP", "open": "D:\\Lab\\SOP.pdf"}
+  ],
+  "status": {"magictool": "D:\\Lab\\magictool_status.json"}
+}
+```
+
+- `for` 可以是 `"*"`（每個軟體）。
+- 外掛的 `open` 要寫**完整路徑**；`status` 指定某個軟體的即時數據從哪個檔讀（格式同上）。
+- 每張卡片最多 8 個按鈕。外掛可以在同一個視窗停用。
+
+## 給 AI
+
+AI 連線（`get_state`、`get_app`）看得到卡片上的即時數據和「自己加的」軟體；另外有 `get_health`（體檢）和 `get_activity`（動態），都只能看。
+AI 不能加軟體、不能改外掛、不能改名字或啟動參數。

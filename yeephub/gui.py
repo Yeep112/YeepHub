@@ -31,7 +31,7 @@ import tkinter.font as tkfont
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import ROOT, __version__, estimate, procs, textfix
+from . import ROOT, __version__, config, estimate, procs, textfix
 from . import hotkey as HK
 from . import jumplist, looks, media, shortcuts
 from .taskbar import set_app_id
@@ -156,6 +156,8 @@ def _day(ts):
 def card_status(v):
     """卡片的狀態：update / skipped / paused / latest / missing / dev / website / unknown。"""
     pub = v.get("published") or {}
+    if v.get("local") and not v["dev_folder"]:
+        return "local" if v["is_installed"] else "missing"
     if v["dev_folder"]:
         return "dev"
     if v["website_only"]:
@@ -682,7 +684,7 @@ class Card(tk.Frame):
                       "missing": ("muted", "還沒裝"), "skipped": ("muted", f"已略過 v{pub.get('version')}"),
                       "paused": ("muted", f"暫停到 {_day(v.get('paused_until'))}"),
                       "dev": ("info", "開發資料夾"), "website": ("info", "在網站更新"),
-                      "unknown": ("muted", "還沒檢查")}[status]
+                      "unknown": ("muted", "還沒檢查"), "local": ("info", "自己加的")}[status]
         self.chip(text, tone)
         if has_pending(v):
             self.chip(f"待收 v{v['pending']['version']}", "owner")
@@ -719,6 +721,10 @@ class Card(tk.Frame):
             fl.add(Btn(fl, self.win, "用一般視窗開", command=self.on_open_visible))
             fl.add(Btn(fl, self.win, "看紀錄", command=self.on_show_log))
             fl.add(Btn(fl, self.win, "知道了", command=self.on_clear_fail, kind="ghost"))
+        # 即時數據（v0.7.0）：軟體自己在本機寫的小檔（本月支出、最近分析的檔名…），離線也看得到
+        data = v.get("data")
+        if data:
+            r = self.draw_data(r, data, compact)
         # 位置
         loc = self.win.hub.display_folder(v["folder"]) or ""
         if compact:
@@ -874,6 +880,10 @@ class Card(tk.Frame):
                 b = self.actions.add(Btn(self.actions, self.win, "安裝到…", command=self.on_install_new))
                 if not pub or self.busy:
                     b.state(["disabled"])
+        for a in self.win.hub.actions(app):            # yeep.json 和外掛加的按鈕（v0.7.0）
+            b = Btn(self.actions, self.win, ("↗ " if a.get("url") else "▤ ") + a["label"], kind="chip",
+                    command=lambda a=a: self.win.run_action(self, a))
+            self.actions.add(b)
         if v["website_only"]:
             self.actions.add(Btn(self.actions, self.win, "前往 Tallomi 網站",
                                  command=lambda: webbrowser.open(app["published"]["website"])))
@@ -886,6 +896,33 @@ class Card(tk.Frame):
 
     def status(self, v=None):
         return card_status(v or self.v)
+
+    def draw_data(self, r, data, compact=False):
+        """即時數據那一塊：幾個「標籤 值」小方塊＋一行說明＋多久以前。"""
+        t = self.t
+        box = tk.Frame(self.body, bg=t["surface"])
+        box.grid(row=r, column=0, sticky="ew", pady=(2, 4))
+        box.columnconfigure(0, weight=1)
+        fl = Flow(box, t["surface"], hgap=6, vgap=6)
+        fl.grid(row=0, column=0, sticky="ew")
+        tones = {"good": (t["good"], t["good_bg"]), "warn": (t["warn"], t["warn_bg"]), "bad": (t["bad"], t["bad_bg"]),
+                 "info": (t["accent"], t["info_bg"])}
+        for label, value, tone in data["items"]:
+            fg, bg = tones.get(tone, (t["text"], t["surface2"]))
+            cell = tk.Frame(fl, bg=bg, padx=10, pady=4)
+            lb = tk.Label(cell, text=label, font=self.f.small, fg=t["muted"] if not tone else fg, bg=bg, anchor="w")
+            lb.wrap = False
+            lb.grid(row=0, column=0, sticky="w")
+            vl = tk.Label(cell, text=value, font=self.f.h3, fg=fg, bg=bg, anchor="w")
+            vl.wrap = False
+            vl.grid(row=1, column=0, sticky="w")
+            fl.add(cell)
+        when = ("舊資料・" if data.get("stale") else "") + (_ago(data.get("updated")) or "")
+        line = "　·　".join(x for x in (data.get("line") if not compact else "", when) if x)
+        if line:
+            self.label(box, line, "muted").grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        self.data_box = box
+        return r + 1
 
     def toggle_notes(self):
         self.notes_open = not self.notes_open
@@ -1082,8 +1119,23 @@ class Card(tk.Frame):
             items += [None, ("啟動參數…" + (f"（{args[:20]}{'…' if len(args) > 20 else ''}）" if args else ""),
                              self.on_launch_args),
                       ("看完整的開啟紀錄", self.on_show_log), ("用一般視窗開（看得到錯誤訊息）", self.on_open_visible)]
-        items += [None, ("在 GitHub 上看", lambda: webbrowser.open(f"https://github.com/{self.app['repo']}"))]
+        hidden = self.app["id"] in (self.win.hub.ui_get("card_data_hidden") or [])
+        if v.get("data") or hidden:
+            items.append(("顯示卡片上的數據" if hidden else "隱藏卡片上的數據（例如分享螢幕時）",
+                          lambda: self.win.toggle_card_data(self.app["id"], hidden)))
+        if self.app.get("repo"):
+            items += [None, ("在 GitHub 上看", lambda: webbrowser.open(f"https://github.com/{self.app['repo']}"))]
+        items.append(("這個軟體的動態", lambda: self.win.open_activity(self.app["id"])))
+        if self.app.get("local"):
+            items += [None, ("拿掉這張卡片（資料夾裡的東西不動）", self.on_remove_local)]
         return items
+
+    def on_remove_local(self):
+        if messagebox.askokcancel(self.win.hub.name, f"拿掉「{self.app['name']}」這張卡片？\n"
+                                  "只是不顯示在 Yeep Hub 裡，資料夾裡的東西都不會動。之後想加回來：「⋯」→「加入既有資料夾」。",
+                                  parent=self.win.root):
+            self.win.hub.remove_local(self.app["id"])
+            self.win.rebuild()
 
     def on_more(self):
         m = tk.Menu(self, tearoff=0)
@@ -1236,7 +1288,12 @@ class HubWindow:
         self.hotkey = None              # Ctrl+Alt+Y（只有 Windows、只在 Yeep Hub 開著時；hotkey.py）
         self._focus_job = None          # 專注模式到時間自動結束（只排一次，不輪詢）
         self.log_dlgs = []
+        self._idle_job = self._data_job = None     # 閒置休眠、視窗回到前面時讀即時數據（v0.7.0）
+        self.sleeping = False
+        self.minibar = self.plugins_dlg = self.activity_dlg = self.health_dlg = None
         self.build()
+        root.bind("<FocusIn>", self.on_focus_in, add="+")
+        root.bind("<FocusOut>", self.on_focus_out, add="+")
         root.bind("<Control-f>", lambda e: self.focus_search())
         root.bind("<Control-k>", lambda e: self.open_palette())
         if sys.platform == "darwin":
@@ -1685,15 +1742,201 @@ class HubWindow:
                  for h, name in self.FOCUS_CHOICES]
         if self.focus_active():
             focus = [("結束專注", self.focus_off), None] + focus
+        data_on = bool(self.hub.ui_get("card_data", True))
+        from . import portable
+        move = [("改回放在這台電腦…", self.on_leave_portable)] if portable.is_portable() else \
+            [("把資料放進 Yeep Hub 資料夾（整個資料夾帶著走）…", self.on_make_portable)]
+        move += [None, ("匯出設定…（換電腦用）", self.on_export), ("匯入設定…", self.on_import)]
         return [("sub", "專注模式" + ("（" + self.focus_text() + "）" if self.focus_active() else ""), focus),
+                ("迷你列（貼在螢幕邊緣）", self.open_minibar),
                 None,
+                ("加入既有資料夾…（yeep.json）", self.on_add_folder),
+                ("外掛…", self.open_plugins),
+                ("隱藏卡片上的即時數據" if data_on else "顯示卡片上的即時數據", self.toggle_all_card_data),
+                None,
+                ("動態（所有軟體發生過的事）", self.open_activity),
+                ("體檢", self.open_health),
                 ("整理空間（清掉更新用完的暫存）", self.do_housekeep),
                 None,
-                ("匯出設定…（換電腦用）", self.on_export),
-                ("匯入設定…", self.on_import),
-                None,
+                ("sub", "整包搬家、設定備份", move),
                 ("版本紀錄", self.open_versions),
-                ("打開 Yeep Hub 的資料夾", lambda: open_path(self.hub.data_dir))]
+                ("打開 Yeep Hub 的資料夾", lambda: open_path(self.hub.data_dir)),
+                ("說明：yeep.json、即時數據、外掛", self.open_dev_help)]
+
+    # ---- v0.7.0：yeep.json、外掛、即時數據、動態、體檢、迷你列、整包搬家、閒置休眠 ----
+    DEV_HELP = "https://github.com/Yeep112/YeepHub/blob/main/docs/integration.md"
+
+    def open_dev_help(self):
+        local = os.path.join(ROOT, "docs", "integration.md")
+        open_path(local) if os.path.isfile(local) else webbrowser.open(self.DEV_HELP)
+
+    def run_action(self, card, a):
+        """卡片上 yeep.json／外掛的按鈕：只打開網址、資料夾、文件（不執行程式，見 plugins.py）。"""
+        from . import plugins
+        if a.get("url"):
+            webbrowser.open(a["url"])
+            return True
+        path, why = plugins.resolve_open(a, a.get("base"))
+        if not path:
+            card.say(why, error=True)
+            return False
+        open_path(path)
+        return True
+
+    def toggle_card_data(self, aid, show):
+        self.hub.hide_card_data(aid, not show)
+        card = self.cards.get(aid)
+        if card is not None:
+            self.after_change(card)
+
+    def toggle_all_card_data(self):
+        self.hub.ui_set("card_data", not self.hub.ui_get("card_data", True))
+        self.refresh_cards()
+
+    def on_add_folder(self, path=None):
+        path = path or filedialog.askdirectory(title="選一個資料夾（裡面有 yeep.json，或是已經裝好的 Yeep 軟體）",
+                                               mustexist=True)
+        if not path:
+            return None
+        try:
+            kind, aid = self.hub.add_folder(path)
+        except Exception as e:  # noqa: BLE001 — 給使用者看原因
+            messagebox.showinfo(self.hub.name, str(e), parent=self.root)
+            return None
+        self.rebuild()
+        name = self.hub.app(aid)["name"]
+        self.show_flash(f"已加入 {name}" if kind == "local" else f"{name} 裝在這裡：已記住", force=True)
+        self.jump_to(aid)
+        return kind, aid
+
+    def open_plugins(self):
+        if getattr(self, "plugins_dlg", None) is not None:
+            self.plugins_dlg.close()
+        self.plugins_dlg = PluginsDialog(self)
+        return self.plugins_dlg
+
+    def open_activity(self, aid=None):
+        if getattr(self, "activity_dlg", None) is not None:
+            self.activity_dlg.close()
+        self.activity_dlg = ActivityDialog(self, aid)
+        return self.activity_dlg
+
+    def open_health(self):
+        if getattr(self, "health_dlg", None) is not None:
+            self.health_dlg.close()
+        self.health_dlg = HealthDialog(self)
+        return self.health_dlg
+
+    def open_minibar(self):
+        if getattr(self, "minibar", None) is not None:
+            self.minibar.top.lift()
+            return self.minibar
+        self.minibar = MiniBar(self)
+        self.root.withdraw()
+        return self.minibar
+
+    def close_minibar(self):
+        mb = getattr(self, "minibar", None)
+        self.minibar = None
+        if mb is not None:
+            mb.close()
+        try:
+            self.root.deiconify()
+            self.root.lift()
+        except tk.TclError:
+            pass
+
+    def on_make_portable(self):
+        from . import portable
+        if not messagebox.askokcancel(self.hub.name, "把 Yeep Hub 的資料（設定、釘選、圖片、上一版的備份、紀錄）複製進\n"
+                                      f"{config.portable_dir()}\n\n之後整個 Yeep Hub 資料夾複製到別的磁碟或電腦，打開就是原本的樣子。"
+                                      "\n要重新打開 Yeep Hub 才會用新的位置。", parent=self.root):
+            return None
+        try:
+            dst = portable.make_portable(self.hub.data_dir)
+        except portable.PortableError as e:
+            messagebox.showinfo(self.hub.name, str(e), parent=self.root)
+            return None
+        self.hub.log_event("portable", None, f"資料放進 {dst}")
+        self.set_notice(f"好了：資料已經複製進 {dst}。請關掉 Yeep Hub 再打開一次，之後就用這裡的資料。",
+                        [("知道了", lambda: self.set_notice(None), "secondary")])
+        return dst
+
+    def on_leave_portable(self):
+        from . import portable
+        if not messagebox.askokcancel(self.hub.name, "把資料複製回這台電腦平常的位置，YeepHubData 改名成「停用」（確認沒問題再自己刪）？",
+                                      parent=self.root):
+            return None
+        try:
+            target, old = portable.leave_portable()
+        except portable.PortableError as e:
+            messagebox.showinfo(self.hub.name, str(e), parent=self.root)
+            return None
+        self.set_notice(f"好了：資料在 {target}；舊的改名成 {old}。請關掉 Yeep Hub 再打開一次。",
+                        [("知道了", lambda: self.set_notice(None), "secondary")])
+        return target
+
+    # 閒置休眠：視窗不在前面 5 分鐘 → 停掉會動的圖片和動畫（省電、省 CPU）；回到前面再繼續。不關任何軟體。
+    IDLE_MS = 5 * 60 * 1000
+
+    def on_focus_in(self, e=None):
+        if e is not None and e.widget is not self.root:
+            return
+        if self._idle_job:
+            try:
+                self.root.after_cancel(self._idle_job)
+            except tk.TclError:
+                pass
+            self._idle_job = None
+        if self.sleeping:
+            self.wake()
+        if not self._data_job and not self._closed:
+            self._data_job = self.root.after(300, self._data_tick)
+
+    def on_focus_out(self, e=None):
+        if (e is not None and e.widget is not self.root) or self._closed or self._idle_job:
+            return
+        self._idle_job = self.root.after(self.IDLE_MS, self.sleep)
+
+    def sleep(self):
+        self._idle_job = None
+        if self._closed:
+            return
+        self.sleeping = True
+        self._stop_header_anim()
+        for card in self.cards.values():
+            if card._anim is not None:
+                card._anim.stop()
+                card._anim = None
+
+    def wake(self):
+        self.sleeping = False
+        self._draw_header()
+        for aid, card in self.cards.items():
+            if self.card_picture(aid) is not None:
+                card.queue_fit()
+
+    def _data_tick(self):
+        self._data_job = None
+        self.refresh_data()
+
+    def refresh_data(self):
+        """視窗回到前面：即時數據檔有變的卡片才重畫（各軟體剛剛可能寫了新的數據）。"""
+        if self._data_job:              # 直接呼叫時，排著的那次就不用了（同標題列的做法，第 13 條）
+            try:
+                self.root.after_cancel(self._data_job)
+            except tk.TclError:
+                pass
+            self._data_job = None
+        changed = 0
+        for aid, card in list(self.cards.items()):
+            try:
+                if self.hub.card_data_changed(card.app):
+                    card.refresh(self.hub.view(card.app))
+                    changed += 1
+            except tk.TclError:
+                pass
+        return changed
 
     def on_settings(self):
         m = tk.Menu(self.root, tearoff=0)
@@ -1778,6 +2021,27 @@ class HubWindow:
             lines += ["", "跳過："] + ["・" + x for x in res["skipped"]]
         self.set_notice("\n".join(lines), [("知道了", lambda: self.set_notice(None), "secondary")])
         return res
+
+    def health_issues(self, fresh=False):
+        """體檢結果（篩選列常常重畫：3 秒內用同一份）。"""
+        hit = getattr(self, "_health_cache", None)
+        if not fresh and hit and time.time() - hit[0] < 3:
+            return hit[1]
+        try:
+            issues = self.hub.health()
+        except Exception:  # noqa: BLE001 — 體檢壞掉不能讓畫面壞掉
+            issues = []
+        self._health_cache = (time.time(), issues)
+        return issues
+
+    def discover(self):
+        def done(_c, added, err):
+            if err or not added:
+                return
+            self.rebuild()
+            names = "、".join(self.hub.app(a)["name"] for a in added)
+            self.show_flash(f"找到新軟體，已加進來：{names}", secs=8, force=True)
+        self.run_bg(None, self.hub.discover, done)
 
     # ---- 離線時排隊的收更新（v0.6.0）----
     def check_queue(self):
@@ -1899,6 +2163,7 @@ class HubWindow:
         name_px = max(60, min(self.f.bold.measure("字" * 9), avail - 120))
         self.dock_tiles = None
         self.shelf_tiles = {}
+        self.shelf_more = {}
         r = 0
         shelves = self.shelf_apps()
         side = avail >= 760            # 寬的視窗：標題放左邊、同一行接軟體（少佔高度）；窄的放上面
@@ -1914,8 +2179,35 @@ class HubWindow:
             if items:
                 fl = Flow(d, t["bg"], hgap=10, vgap=10)
                 fl.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 8, 0))
-                self.shelf_tiles[key] = [fl.add(DockTile(fl, self, app, name_px, sub=sub, shelf=key))
-                                         for app, sub in items]
+                tiles = [DockTile(fl, self, app, name_px, sub=sub, shelf=key) for app, sub in items]
+                if key != "pins" and self._dock_w > 1:      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
+                    # 「有新版」「最近開過」只排一行（v0.7.0）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
+                    d.update_idletasks()               # 新建的格子要先算過大小，reqwidth 才準
+                    row_w = (avail - (title_w if side else 0)) - 24
+                    more_w = self.f.chip.measure("＋99 個") + 34
+                    used, keep = 0, 0
+                    for i, tile in enumerate(tiles):
+                        w = tile.winfo_reqwidth() + 10
+                        last = i == len(tiles) - 1
+                        if used + w > row_w - (0 if last else more_w):
+                            break
+                        used += w
+                        keep += 1
+                    keep = max(1, keep)
+                    for tile in tiles[keep:]:
+                        tile.destroy()
+                    tiles = tiles[:keep]
+                for tile in tiles:
+                    fl.add(tile)
+                self.shelf_tiles[key] = tiles
+                hidden = len(items) - len(tiles)
+                if hidden > 0:
+                    go = (lambda: self.set_filter("receive" if self.hub.owner_mode else "update")) \
+                        if key == "updates" else self.open_palette
+                    more = Btn(fl, self, f"＋{hidden} 個", kind="chip", command=go)
+                    more.configure(pady=12)
+                    fl.add(more)
+                    self.shelf_more[key] = more
                 if key == "pins":
                     self.dock_tiles = fl
             else:
@@ -2203,6 +2495,12 @@ class HubWindow:
         self.filters.add(Btn(self.filters, self, "排序：常用的在前" if self.sort == "used" else "排序：名稱",
                              kind="chip", command=self.toggle_sort))
         self.filters.add(Btn(self.filters, self, "☰ 版本紀錄", kind="chip", command=self.open_versions))
+        issues = self.health_issues()
+        self.health_btn = Btn(self.filters, self, ("♥ 體檢：全部正常" if not issues else f"♥ 體檢：{len(issues)} 個要注意"),
+                              kind="chip", command=self.open_health)
+        if issues:
+            self.health_btn.configure(fg=self.t["warn"])
+        self.filters.add(self.health_btn)
         self.filters.add(Btn(self.filters, self, "⌘ 指令　Ctrl+K", kind="chip", command=self.open_palette))
 
     def set_filter(self, key):
@@ -2342,6 +2640,11 @@ class HubWindow:
              "keys": "focus 專注 安靜 勿擾 quiet", "hint": self.focus_text(),
              "run": self.focus_off if self.focus_active() else (lambda: self.focus_on(2))},
             {"text": "整理空間", "keys": "clean 清理 暫存 空間 cleanup", "hint": "", "run": self.do_housekeep},
+            {"text": "加入既有資料夾…", "keys": "add folder yeep.json 加入 資料夾 locate", "hint": "", "run": self.on_add_folder},
+            {"text": "動態", "keys": "activity history timeline 動態 紀錄 發生", "hint": "", "run": self.open_activity},
+            {"text": "體檢", "keys": "health doctor check 體檢 問題 健康", "hint": "", "run": self.open_health},
+            {"text": "迷你列", "keys": "mini dock bar 迷你 邊緣 小工具列", "hint": "", "run": self.open_minibar},
+            {"text": "外掛…", "keys": "plugin extension 外掛 擴充", "hint": "", "run": self.open_plugins},
             {"text": "匯出設定…", "keys": "export backup 匯出 備份 設定", "hint": "", "run": self.on_export},
             {"text": "匯入設定…", "keys": "import restore 匯入 還原 設定", "hint": "", "run": self.on_import},
             {"text": "精簡排法" if not self.compact else "完整排法", "keys": "compact view 排法 精簡 完整", "hint": "",
@@ -2384,15 +2687,19 @@ class HubWindow:
         for card in self.cards.values():
             if card._anim is not None:
                 card._anim.stop()
-        for dlg in list(self.log_dlgs):
-            dlg.close()
-        for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job):
+        for dlg in list(self.log_dlgs) + [self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar]:
+            if dlg is not None:
+                dlg.close()
+        self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = None
+        for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
+                    self._idle_job, self._data_job):
             if job:
                 try:
                     self.root.after_cancel(job)
                 except Exception:  # noqa: BLE001
                     pass
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
+        self._idle_job = self._data_job = None
 
     def show_status(self, errors=None):
         self.errors = errors
@@ -2446,6 +2753,7 @@ class HubWindow:
                     continue
                 if item[0] == "openfail":
                     _, card, code, log = item
+                    self.hub.mark_open_failed(card.app["id"], code)
                     if card.winfo_exists():
                         card.fail = {"code": code, "log": log, "tail": procs.tail(log) if log else ""}
                         card.say(f"{card.app['name']} 沒有開起來", error=True)
@@ -2651,7 +2959,7 @@ def columns_for(avail, compact):
 PERM_TEXT = {"read": "只能看", "ask": "可以操作（每次先問我）", "write": "可以操作（不用問）"}
 AI_TOOL_TEXT = {"get_state": "看畫面", "get_app": "看軟體詳細資料", "get_receive_log": "看收更新紀錄",
                 "get_open_log": "看開啟紀錄", "check_updates": "檢查更新", "open_app": "開啟",
-                "receive_update": "收更新"}
+                "receive_update": "收更新", "get_health": "看體檢", "get_activity": "看動態"}
 
 
 class AiDialog:
@@ -3152,6 +3460,383 @@ class LogDialog:
         self.find = None
 
 
+class _Dialog:
+    """小視窗的共同部分：標題、說明、可以捲動的內容、底下一排按鈕。"""
+
+    def __init__(self, win, title, size="640x520", attr=None):
+        self.win, self.attr = win, attr
+        root, t, f = win.root, win.t, win.f
+        self.t, self.f = t, f
+        self.top = top = tk.Toplevel(root, bg=t["surface"])
+        top.title(f"{win.hub.name}：{title}")
+        top.transient(root)
+        top.geometry(size)
+        top.minsize(380, 260)
+        top.columnconfigure(0, weight=1)
+        top.rowconfigure(2, weight=1)
+        top.protocol("WM_DELETE_WINDOW", self.close)
+        top.bind("<Escape>", lambda e: self.close())
+        tk.Label(top, text=title, font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
+            row=0, column=0, sticky="ew", padx=18, pady=(16, 2))
+        self.sub = tk.Label(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
+                            wraplength=560)
+        self.sub.grid(row=1, column=0, sticky="ew", padx=18)
+        # 自己的捲動區（不用 ScrollFrame：它的滾輪是 bind_all，會搶走主視窗的滾輪）
+        box = tk.Frame(top, bg=t["surface"])
+        box.grid(row=2, column=0, sticky="nsew", padx=(12, 4), pady=(8, 0))
+        box.columnconfigure(0, weight=1)
+        box.rowconfigure(0, weight=1)
+        self.canvas = tk.Canvas(box, highlightthickness=0, bd=0, bg=t["surface"])
+        bar = ttk.Scrollbar(box, orient="vertical", command=self.canvas.yview, style="Hub.Vertical.TScrollbar")
+        self.inner = tk.Frame(self.canvas, bg=t["surface"])
+        self._win_id = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=bar.set)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        bar.grid(row=0, column=1, sticky="ns")
+        self.inner.columnconfigure(0, weight=1)
+        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win_id, width=e.width))
+        top.bind("<MouseWheel>", lambda e: self._wheel(-1 if e.delta > 0 else 1))
+        top.bind("<Button-4>", lambda e: self._wheel(-1))
+        top.bind("<Button-5>", lambda e: self._wheel(1))
+        self.foot = Flow(top, t["surface"])
+        self.foot.grid(row=3, column=0, sticky="ew", padx=18, pady=12)
+
+    def _wheel(self, step):
+        try:
+            if self.canvas.yview() != (0.0, 1.0):
+                self.canvas.yview_scroll(step * 3, "units")
+        except tk.TclError:
+            pass
+        return "break"
+
+    def clear(self):
+        for w in self.inner.winfo_children():
+            w.destroy()
+
+    def row_frame(self, r, bg=None):
+        fr = tk.Frame(self.inner, bg=bg or self.t["surface"], padx=10, pady=8)
+        fr.grid(row=r, column=0, sticky="ew", padx=4, pady=2)
+        fr.columnconfigure(1, weight=1)
+        return fr
+
+    def close(self):
+        if self.attr and getattr(self.win, self.attr, None) is self:
+            setattr(self.win, self.attr, None)
+        try:
+            self.top.destroy()
+        except tk.TclError:
+            pass
+
+
+class ActivityDialog(_Dialog):
+    """動態（v0.7.0）：所有軟體發生過的事（打開、更新、還原、收更新、整理空間、加軟體），依日子分組；可以只看一個軟體。"""
+
+    KIND_ICON = {"open": "▶", "update": "↑", "rollback": "↶", "receive": "✦", "clean": "♻", "add": "＋",
+                 "remove": "－", "folder": "▤", "openfail": "!", "portable": "⇄"}
+
+    def __init__(self, win, aid=None):
+        super().__init__(win, "動態", "620x560", attr="activity_dlg")
+        self.aid = aid
+        self.chips = Flow(self.top, self.t["surface"])
+        self.chips.grid(row=1, column=0, sticky="ew", padx=18, pady=(4, 0))
+        self.sub.grid_remove()
+        self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
+        self.show(aid)
+
+    def show(self, aid=None):
+        self.aid = aid
+        win, t, f = self.win, self.t, self.f
+        self.chips.clear()
+        self.chips.add(Btn(self.chips, win, "全部", kind="chip_on" if not aid else "chip", command=lambda: self.show(None)))
+        seen = []
+        for e in win.hub.events():
+            if e.get("app") and e["app"] not in seen:
+                seen.append(e["app"])
+        for a in seen[:8]:
+            try:
+                nm = win.hub.app(a)["name"]
+            except KeyError:
+                continue
+            self.chips.add(Btn(self.chips, win, nm, kind="chip_on" if aid == a else "chip",
+                               command=lambda a=a: self.show(a)))
+        self.clear()
+        evs = win.hub.events(aid)
+        if not evs:
+            tk.Label(self.inner, text="還沒有動態。打開、更新、收更新、整理空間之後，這裡會一天一天記下來（只存在這台電腦）。",
+                     font=f.body, fg=t["muted"], bg=t["surface"], wraplength=520, justify="left").grid(
+                row=0, column=0, sticky="ew", padx=8, pady=12)
+            return 0
+        r, day = 0, None
+        for e in evs[:200]:
+            d = _day(e.get("t"))
+            if d != day:
+                day = d
+                today = _day(time.time())
+                tk.Label(self.inner, text="今天" if d == today else d, font=f.h3, fg=t["sub"], bg=t["surface"],
+                         anchor="w").grid(row=r, column=0, sticky="ew", padx=8, pady=(10 if r else 2, 2))
+                r += 1
+            fr = tk.Frame(self.inner, bg=t["surface"])
+            fr.grid(row=r, column=0, sticky="ew", padx=8)
+            fr.columnconfigure(2, weight=1)
+            tk.Label(fr, text=time.strftime("%H:%M", time.localtime(float(e.get("t", 0)))), font=f.small,
+                     fg=t["muted"], bg=t["surface"], width=6, anchor="w").grid(row=0, column=0, sticky="nw")
+            kind = e.get("kind", "")
+            col = {"openfail": t["bad"], "update": t["good"], "receive": t["owner"], "rollback": t["warn"]}.get(
+                kind, t["accent"])
+            tk.Label(fr, text=self.KIND_ICON.get(kind, "•"), font=f.bold, fg=col, bg=t["surface"], width=2).grid(
+                row=0, column=1, sticky="nw")
+            name = ""
+            if e.get("app"):
+                try:
+                    name = win.hub.app(e["app"])["name"] + "　"
+                except KeyError:
+                    name = e["app"] + "　"
+            tk.Label(fr, text=name + e.get("text", ""), font=f.body, fg=t["text"], bg=t["surface"], anchor="w",
+                     justify="left", wraplength=470).grid(row=0, column=2, sticky="ew", pady=2)
+            r += 1
+        return len(evs)
+
+
+class HealthDialog(_Dialog):
+    """體檢（v0.7.0）：每個軟體現在有沒有要注意的地方（資料夾不見、找不到啟動檔、上次沒開起來、磁碟快滿…），旁邊直接給修的按鈕。"""
+
+    def __init__(self, win):
+        super().__init__(win, "體檢", "640x480", attr="health_dlg")
+        self.foot.add(Btn(self.foot, win, "重新檢查", command=self.show, kind="primary"))
+        self.foot.add(Btn(self.foot, win, "整理空間", command=win.do_housekeep))
+        self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
+        self.show()
+
+    def show(self):
+        win, t, f = self.win, self.t, self.f
+        self.issues = issues = win.health_issues(fresh=True)
+        self.clear()
+        n_apps = len([a for a in win.hub.apps(include_hub=False)])
+        self.sub.configure(text=f"看了 {n_apps} 個軟體：" + ("都沒問題。" if not issues else f"{len(issues)} 個地方要注意。")
+                           + "只看這台電腦上的檔案，不連網。")
+        if not issues:
+            tk.Label(self.inner, text="♥ 全部正常", font=f.h2, fg=t["good"], bg=t["surface"]).grid(
+                row=0, column=0, sticky="w", padx=8, pady=16)
+        for i, it in enumerate(issues):
+            bad = it["level"] == "bad"
+            fr = self.row_frame(i, t["bad_bg"] if bad else t["warn_bg"])
+            tk.Label(fr, text="✗" if bad else "!", font=f.h3, fg=t["bad"] if bad else t["warn"],
+                     bg=fr.cget("bg"), width=2).grid(row=0, column=0, rowspan=2, sticky="n")
+            tk.Label(fr, text=it["name"], font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
+                row=0, column=1, sticky="w")
+            tk.Label(fr, text=it["text"], font=f.body, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
+                     wraplength=380).grid(row=1, column=1, sticky="w")
+            label, fn = self.fix(it)
+            if label:
+                Btn(fr, win, label, command=fn).grid(row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
+        win.draw_filters()
+        return issues
+
+    def fix(self, it):
+        win, aid = self.win, it.get("app")
+        card = win.cards.get(aid) if aid else None
+        if it["fix"] == "folder" and card is not None:
+            return "選資料夾…", lambda: (card.on_choose_folder(), self.show())
+        if it["fix"] == "log" and card is not None:
+            return "看紀錄", card.on_show_log
+        if it["fix"] == "yeepjson":
+            return "說明", win.open_dev_help
+        if card is not None:
+            return "跳到卡片", lambda: (self.close(), win.jump_to(aid))
+        return None, None
+
+
+class PluginsDialog(_Dialog):
+    """外掛（v0.7.0）：plugins 資料夾裡的 JSON；只能加按鈕（網址、資料夾、文件）和指定即時數據檔，不能執行程式。"""
+
+    def __init__(self, win):
+        super().__init__(win, "外掛", "640x480", attr="plugins_dlg")
+        self.sub.configure(text="外掛是 Yeep Hub 資料夾裡 plugins\\ 的 JSON 檔：幫卡片加按鈕（打開網址、資料夾、文件）、"
+                                "指定即時數據從哪個檔讀。外掛不能執行程式，也不能刪檔。")
+        self.foot.add(Btn(self.foot, win, "打開外掛資料夾", command=self.open_folder, kind="primary"))
+        self.foot.add(Btn(self.foot, win, "放一個範例", command=self.example))
+        self.foot.add(Btn(self.foot, win, "重新讀取", command=self.reload))
+        self.foot.add(Btn(self.foot, win, "說明", command=win.open_dev_help, kind="ghost"))
+        self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
+        self.show()
+
+    def show(self):
+        win, t, f = self.win, self.t, self.f
+        self.clear()
+        off = set(win.hub.ui_get("plugins_off", []))
+        rows = win.hub.plugins_all
+        if not rows:
+            tk.Label(self.inner, text="還沒有外掛。按「放一個範例」看看長什麼樣子，改成你自己的連結後按「重新讀取」。",
+                     font=f.body, fg=t["muted"], bg=t["surface"], wraplength=520, justify="left").grid(
+                row=0, column=0, sticky="ew", padx=8, pady=12)
+        self.vars = {}
+        for i, (name, p, err) in enumerate(rows):
+            fr = self.row_frame(i, t["surface2"])
+            var = tk.BooleanVar(self.top, value=name not in off and p is not None)
+            self.vars[name] = var
+            cb = tk.Checkbutton(fr, variable=var, bg=fr.cget("bg"), activebackground=fr.cget("bg"),
+                                command=lambda n=name, v=var: self.toggle(n, v.get()))
+            cb.grid(row=0, column=0, rowspan=2, sticky="n")
+            if p is None:
+                cb.configure(state="disabled")
+            title = (p or {}).get("name") or name
+            tk.Label(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
+                row=0, column=1, sticky="w")
+            if p is None:
+                desc = f"{name}：{err}"
+            else:
+                target = "每個軟體" if p["for"] == "*" else "、".join(p["for"])
+                desc = f"{name}　·　給 {target}　·　{len(p['actions'])} 個按鈕" + \
+                       (f"　·　即時數據 {len(p['status'])} 個" if p["status"] else "") + \
+                       (f"\n{p['about']}" if p.get("about") else "")
+            tk.Label(fr, text=desc, font=f.small, fg=t["bad"] if p is None else t["muted"], bg=fr.cget("bg"),
+                     anchor="w", justify="left", wraplength=480).grid(row=1, column=1, sticky="w")
+        return len(rows)
+
+    def toggle(self, name, on):
+        self.win.hub.set_plugin(name, on)
+        self.win.refresh_cards()
+
+    def reload(self):
+        self.win.hub.reload_plugins()
+        self.win.refresh_cards()
+        self.show()
+
+    def example(self):
+        path = self.win.hub.make_example_plugin()
+        self.reload()
+        open_path(os.path.dirname(path))
+
+    def open_folder(self):
+        from . import plugins
+        d = plugins.folder(self.win.hub.data_dir)
+        os.makedirs(d, exist_ok=True)
+        open_path(d)
+
+
+class MiniBar:
+    """迷你列（v0.7.0，學 Command Palette 的 Dock）：主視窗收起來，螢幕右邊一條細細的工具列，只放常用的軟體和狀態。
+    滑鼠碰到才展開，離開就縮回一條線；點圖示打開軟體，點最上面的 ▣ 回到完整的 Yeep Hub。"""
+
+    THIN = 6
+    WIDE = 64
+
+    def __init__(self, win, side="right"):
+        self.win, self.side = win, side
+        t = win.t
+        self.top = top = tk.Toplevel(win.root, bg=t["grad"][0])
+        top.title(f"{win.hub.name} 迷你列")
+        try:
+            top.overrideredirect(True)
+            top.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        self.expanded = True
+        self._job = None
+        self.frame = tk.Frame(top, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"])
+        self.frame.pack(fill="both", expand=True)
+        self.strip = tk.Frame(top, bg=t["accent"], width=self.THIN)
+        top.bind("<Enter>", lambda e: self.expand())
+        top.bind("<Leave>", self._on_leave)
+        self.build()
+        self.expand()
+        self._job = top.after(2500, self.collapse)          # 一開始展開給你看，2.5 秒後縮成一條線
+
+    def items(self):
+        hub = self.win.hub
+        pins = [p for p in self.win.pins if self._has(p)]
+        rest = [a for a in hub.recent(6) if a not in pins and self._has(a)]
+        return (pins + rest)[:12]
+
+    def _has(self, aid):
+        try:
+            self.win.hub.app(aid)
+            return True
+        except KeyError:
+            return False
+
+    def build(self):
+        win, t = self.win, self.win.t
+        for w in self.frame.winfo_children():
+            w.destroy()
+        home = tk.Label(self.frame, text="▣", font=win.f.h2, fg=t["accent"], bg=t["surface"], cursor="hand2")
+        home.pack(pady=(8, 4))
+        home.bind("<ButtonRelease-1>", lambda e: win.close_minibar())
+        self.tiles = []
+        for aid in self.items():
+            app = win.hub.app(aid)
+            icon = win.img.fit(icon_of(app), 32)
+            lbl = tk.Label(self.frame, bg=t["surface"], cursor="hand2", bd=0)
+            if icon is not None:
+                lbl.configure(image=icon)
+            else:
+                lbl.configure(text=app["name"][:1], font=win.f.h3, fg="#ffffff", bg=app.get("color") or t["accent"],
+                              width=2)
+            lbl.pack(pady=4)
+            lbl.bind("<ButtonRelease-1>", lambda e, a=aid: self.open(a))
+            lbl.bind("<Enter>", lambda e, n=app["name"]: self.tip.configure(text=n))
+            self.tiles.append((aid, lbl))
+        n_up = sum(1 for a in win.hub.apps() if card_status(win.hub.view(a)) == "update")
+        self.dot = tk.Label(self.frame, text=f"↑{n_up}" if n_up else "✓", font=win.f.chip,
+                            fg=t["warn"] if n_up else t["good"], bg=t["surface"])
+        self.dot.pack(pady=(6, 2))
+        self.tip = tk.Label(self.frame, text="", font=win.f.small, fg=t["muted"], bg=t["surface"], wraplength=self.WIDE - 6)
+        self.tip.pack(pady=(0, 8))
+        self.place()
+
+    def place(self):
+        top = self.top
+        top.update_idletasks()
+        sw, sh = top.winfo_screenwidth(), top.winfo_screenheight()
+        h = min(sh - 80, max(220, self.frame.winfo_reqheight()))
+        w = self.WIDE if self.expanded else self.THIN
+        x = sw - w if self.side == "right" else 0
+        top.geometry(f"{w}x{h}+{x}+{max(0, (sh - h) // 2)}")
+
+    def expand(self):
+        self._cancel()
+        if not self.expanded:
+            self.expanded = True
+            self.strip.pack_forget()
+            self.frame.pack(fill="both", expand=True)
+            self.place()
+
+    def collapse(self):
+        self._cancel()                  # 直接呼叫時把排著的那次也取消（第 13 條）
+        if self.expanded:
+            self.expanded = False
+            self.frame.pack_forget()
+            self.strip.pack(fill="both", expand=True)
+            self.place()
+
+    def _on_leave(self, e=None):
+        self._cancel()
+        try:
+            self._job = self.top.after(700, self.collapse)
+        except tk.TclError:
+            pass
+
+    def _cancel(self):
+        if self._job:
+            try:
+                self.top.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
+
+    def open(self, aid):
+        self.win.dock_open(aid)
+        self.tip.configure(text="打開中…")
+
+    def close(self):
+        self._cancel()
+        try:
+            self.top.destroy()
+        except tk.TclError:
+            pass
+
+
 def ask_running(win, name):
     """軟體正開著：關掉並更新 / 下次開啟時更新 / 取消。回傳 "close" / "next" / None。"""
     root, t, f = win.root, win.t, win.f
@@ -3239,6 +3924,7 @@ def main(argv=None, hub=None):
     root.after(300, lambda: win.start_refresh(auto=True))
     if hub.housekeep_due():              # 定期整理空間：打開時、離上次超過一天才做（v0.6.0）
         root.after(1500, lambda: win.do_housekeep(auto=True))
+    root.after(2500, win.discover)          # 旁邊有新的 yeep.json 軟體就自動加進來（v0.7.0；只看一層，很快）
     root.mainloop()
     return 0
 
@@ -3379,6 +4065,20 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                                                                    "-log.png"), dlg.top)
                             if dlg is not None:
                                 dlg.close()
+                            # v0.7.0：動態、體檢、外掛、迷你列都打得開、關得掉
+                            for opener in (win.open_activity, win.open_health, win.open_plugins):
+                                d2 = opener()
+                                _pump(root)
+                                if shot_dir:
+                                    _shot(root, os.path.join(shot_dir, f"{'owner' if owner_mode else 'user'}-{theme}-"
+                                                                       f"{opener.__name__}.png"), d2.top)
+                                d2.close()
+                            mb = win.open_minibar()
+                            _pump(root)
+                            if not mb.tiles and hub.pins():
+                                problems.append(f"{theme}：迷你列沒有常用的軟體")
+                            win.close_minibar()
+                            _pump(root)
                         if scale == 1.25:
                             win.focus_off()
                             hub.unqueue_receive(first.app["id"])

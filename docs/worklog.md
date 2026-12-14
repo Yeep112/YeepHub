@@ -10,6 +10,38 @@
 
 ---
 
+## v0.7.0（2026-12-14）— yeep.json 和加入既有資料夾、卡片即時數據、外掛、動態、體檢、迷你列、整包搬家、閒置休眠｜狀態：已推 pending
+
+接在 v0.6.0（pending 229ba22）後面，同一個對話（使用者 12/14 要求把比較表裡沒做的全部做完：#3、#5、#15、#17、#20、#21，再加一般整合平台沒有的功能）。
+沒推 `claim/v0.7.0`（同 v0.6.0 的原因）。
+
+- **yeep.json**（新檔 `localapps.py`，CLAUDE.md 第 28 條）：`read`／`validate`／`to_app`／`example`／`candidates`。
+  `Hub.reload_local`、`add_folder`（id 跟 apps.json 一樣 → `set_folder`；認不出 yeep.json 時看是不是已知軟體裝在那裡）、`remove_local`、`discover`
+  （打開 2.5 秒後在背景找一次已知資料夾旁邊一層）。自己加的軟體 `published.kind = local`：`refresh` 跳過、卡片寫「自己加的」、`card_status` 多 `local`。
+  `Hub.apps()` 加上自己加的；`app()` 找不到 apps.json 的再找自己加的；`rename` 改用 `_base_app`。
+  `tools/make_yeep_json.py` 產生各軟體的 yeep.json；repo 根目錄放一份 Yeep Hub 自己的（`tests` 檢查跟 apps.json 一致）。
+- **即時數據**（新檔 `status.py`，第 29 條）：`Reader`（mtime 快取）、`parse`（限制個數和字數、7 天算舊資料）、`write`（給各軟體的範例）。
+  `Hub.card_data`（可以全部關、每個軟體隱藏）、`card_data_changed`；卡片 `Card.draw_data`；視窗 `<FocusIn>` → `refresh_data`（有變的才重畫）。
+  示範資料寫了 Tallomi、Magic Tool、LowTempAnalysis 三份（`demo.make`），`tests/__init__.py` 設 `YEEPHUB_STATUS_DIR`。
+- **外掛**（新檔 `plugins.py`）：`plugins\*.json`，`clean_actions`（https、資料夾、文件）、`resolve_open`（程式檔不行）、`for_app`；
+  `Hub.reload_plugins`／`set_plugin`／`make_example_plugin`／`actions`；`PluginsDialog`（停用、放範例、重新讀取、打開資料夾）。卡片按鈕 `run_action`。
+- **動態**（`Hub.log_event`／`events`，第 30 條）：open、openfail、update、rollback、receive、clean、add、remove、folder、portable；`ActivityDialog`（依日子分組、依軟體篩選）。
+- **體檢**（`Hub.health`、`HubWindow.health_issues` 3 秒快取）：資料夾不見、找不到啟動檔、上次沒開起來（`mark_open_failed`，打開成功就清掉）、
+  讀不到版本號、磁碟剩不到 500 MB、排好的更新檔不見、yeep.json 壞掉；篩選列「♥ 體檢」、`HealthDialog`（選資料夾、看紀錄、跳到卡片）。
+- **整包搬家**（新檔 `portable.py`，第 31 條）：`make_portable`（複製、不搬 downloads、state.json 裡的路徑改成新的、拿掉 staged）、`leave_portable`；
+  `config.data_dir` 先看 `YeepHubData\`；`.gitignore` 加 `/YeepHubData*/`；開發資料夾不能用。
+- **迷你列**（`MiniBar`，第 32 條）：主視窗 `withdraw`，overrideredirect＋topmost 的細條，碰到展開（64 px）、離開 0.7 秒縮回（6 px）；常用＋最近開過最多 12 個。
+- **閒置休眠**：`<FocusOut>` 5 分鐘（`IDLE_MS`）→ `sleep()` 停標題列和卡片的 GIF；`<FocusIn>` → `wake()`。
+- **首頁兩列只排一行**：「有新版」「最近開過」放不下的收成「＋N 個」（`shelf_more`；`d.update_idletasks()` 後量 reqwidth 才準）；常用列照舊可以換行。
+- **標題列「⋯」**：迷你列、加入既有資料夾、外掛、即時數據開關、動態、體檢、整包搬家子選單、說明（docs/integration.md）。指令面板也加了這些。
+- **AI**：`get_state`／`get_app` 多 `card_data`、`added_by_user`、`focus_mode`；新的只看工具 `get_health`、`get_activity`。
+- **小視窗 `_Dialog`**（第 33 條）：自己的捲動（滾輪綁在小視窗上），不用 `ScrollFrame`（bind_all 會搶主視窗的滾輪）。
+- 修 v0.6.0 寫法留下的同一種問題：`refresh_data`、`MiniBar.collapse` 直接呼叫時也取消排著的那次；`tests/test_v070.py` 每個視窗測試關掉後檢查沒有留下排著的工作。
+- 自我測試：100% 那一輪多開動態、體檢、外掛、迷你列。
+- 文件：新檔 `docs/integration.md`（yeep.json、即時數據、外掛的格式）、README「v0.7.0 新增」、CLAUDE.md 第 28–33 條。
+- 測試：新檔 `tests/test_v070.py`（25 項）。
+- 還沒做：各軟體自己的 repo 放 yeep.json、寫即時數據（要各軟體出新版；Yeep Hub 這邊已經準備好）。
+
 ## v0.6.0（2026-12-14）— 專注模式、改名字和圖示、啟動參數、完整開啟紀錄、設定備份、定期整理空間、離線排隊收更新｜狀態：已推 pending
 
 使用者提的（2026-12-14）：「下一步可以改進的」8 項全做＋「市面整合平台優缺點比較」對照表裡還沒做的（#10、#14、#19 補完，#7、#16、#17 這版做；

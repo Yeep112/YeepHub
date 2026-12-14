@@ -11,3 +11,5 @@ credentials.json
 token.json
 *.db
 release_signing_key.txt
+# 整包搬家模式的資料（設定、圖片、備份）永遠不進 repo
+/YeepHubData*/

@@ -82,17 +82,35 @@ def expand(path):
     return os.path.normpath(os.path.expanduser(os.path.expandvars(path)))
 
 
+PORTABLE_DIR = "YeepHubData"
+
+
+def portable_dir(root=None):
+    """「整包搬家」模式（v0.7.0）：程式資料夾旁邊有 YeepHubData 資料夾就把資料放在那裡（整個資料夾搬到別台電腦、別的磁碟都帶著走）。"""
+    return os.path.join(root or ROOT, PORTABLE_DIR)
+
+
 def data_dir():
-    """Yeep Hub 在這台電腦的資料夾（快取、略過的版本、上一版的備份、計時紀錄）。測試用 YEEPHUB_DATA 換位置。"""
+    """Yeep Hub 在這台電腦的資料夾（快取、略過的版本、上一版的備份、計時紀錄）。測試用 YEEPHUB_DATA 換位置；
+    程式資料夾裡有 YeepHubData 資料夾時用它（整包搬家模式）。"""
     env = os.environ.get("YEEPHUB_DATA")
     if env:
         base = env
-    elif sys.platform.startswith("win"):
+    elif os.path.isdir(portable_dir()):
+        base = portable_dir()
+    else:
+        base = default_data_dir()
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def default_data_dir():
+    """平常的位置（不是整包搬家模式時）。"""
+    if sys.platform.startswith("win"):
         base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "YeepHub")
     elif sys.platform == "darwin":
         base = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "YeepHub")
     else:
         base = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local",
                                                                                "share"), "YeepHub")
-    os.makedirs(base, exist_ok=True)
     return base

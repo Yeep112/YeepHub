@@ -229,12 +229,14 @@ class HomeWindowTest(unittest.TestCase):
             demo.cleanup(d2)
 
     def test_update_tile_jumps_to_card(self):
-        tile = next(t for t in self.win.shelf_tiles["updates"] if t.app["id"] == "magpie")
+        # v0.7.0 起這一列只排一行（放不下的收成「＋N 個」）：用排得進去的第一個軟體（不同字型寬度不同）
+        tile = self.win.shelf_tiles["updates"][0]
+        aid = tile.app["id"]
         with unittest.mock.patch.object(self.win, "open_app") as op:
             tile.on_click()
             op.assert_not_called()
         self.gui._pump(self.root, 3)
-        self.assertTrue(self.win.cards["magpie"].winfo_ismapped())
+        self.assertTrue(self.win.cards[aid].winfo_ismapped())
 
     def test_palette(self):
         win = self.win

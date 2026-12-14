@@ -64,7 +64,12 @@ def app_state(win, app, detail=False):
            "checked_at": _when(v.get("checked_at")),
            "busy": bool(card is not None and card.busy),
            "activity": (card.activity if card is not None else None) or None,
-           "card_message": _card_text(card) if card is not None else ""}
+           "card_message": _card_text(card) if card is not None else "",
+           "added_by_user": bool(app.get("local"))}
+    data = v.get("data")
+    if data:
+        out["card_data"] = {"items": [{"label": a, "value": b} for a, b, _t in data["items"]], "line": data.get("line"),
+                            "updated": _when(data.get("updated")), "stale": data.get("stale")}
     if card is not None:
         out["open_button"] = bool(card.open_btn is not None and not card.open_btn.instate(["disabled"]))
     if v.get("owner"):
@@ -103,6 +108,7 @@ def state(win):
     from .. import __version__
     return {"hub": hub.name, "version": __version__,
             "owner_computer": bool(hub.ai_owner), "status_line": _safe(lambda: win.status.cget("text")),
+            "focus_mode": _safe(win.focus_text) or None,
             "apps": [app_state(win, a) for a in hub.apps()]}
 
 
@@ -146,6 +152,31 @@ def t_open_log(ctx, args):
         n = max(5, min(200, int(args.get("lines") or 40)))
         text = procs.tail(path, n)
         return text or f"{app['name']} 還沒有開啟紀錄（從 Yeep Hub 打開過一次之後才有），或紀錄是空的。"
+    return _text(ctx.main(go))
+
+
+def t_health(ctx, args):
+    def go():
+        issues = ctx.win.health_issues(fresh=True)
+        if not issues:
+            return "體檢：全部正常（只看這台電腦上的檔案）。"
+        return [{"app": i["name"], "level": "要修" if i["level"] == "bad" else "要注意", "problem": i["text"]}
+                for i in issues]
+    return _text(ctx.main(go))
+
+
+def t_activity(ctx, args):
+    def go():
+        aid = _find(ctx, args)["id"] if args.get("app_id") else None
+        n = max(5, min(100, int(args.get("limit") or 30)))
+        rows = []
+        for e in ctx.hub.events(aid)[:n]:
+            try:
+                name = ctx.hub.app(e["app"])["name"] if e.get("app") else None
+            except KeyError:
+                name = e.get("app")
+            rows.append({"at": _when(e.get("t")), "app": name, "what": e.get("text"), "kind": e.get("kind")})
+        return rows or "還沒有動態。"
     return _text(ctx.main(go))
 
 
@@ -212,6 +243,12 @@ TOOLS = {
                      "schema": _schema(dict(APP_ID, lines={"type": "integer", "description": "最後幾行（預設 40）"}),
                                        ["app_id"]),
                      "desc": "一個軟體上次從 Yeep Hub 打開時的輸出紀錄最後幾行（打不開時看錯誤訊息）。"},
+    "get_health": {"perm": "read", "run": t_health, "schema": _schema(),
+                   "desc": "體檢：每個軟體現在有沒有要注意的地方（資料夾不見、找不到啟動檔、上次沒開起來、磁碟快滿、yeep.json 寫錯）。"},
+    "get_activity": {"perm": "read", "run": t_activity,
+                     "schema": _schema({"app_id": dict(APP_ID["app_id"], description="只看這個軟體（可以不填）"),
+                                        "limit": {"type": "integer", "description": "幾筆（預設 30）"}}),
+                     "desc": "動態：最近打開、更新、還原、收更新、整理空間、加軟體的紀錄（新的在前）。"},
     "check_updates": {"perm": "read", "run": t_check_updates, "schema": _schema(),
                       "desc": "按「檢查更新」，到 GitHub 看各軟體有沒有新版（不會下載、不會安裝）。"},
     "open_app": {"perm": "write", "run": t_open_app, "schema": _schema(APP_ID, ["app_id"]),

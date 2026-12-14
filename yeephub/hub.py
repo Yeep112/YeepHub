@@ -12,7 +12,7 @@ import os
 import tempfile
 import time
 
-from . import config, estimate, fsutil, installer, owner, procs, sources
+from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, sources, status
 from .net import Net, NetError
 from .store import Store
 from .yeep_core import netstate
@@ -24,7 +24,7 @@ class HubError(Exception):
 
 class Hub:
     def __init__(self, cfg=None, store=None, net=None, inst=None, platform=None, exists=None, proc_runner=None,
-                 offline_mode=None):
+                 offline_mode=None, status_dir=None):
         self.cfg = cfg or config.load()
         self.store = store or Store()
         self.net = net or Net(user_agent="YeepHub")
@@ -36,6 +36,12 @@ class Hub:
         self._offline_mode = offline_mode
         self.later = set()                  # 「稍後」：這次打開 Yeep Hub 不再提醒
         self.last_offline = False
+        self.status = status.Reader(status_dir)          # 卡片上的即時數據（v0.7.0）
+        self._local = {}                                  # 自己加的軟體（yeep.json）：{id: app}
+        self.local_errors = {}                            # {資料夾: 為什麼讀不了}
+        self.plugins = []
+        self.reload_local()
+        self.reload_plugins()
         self.owners = {a["id"]: owner.detect(a, self.exists) for a in self.apps()}
         self._ai_owner = None
 
@@ -46,11 +52,240 @@ class Hub:
 
     def apps(self, include_hub=True):
         out = config.apps(self.cfg, include_hub)
+        known = {a["id"] for a in out}
+        out = out + [a for aid, a in self._local.items() if aid not in known]
         cus = self.store.section("custom")
         return [self._overlay(a, cus.get(a["id"])) for a in out] if cus else out
 
     def app(self, app_id):
-        return self._overlay(config.find(self.cfg, app_id), self.store.section("custom").get(app_id))
+        try:
+            base = config.find(self.cfg, app_id)
+        except KeyError:
+            if app_id not in self._local:
+                raise
+            base = self._local[app_id]
+        return self._overlay(base, self.store.section("custom").get(app_id))
+
+    def _base_app(self, app_id):
+        """沒有疊上自己取的名字的原始資料（apps.json 或 yeep.json）。"""
+        try:
+            return config.find(self.cfg, app_id)
+        except KeyError:
+            if app_id in self._local:
+                return self._local[app_id]
+            raise
+
+    def known_ids(self):
+        return {a["id"] for a in config.apps(self.cfg, True)}
+
+    # ---- 自己加的軟體：yeep.json（v0.7.0，見 localapps.py） ----
+    def reload_local(self):
+        self._local, self.local_errors = {}, {}
+        known = self.known_ids()
+        for aid, rec in list(self.store.section("local_apps").items()):
+            folder = (rec or {}).get("folder") if isinstance(rec, dict) else None
+            if not folder:
+                continue
+            try:
+                man = localapps.read(folder)
+            except localapps.ManifestError as e:
+                self.local_errors[folder] = str(e)
+                man = None
+            if man is None:
+                if folder not in self.local_errors:
+                    self.local_errors[folder] = "找不到 yeep.json（資料夾搬走或刪掉了？）"
+                continue
+            if man["id"] in known:
+                continue
+            self._local[man["id"]] = localapps.to_app(man, folder)
+
+    def add_folder(self, path, now=None):
+        """「加入既有資料夾」：回傳 (種類, 軟體 id)。種類：known（清單裡的軟體裝在這裡）／local（新加一張卡片）。
+        認不出來丟 HubError（說明怎麼做）。"""
+        path = os.path.abspath(path)
+        if not os.path.isdir(path):
+            raise HubError("找不到這個資料夾")
+        try:
+            man = localapps.read(path)
+        except localapps.ManifestError as e:
+            raise HubError(str(e))
+        known = self.known_ids()
+        if man and man["id"] in known:
+            self.set_folder(man["id"], path)
+            self.log_event("folder", man["id"], f"用 yeep.json 找到它在 {path}", now=now)
+            return "known", man["id"]
+        if man:
+            self.store.section("local_apps")[man["id"]] = {"folder": path, "at": now or time.time()}
+            self.store.section("local_ignored").pop(os.path.normcase(path), None)
+            self.store.save()
+            self.reload_local()
+            self.owners.setdefault(man["id"], None)
+            self.log_event("add", man["id"], f"加進來了（{path}）", now=now)
+            return "local", man["id"]
+        hits = [a for a in config.apps(self.cfg, False) if installer.looks_installed(a, path)]
+        if len(hits) == 1:
+            self.set_folder(hits[0]["id"], path)
+            self.log_event("folder", hits[0]["id"], f"認出它裝在 {path}", now=now)
+            return "known", hits[0]["id"]
+        raise HubError("這個資料夾裡沒有 yeep.json，也認不出是哪個軟體。\n"
+                       "自己的程式：在資料夾裡放一份 yeep.json（「⋯」→「說明：yeep.json」有範例）。")
+
+    def remove_local(self, app_id, now=None):
+        """拿掉自己加的軟體（只拿掉卡片，資料夾裡的東西不動）；之後自動找也不再加回來。"""
+        rec = self.store.section("local_apps").pop(app_id, None)
+        if rec and rec.get("folder"):
+            self.store.section("local_ignored")[os.path.normcase(rec["folder"])] = now or time.time()
+        self.store.section("custom").pop(app_id, None)
+        self.store.save()
+        self.reload_local()
+        self.log_event("remove", None, f"拿掉了自己加的 {app_id}", now=now)
+
+    def discover_roots(self):
+        """自動找新軟體的地方：已經裝的軟體旁邊（例如 D 槽底下）、D 槽的 Yeep 資料夾。"""
+        roots = []
+        for a in self.apps(include_hub=True):
+            f = self.folder(a)
+            if f:
+                roots.append(os.path.dirname(os.path.abspath(f)))
+        roots.append(config.expand("D:\\Yeep") if config.platform_key() == "windows" else "")
+        out, seen = [], set()
+        for r in roots:
+            k = os.path.normcase(r)
+            if r and k not in seen and os.path.isdir(r):
+                seen.add(k)
+                out.append(r)
+        return out
+
+    def discover(self, roots=None, now=None):
+        """打開時找一次：這些地方底下一層有 yeep.json、還沒加過、沒被拿掉過的 → 自動加進來。回傳加了哪些 id。"""
+        added = []
+        ignored = self.store.section("local_ignored")
+        have = {os.path.normcase(r.get("folder", "")) for r in self.store.section("local_apps").values()
+                if isinstance(r, dict)}
+        have |= {os.path.normcase(os.path.abspath(self.folder(a) or "")) for a in self.apps(include_hub=True)}
+        for p in localapps.candidates(roots if roots is not None else self.discover_roots()):
+            k = os.path.normcase(os.path.abspath(p))
+            if k in have or k in ignored:
+                continue
+            try:
+                kind, aid = self.add_folder(p, now=now)
+            except HubError:
+                continue
+            added.append(aid)
+        return added
+
+    # ---- 外掛（v0.7.0，見 plugins.py） ----
+    def reload_plugins(self):
+        off = set(self.store.section("ui").get("plugins_off", []))
+        self.plugins_all = plugins.load_all(self.data_dir)
+        self.plugins = [p for p in self.plugins_all if p[0] not in off]
+
+    def set_plugin(self, name, on):
+        off = set(self.store.section("ui").get("plugins_off", []))
+        (off.discard if on else off.add)(name)
+        self.ui_set("plugins_off", sorted(off))
+        self.reload_plugins()
+
+    def make_example_plugin(self):
+        import json as _json
+        d = plugins.folder(self.data_dir)
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "範例-實驗室連結.json")
+        if not os.path.exists(path):
+            with open(path, "w", encoding="utf-8") as f:
+                _json.dump(plugins.EXAMPLE, f, ensure_ascii=False, indent=2)
+        self.reload_plugins()
+        return path
+
+    def actions(self, app):
+        """卡片上多的按鈕（yeep.json 的 actions＋外掛的）：[{label, url 或 open, base, plugin?}]。"""
+        acts = [dict(a, base=app.get("local_folder")) for a in app.get("actions", [])]
+        p_acts, _st = plugins.for_app(self.plugins, app["id"])
+        return (acts + [dict(a, base=None) for a in p_acts])[:plugins.MAX_ACTIONS]
+
+    # ---- 卡片上的即時數據（v0.7.0，見 status.py） ----
+    def card_data(self, app):
+        if not self.store.section("ui").get("card_data", True) or app["id"] in self.store.section("ui").get(
+                "card_data_hidden", []):
+            return None
+        _acts, override = plugins.for_app(self.plugins, app["id"])
+        if override and not app.get("status_file"):
+            app = dict(app, status_file=override)
+        return self.status.read(app)
+
+    def card_data_changed(self, app):
+        _acts, override = plugins.for_app(self.plugins, app["id"])
+        if override and not app.get("status_file"):
+            app = dict(app, status_file=override)
+        return self.status.changed(app)
+
+    def hide_card_data(self, app_id, hide=True):
+        hidden = set(self.store.section("ui").get("card_data_hidden", []))
+        (hidden.add if hide else hidden.discard)(app_id)
+        self.ui_set("card_data_hidden", sorted(hidden))
+
+    # ---- 動態：所有軟體發生過的事（v0.7.0） ----
+    EVENTS_KEEP = 400
+
+    def log_event(self, kind, app_id, text, now=None, save=True):
+        items = self.store.section("events").setdefault("items", [])
+        items.append({"t": now or time.time(), "kind": kind, "app": app_id, "text": str(text)[:200]})
+        del items[:-self.EVENTS_KEEP]
+        if save:
+            self.store.save()
+
+    def events(self, app_id=None, kinds=None):
+        """新的在前：[{t, kind, app, text}]。"""
+        out = [e for e in self.store.section("events").get("items", []) if isinstance(e, dict)]
+        if app_id:
+            out = [e for e in out if e.get("app") == app_id]
+        if kinds:
+            out = [e for e in out if e.get("kind") in kinds]
+        return sorted(out, key=lambda e: -float(e.get("t", 0)))
+
+    # ---- 體檢（v0.7.0）：每個軟體現在有沒有要注意的地方 ----
+    def health(self):
+        """[{app, name, level: bad/warn, text, fix}]；fix：folder（選資料夾）、log（看紀錄）、card（跳到卡片）、yeepjson。"""
+        out = []
+        for app in self.apps(include_hub=False):
+            aid = app["id"]
+            v = self.view(app)
+            chosen = self.store.section("dirs").get(aid)
+            if chosen and not os.path.isdir(chosen):
+                out.append({"app": aid, "name": app["name"], "level": "bad", "fix": "folder",
+                            "text": f"記住的資料夾不見了：{chosen}（搬走了？）"})
+                continue
+            if not v["is_installed"]:
+                continue
+            folder = v["folder"]
+            if not procs.find_launch(folder, app["install"].get("launch", []))[0]:
+                out.append({"app": aid, "name": app["name"], "level": "bad", "fix": "folder",
+                            "text": "找不到啟動檔，打不開"})
+            rec = self.store.section("opens").get(aid) or {}
+            if rec.get("fail"):
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "log",
+                            "text": f"上次打開沒有成功（代碼 {rec['fail']}）"})
+            if app["install"].get("version_probe") and not v["installed"] and not v["website_only"] \
+                    and not app.get("local"):
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                            "text": "讀不到版本號：可能裝得不完整"})
+            free = installer.disk_free(folder)
+            if free is not None and free < 500 * 1024 * 1024:
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                            "text": f"它所在的磁碟只剩 {estimate.fmt_bytes(free)}"})
+            if v.get("staged") and not os.path.isfile(v["staged"].get("zip", "")):
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                            "text": "排好的「下次開啟時更新」檔案不見了（按「整理空間」會清掉）"})
+        for folder, why in self.local_errors.items():
+            out.append({"app": None, "name": os.path.basename(folder) or folder, "level": "bad", "fix": "yeepjson",
+                        "text": f"{folder}：{why}"})
+        return out
+
+    def mark_open_failed(self, app_id, code):
+        rec = self.store.section("opens").setdefault(app_id, {"n": 0})
+        rec["fail"] = code
+        self.log_event("openfail", app_id, f"一打開就結束了（代碼 {code}）", save=False)
+        self.store.save()
 
     # ---- 自己取的名字、自己的圖示（v0.6.0；只存在這台電腦，apps.json 不動） ----
     @staticmethod
@@ -69,11 +304,11 @@ class Hub:
 
     def rename(self, app_id, name):
         """卡片上顯示的名字（空白 = 用回原本的）。回傳實際存的名字。"""
-        config.find(self.cfg, app_id)
+        base = self._base_app(app_id)
         name = " ".join(str(name or "").split())[: self.NAME_MAX]
         cus = self.store.section("custom")
         rec = dict(cus.get(app_id) or {})
-        if name and name != config.find(self.cfg, app_id)["name"]:
+        if name and name != base["name"]:
             rec["name"] = name
         else:
             rec.pop("name", None)
@@ -168,7 +403,11 @@ class Hub:
     # ---- 整理空間（v0.6.0；見 housekeep.py） ----
     def housekeep(self, now=None, temp_root=None):
         from . import housekeep
-        return housekeep.sweep(self, now=now, temp_root=temp_root)
+        res = housekeep.sweep(self, now=now, temp_root=temp_root)
+        if res["files"]:
+            self.log_event("clean", None, f"整理空間：清掉 {res['files']} 個暫存，空出 {estimate.fmt_bytes(res['bytes'])}",
+                           now=now)
+        return res
 
     def housekeep_due(self, now=None):
         from . import housekeep
@@ -250,6 +489,8 @@ class Hub:
         for app in self.apps():
             if only and app["id"] not in only:
                 continue
+            if app["published"].get("kind") == "local":
+                continue                     # 自己加的軟體：沒有發佈的地方，不檢查
             try:
                 self.store.put_cache(app["id"], "published", sources.published(app, self.net, self.platform, sizes))
             except NetError as e:
@@ -294,6 +535,8 @@ class Hub:
         v["update"] = bool(latest and sources.newer(latest, cur) and v["is_installed"])
         v["paused_until"] = self.paused_until(aid)
         v["queued"] = self.queued(aid) if self.owners.get(aid) else None
+        v["local"] = bool(app.get("local"))
+        v["data"] = self.card_data(app)
         v["hidden"] = (v["skipped"] == latest) or aid in self.later or bool(v["paused_until"])
         size = dl.get("size") or dl.get("size_estimate")
         v["download_size"] = size
@@ -433,6 +676,7 @@ class Hub:
         self.store.section("dirs").setdefault(app["id"], os.path.abspath(folder))
         self.store.section("staged").pop(app["id"], None)
         self.store.section("skip").pop(app["id"], None)
+        self.log_event("update", app["id"], f"更新到 v{version}（{res.get('files', '?')} 個檔案）", save=False)
         self.store.save()
 
     def stage(self, app_id, progress=None, cancel=None):
@@ -477,6 +721,7 @@ class Hub:
         rec = self.store.section("installed").get(app_id)
         if rec:
             rec["version"] = version
+        self.log_event("rollback", app_id, f"還原到上一版{(' v' + version) if version else ''}", save=False)
         self.store.save()
         return version
 
@@ -497,6 +742,8 @@ class Hub:
         rec = opens.setdefault(app_id, {"n": 0})
         rec["n"] = int(rec.get("n", 0)) + 1
         rec["at"] = time.time()
+        rec.pop("fail", None)
+        self.log_event("open", app_id, "打開" + (f"（參數 {' '.join(args)}）" if args else ""), save=False)
         self.store.save()
         if log:
             try:            # 紀錄的第一行寫怎麼開的（「看完整紀錄」用得到）
@@ -613,6 +860,8 @@ class Hub:
         items.append({"app": app_id, "version": (before or {}).get("version"), "at": time.time(), "done": done,
                       "secs": round(secs, 1), "still_pending": bool(after and not after.get("same_as_main"))})
         del items[:-20]
+        self.log_event("receive", app_id, f"收更新 v{(before or {}).get('version')}："
+                       + ("已發佈" if done else "沒有發佈"), save=False)
         self.store.save()
         return done, secs
 

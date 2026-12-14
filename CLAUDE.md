@@ -105,12 +105,25 @@
 27. **設定備份**（`prefs.py`）：匯出不放安裝資料夾、AI 權限、擁有者的東西、快取、私鑰；匯入只收認得的欄位、圖片照 `media.import_picture` 的規則檢查。
     加新的畫面設定時，要不要放進備份要想清楚（加進 `UI_KEYS` 或特別說明不放）。
 
+28. **yeep.json、外掛、即時數據只能「宣告」**（v0.7.0，`localapps.py`、`plugins.py`、`status.py`，格式見 `docs/integration.md`）：
+    按鈕只打開 https 網址、資料夾、文件（`plugins.DOC_EXT`；程式檔一律不行，`plugins.resolve_open`）；不能執行指令、不能刪檔。
+    yeep.json 的路徑一律相對、不能 `..`；id 跟 apps.json 一樣就只是「選資料夾」。自己加的軟體（`published.kind = local`）不檢查更新、不從 Yeep Hub 更新。
+    自動找新軟體只看已知資料夾旁邊一層（`Hub.discover`），使用者拿掉的不再加回來（`local_ignored`）。
+29. **即時數據**：只在打開、視窗回到前面（`<FocusIn>`，有變的卡片才重畫）時讀檔，不輪詢；有 mtime 快取。測試的位置用 `YEEPHUB_STATUS_DIR`（`tests/__init__.py` 指到暫存）。
+30. **動態**（`Hub.log_event`／`events`，最多 400 筆）：打開、更新、還原、收更新、整理空間、加／拿掉軟體都記；加新的動作時一起記。
+    **體檢**（`Hub.health`）只看這台電腦的檔案、不連網，每一項要給修的方法（`fix`）。
+31. **整包搬家**（`portable.py`、`config.data_dir`）：程式資料夾有 `YeepHubData\` 就用它；開發資料夾（有 .git）不能用，`.gitignore` 也擋 `/YeepHubData*/`。
+32. **迷你列、閒置休眠**：迷你列（`MiniBar`）收起主視窗、縮成螢幕邊一條線；閒置休眠只停 Yeep Hub 自己的動畫，**不關任何軟體**。
+    直接呼叫的函式（`_draw_header`、`refresh_data`、`MiniBar.collapse`）要先取消排著的那一次（第 13 條；`tests/test_v070.py` 關視窗後會檢查有沒有留下）。
+33. 小視窗用 `_Dialog`（自己的捲動，滾輪綁在那個視窗上）：**不要在小視窗裡用 `ScrollFrame`**，它的滾輪是 `bind_all`，會搶走主視窗的滾輪。
+
 ## 架構
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
 - `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它；`procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
 - `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
+- `localapps.py` yeep.json；`plugins.py` 外掛；`status.py` 即時數據；`portable.py` 整包搬家；`docs/integration.md` 給軟體作者看的格式說明。
 - `looks.py` 動態島、圖片、漸層、裝飾；`media.py` 使用者自己的圖片；`jumplist.py` 工作列最近用過；`shortcuts.py` 舊捷徑檢查；
   `ai/` AI 連線（bridge、tools、mcp_server；`python -m yeephub mcp`）；`hotkey.py` 全域快捷鍵（Windows）。
 - `docs/` 是網站（`app.js` 的純函式在 `tests/site.test.js` 測）。
