@@ -10,6 +10,24 @@
 
 ---
 
+## v0.15.0（2026-12-14）— 收更新的固定入口、排法三段、分組收合、互動式按鈕、設定開關、AI 連線分清楚沒開的原因｜狀態：已推 pending
+
+使用者 22:58 貼回的清單（排版 1～5、介面 11～15、按鈕 32、36～40），23:10「Yeep Hub 除了幫各個軟體更新外，也要有地方可以收更新」，
+23:11 問「連不上時分不出 Yeep Hub 沒開還是 AI 連線沒開，要怎麼改善」（5 項一起做），23:14「只想讓 Yeep Hub 在背景執行並且常開 AI 連線」。
+v0.14.0 使用者 23:25 收了、已發佈；確認過按 ✕ 之後 AI 還連得到（背景執行有生效）。
+
+- **收更新的地方**：`gui.py` `recv_btn`、`pending_count`、`ReceiveBatchDialog`（標題改「收更新」、`only`、`one_btns`、「收更新前檢查」）。
+- **排版**：`VIEW_MODES`／`set_view_mode`／`view_mode`／`_load_view_prefs`、`Card.side`／`main_action`、卡片按鈕貼底（row 5 weight）、`toggle_group`／`group_title`／`_head_wrap`、
+  `dialog_geometry`／`remember_dialog`／`parse_geometry`／`fit_geometry`、`_hdr_labels`（很窄時標題列按鈕只留符號）。
+- **介面**：`chip_colors`、「開著」（`Hub.running_now`）「離線」標籤、`Card.fade_in`、外觀 `auto`（`resolve_theme`／`follow_system_theme`）、`empty_state`／`draw_empty`、`letter_icon`。
+- **按鈕**：`Btn.off`／`reason`／`set_progress`／`ring`／`ring_color`、`Tip`、`Card.update_btn_progress`／`receive_reason`、`Switch`、`SettingsDialog`／`switch_rows`／`open_settings`、`motion_ok`／`toggle_motion`。
+- **AI 連線**：`ai/mcp_server.py` `hub_status`／`why_not_connected`／`offline_call`／`_offline_hub`；`ai/tools.py` `connection`／`t_connection`（`get_connection`）、`OFFLINE_OK`、`run_offline`；
+  `instance.py` 多 `ai_ask`；`gui.py` `ai_asked`。
+- `prefs.py`：`UI_KEYS` 多 list、groups_closed、reduce_motion、auto_check_time（dlg_geo、autostart_* 不放）。
+- 測試：`tests/test_v0150.py`；自我測試多「列表」排法（40 個假軟體、三種縮放）。CLAUDE.md 第 57～59 條。
+- **還沒做**（清單剩下的）：更新處理 6～10、功能 16～20 → v0.16.0；軟體間溝通 21～30 → v0.17.0＋yeep-core（Tallomi 的部分等 Tallomi 的對話）。
+- **做不到、照實說的**：Tk 沒有半透明，卡片「淡入」是外框顏色漸變；小標籤是方角（Tk 的 Label 畫不出圓角，圓角只做在自動圖示和開關上）。
+
 ## v0.14.0（2026-12-14）— 圖示顯示收更新進度、錯誤紀錄進體檢、檢查時間自己填、整批收一個總結、開機延後｜狀態：已推 pending
 
 使用者 22:51 貼回改進清單 2～6（第 1 項 Tallomi 接上等 Tallomi 的對話）。之後 22:58 又貼回 36 項（排版、更新處理、介面、功能、軟體間溝通、按鈕），

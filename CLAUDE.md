@@ -224,3 +224,15 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     每天檢查的時間：`parse_hhmm`、`ui.auto_check_time`（看不懂的不存）。整批收：`batch_note`，藏在背景時 `batch_summary` 只跳一個通知、每個軟體不另外跳。
     開機延後：`autostart.DELAY_S`、`run_command(delay=)`、`parse_delay`（`--delay N`，最多 600 秒；只在 `--background` 時等，等完才看有沒有已經開著的）；
     `ui.autostart_delay`（預設開），改了用 `refresh_if_enabled(delay=)` 只改指令、不動工作管理員那邊的開／關。
+57. **v0.15.0 排版和按鈕**：排法三段（`VIEW_MODES`：normal／compact／list；`ui.compact`＋`ui.list`，`list_mode` 時 `compact` 也是 True、欄數固定 1）。
+    列表排法的按鈕放在 `Card.side`（名字右邊；太窄時 `fit` 把它移到名字下面），只放 `Card.main_action` 那一顆＋「開啟」＋「⋯」。**每張卡片只有一顆實心按鈕**（測試會數）。
+    卡片 `rowconfigure(5, weight=1)`：多的空間在說明和按鈕中間。分組收合 `ui.groups_closed`／`toggle_group`／`group_title`：**收起來的分組卡片照樣要建**（收更新、`jump_to` 找得到；`jump_to` 會自己展開）。
+    `Btn`：`off(原因)`（灰掉一定順便給原因，`Tip` 浮出來）、`set_progress(pct, 字)`（`Card.update_btn_progress`）、`ring`（焦點框 2 px、留白少 1 px，大小不能變）。
+    小視窗記位置 `ui.dlg_geo`（`dialog_geometry`／`remember_dialog`／`fit_geometry`；示範資料不記；不放進設定備份）。外觀 `auto`＝跟著系統（`theme_pref`、`follow_system_theme`，只在視窗回到前面時看，不輪詢）。
+    動畫一律先問 `motion_ok()`（減少動畫、休眠、專注時不跑）。Tk 沒有半透明：卡片「淡入」是外框顏色漸變（`Card.fade_in`），不要假裝做得到真的淡入。
+    設定視窗 `SettingsDialog`／`switch_rows`／`Switch`：和「⋯」是同一批設定，加新的開關兩邊都要有。
+58. **收更新的地方**（v0.15.0，使用者：「除了幫各個軟體更新外，也要有地方可以收更新」）：標題列 `recv_btn`（擁有者才有，寫待收幾個＝`pending_count`）→ `ReceiveBatchDialog`
+    （每列「只收這個」＝卡片的 `on_receive`，一樣先問；「看紀錄」；下面「收更新前檢查」）。不是擁有者沒有這顆。
+59. **AI 連線連不上時**（v0.15.0）：`mcp_server.hub_status` 用 `instance.json` 分「off／no_ai」；`offline_call`：`tools.OFFLINE_OK` 裡只看的工具用 `_offline_hub()`（`store.save` 換成空的、`marks=False`，**不存檔、不連網**）
+    讀上次存的資料回答，前面一定註明不是即時的；會改東西的、要連網的不做。`instance` 的 `ai_ask` 只叫 `HubWindow.ai_asked`（上面一行提醒＋通知，十分鐘最多一次）：
+    **AI 不能自己把 AI 連線打開**，一定是使用者按。`get_connection` 只看（含 `ai_auto`、開機啟動等設定），不要加能改設定的工具（第 18 條）。

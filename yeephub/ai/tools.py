@@ -121,7 +121,7 @@ def state(win):
     from .. import __version__
     return {"hub": hub.name, "version": __version__,
             "owner_computer": bool(hub.ai_owner), "status_line": _safe(lambda: win.status.cget("text")),
-            "focus_mode": _safe(win.focus_text) or None,
+            "focus_mode": _safe(lambda: win.focus_text()) or None,
             "this_week": _safe(hub.weekly_text) or None,
             "apps": [app_state(win, a) for a in hub.apps()]}
 
@@ -131,6 +131,59 @@ def _safe(fn):
         return fn()
     except Exception:  # noqa: BLE001
         return ""
+
+
+def connection(win):
+    """AI 連線現在的樣子和相關設定（只看，v0.15.0）：使用者問「有沒有常開」時不用再請他自己去看「⋯」。"""
+    hub = win.hub
+    from .. import __version__, autostart
+    ai = getattr(win, "ai", None)
+    seen = getattr(ai, "last_seen", None)
+    return {"hub_running": True, "version": __version__, "ai_connection": True,
+            "window": "藏在背景" if _safe(win.hidden) else "開在畫面上",
+            "claude_last_seen": _when(seen) if seen else None,
+            "settings_read_only": {
+                "ai_follows_hub（AI 連線跟著 Yeep Hub 一起開）": bool(hub.ui_get("ai_auto", False)),
+                "ai_permission": hub.ui_get("ai_perm", "read") if hub.ai_owner else "read",
+                "autostart（開機時在背景開）": bool(_safe(autostart.enabled)),
+                "autostart_delay（開機後等一下再開）": bool(hub.ui_get("autostart_delay", True)),
+                "receive_in_background（收更新在背景跑）": bool(hub.ui_get("receive_bg", True)),
+                "close_button（按 ✕ 的時候）": _safe(win.close_mode) or None,
+                "auto_check（自動檢查更新）": _safe(lambda: win.check_label(win.check_every())) or None},
+            "note": "這些設定 AI 只能看、不能改；要改請使用者在 Yeep Hub 的「⋯」或「設定」裡改。"}
+
+
+def t_connection(ctx, args):
+    return _text(ctx.main(lambda: connection(ctx.win)))
+
+
+OFFLINE_OK = ("get_state", "get_app", "get_receive_log", "get_receive_tail", "get_open_log", "get_health",
+              "get_activity")       # Yeep Hub 沒開（或 AI 連線沒開）時，直接讀這台電腦存的資料也能回答的
+
+
+class OfflineWin:
+    """Yeep Hub 沒開時給「只看」的工具用的替身：只有 hub，沒有畫面。"""
+
+    def __init__(self, hub):
+        self.hub, self.cards, self.ai = hub, {}, None
+
+    def health_issues(self, fresh=False):
+        return self.hub.health()
+
+
+class OfflineCtx:
+    def __init__(self, hub):
+        self.hub, self.win = hub, OfflineWin(hub)
+
+    def main(self, fn, timeout=60):
+        return fn()
+
+
+def run_offline(name, args, hub):
+    """只看的工具直接讀這台電腦上次存的資料（不連網、不寫任何東西）。不能離線回答的 → ToolError。"""
+    if name not in OFFLINE_OK or TOOLS[name]["perm"] != "read":
+        raise ToolError("這個動作要 Yeep Hub 開著、AI 連線開著才能做")
+    return TOOLS[name]["run"](OfflineCtx(hub), args or {})
 
 
 # ---- 只看 ----
@@ -262,6 +315,9 @@ TOOLS = {
     "get_state": {"perm": "read", "run": t_get_state, "schema": _schema(),
                   "desc": "Yeep Hub 目前的畫面：每個軟體裝了哪一版、最新版、有沒有更新、正在做什麼、卡片上的訊息；"
                           "擁有者的電腦上還有 Claude 準備好、還沒收的版本和雲端測試結果。"},
+    "get_connection": {"perm": "read", "run": t_connection, "schema": _schema(),
+                       "desc": "連線狀態：Yeep Hub 開著沒、版本、AI 連線開著沒、視窗是不是藏在背景，以及相關設定"
+                               "（AI 連線有沒有跟著 Yeep Hub 一起開、開機自動啟動、收更新在不在背景跑）。只看，不能改設定。"},
     "get_app": {"perm": "read", "run": t_get_app, "schema": _schema(APP_ID, ["app_id"]),
                 "desc": "一個軟體的詳細資料：這版改了什麼、以前的版本、上次打不開的原因、收更新紀錄。"},
     "get_receive_log": {"perm": "read", "run": t_receive_log,

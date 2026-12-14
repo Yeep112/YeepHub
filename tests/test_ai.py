@@ -160,7 +160,7 @@ class McpServerTest(unittest.TestCase):
         self.assertEqual(names, {n for n, t in TL.TOOLS.items() if t["perm"] == "read"})
         res = self.rpc("tools/call", {"name": "receive_update", "arguments": {"app_id": "magictool"}})["result"]
         self.assertTrue(res["isError"])
-        self.assertIn("沒有開啟 AI 連線", res["content"][0]["text"])
+        self.assertIn("Yeep Hub 現在沒有開著", res["content"][0]["text"])     # v0.15.0：分清楚是沒開還是 AI 連線沒開
 
     def test_through_bridge_non_owner_cannot_receive(self):
         b = AB.Bridge(FakeWin(), lambda fn, timeout=60: fn(), perm="write", owner=False, version="0.4.0")

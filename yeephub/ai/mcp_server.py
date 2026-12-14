@@ -14,9 +14,76 @@ import urllib.request
 PROTOCOL = "2025-06-18"
 INSTRUCTIONS = (
     "這是使用者自己的 Yeep Hub（Windows / Mac 的 Tkinter 程式）：Yeep 各軟體（Tallomi、Magic Tool、LowTempAnalysis、"
-    "Magpie…）的入口，看版本、更新、打開軟體。先用 get_state 了解目前畫面再回答。"
+    "Magpie…）的入口，看版本、更新、打開軟體。先用 get_state 了解目前畫面再回答；連不上或想知道設定時用 get_connection。"
     "收更新、打開軟體只有擁有者本人的電腦能用，而且要使用者開放；收更新一定會跳確認視窗，發佈前要使用者自己按 Y，"
     "AI 不能代替。其他人的電腦上 AI 只能看、回答問題、給建議。")
+
+
+HUB_OFF = "Yeep Hub 現在沒有開著。請使用者打開 Yeep Hub（開著以後按 ✕ 只是藏到背景，不用關）。"
+AI_OFF = ("Yeep Hub 開著，但 AI 連線沒有開。請使用者在 Yeep Hub 標題列按「AI」→「開啟」；"
+          "想要以後都自動開：「⋯」→「AI 連線跟著 Yeep Hub 一起開」。Yeep Hub 上面已經跳了一行提醒。")
+_asked = {"t": 0.0}
+ASK_EVERY_S = 600
+
+
+def hub_status(data_dir=None, ask=False):
+    """連不上 AI 連線時分清楚是哪一種（v0.15.0）："off" Yeep Hub 沒開、"no_ai" 開著但 AI 連線沒開。
+    看的是「只開一個」的紀錄（instance.json：pid 還活著、連得上、金鑰對）。ask=True：順便請開著的 Yeep Hub
+    提醒使用者「Claude 想連線」（最多十分鐘一次；按不按開啟是使用者的事，AI 不能自己開）。"""
+    import time
+    from .. import config, instance
+    from ..yeep_core import receivemark as RM
+    data_dir = data_dir or config.data_dir()
+    action = "ping"
+    if ask and time.time() - _asked["t"] > ASK_EVERY_S:
+        action = "ai_ask"
+    try:
+        alive = instance.hand_over(data_dir, action, pid_alive=RM.pid_alive)
+        if not alive and action != "ping":          # 舊版的 Yeep Hub 不認得 ai_ask：改用 ping 看開著沒
+            alive = instance.hand_over(data_dir, "ping", pid_alive=RM.pid_alive)
+        elif alive and action == "ai_ask":
+            _asked["t"] = time.time()
+    except Exception:  # noqa: BLE001
+        alive = False
+    return "no_ai" if alive else "off"
+
+
+def why_not_connected(data_dir=None, ask=True):
+    return AI_OFF if hub_status(data_dir, ask=ask) == "no_ai" else HUB_OFF
+
+
+def _offline_hub():
+    """Yeep Hub 沒開時讀這台電腦上次存的資料用的 Hub：不連網、不存檔（免得和開著的 Yeep Hub 搶同一個 state.json）。"""
+    from ..hub import Hub
+    hub = Hub()
+    hub.store.save = lambda *a, **k: None
+    hub.marks = False
+    return hub
+
+
+def offline_call(name, args, data_dir=None, hub=None):
+    """連不上時：只看的工具改讀這台電腦存的資料，前面註明是哪種情況、資料是什麼時候的。不能離線做的 → None。"""
+    import time
+    from . import tools as TL
+    status = hub_status(data_dir, ask=True)
+    head = AI_OFF if status == "no_ai" else HUB_OFF
+    if name == "get_connection":
+        from .. import __version__
+        return TL._text({"hub_running": status == "no_ai", "ai_connection": False, "files_version": __version__,
+                         "next_step": head})
+    if name not in TL.OFFLINE_OK:
+        return None
+    try:
+        hub = hub or _offline_hub()
+        content = TL.run_offline(name, args, hub)
+        checked = [hub.store.get_cache(a["id"], "published")[1] for a in hub.apps()]
+        last = max([t for t in checked if t] or [0])
+    except Exception:  # noqa: BLE001 — 讀不到就照舊只說明
+        return None
+    when = time.strftime("%m/%d %H:%M", time.localtime(last)) if last else "不知道什麼時候"
+    note = (head + f"\n下面是這台電腦上次存的資料（上次檢查更新：{when}），不是即時的；"
+            "「正在做什麼」、按鈕能不能按這些看不到。")
+    return [{"type": "text", "text": note}] + list(content)
 
 
 def _bridge(req, timeout=120):
@@ -24,7 +91,7 @@ def _bridge(req, timeout=120):
     from .bridge import HEADER
     info = read_info()
     if not info:
-        raise ConnectionError("Yeep Hub 沒有開啟 AI 連線：請使用者打開 Yeep Hub → 標題列「🤖 AI」→ 開啟。")
+        raise ConnectionError("")
     data = json.dumps(req, ensure_ascii=False).encode("utf-8")
     r = urllib.request.Request(f"http://127.0.0.1:{int(info['port'])}/", data=data, method="POST",
                                headers={"Content-Type": "application/json", HEADER: info.get("token", "")})
@@ -38,8 +105,7 @@ def _bridge(req, timeout=120):
         except Exception:  # noqa: BLE001
             return {"ok": False, "error": f"HTTP {e.code}"}
     except (urllib.error.URLError, OSError) as e:
-        raise ConnectionError(f"連不到 Yeep Hub（{e}）：Yeep Hub 可能已經關掉，或 AI 連線被中斷了。"
-                              "請使用者重新打開 Yeep Hub 並在「🤖 AI」開啟。")
+        raise ConnectionError("")
 
 
 def _tools_list():
@@ -56,8 +122,11 @@ def _tools_list():
 def _call(name, args):
     try:
         res = _bridge({"op": "call", "tool": name, "args": args or {}}, timeout=660)
-    except ConnectionError as e:
-        return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+    except ConnectionError:
+        content = offline_call(name, args)
+        if content is not None:                  # 只看的：讀上次存的資料回答，並說清楚不是即時的
+            return {"content": content, "isError": False}
+        return {"content": [{"type": "text", "text": why_not_connected(ask=False)}], "isError": True}
     if res.get("ok"):
         return {"content": res.get("content") or [{"type": "text", "text": "完成"}], "isError": False}
     return {"content": [{"type": "text", "text": res.get("error") or "失敗"}], "isError": True}

@@ -16,7 +16,8 @@ import socket
 import threading
 
 FILE = "instance.json"
-ACTIONS = ("show", "open", "ping")      # ping：開機的那一次看到已經開著就什麼都不做
+ACTIONS = ("show", "open", "ping", "ai_ask")   # ping：開機的那一次看到已經開著就什麼都不做
+#                                               ai_ask（v0.15.0）：AI 連線沒開時 Claude 想連進來 → 只提醒使用者，開不開是他的事
 TIMEOUT = 2.0
 
 

@@ -392,6 +392,15 @@ class Hub:
             return None
         return run["version"]
 
+    def running_now(self, app):
+        """軟體自己說它現在開著（即時數據的 running.pid 還活著）→ True；沒寫或關了 → False（v0.15.0，卡片的「開著」標籤）。"""
+        try:
+            data = self.status.read(dict(app, status_file=self._status_override(app) or app.get("status_file")))
+            run = (data or {}).get("running")
+            return bool(run and RM.pid_alive(run["pid"]))
+        except Exception:  # noqa: BLE001
+            return False
+
     def card_data_changed(self, app):
         _acts, override = plugins.for_app(self.plugins, app["id"])
         if override and not app.get("status_file"):
@@ -908,6 +917,7 @@ class Hub:
         v["local"] = bool(app.get("local"))
         v["data"] = self.card_data(app)
         v["running_old"] = self.running_old(app, cur)
+        v["running"] = self.running_now(app)
         v["hidden"] = (v["skipped"] == latest) or aid in self.later or bool(v["paused_until"])
         size = dl.get("size") or dl.get("size_estimate")
         v["download_size"] = size
