@@ -21,6 +21,7 @@
 - `{sample}` 下拉：`Hub.live_context`、`context_history`、`remember_context` 記 `ui.ctx_hist`；`ask_text(choices=)` 用 ttk.Combobox；
   以前「記住的值直接用、之後不再問」改成「軟體沒說就問，下拉預設上次的」。第 40 條。
 - Mac .app：`localapps.manifest_path`／`install_folder`、`read` 標 `_bundle`、`to_app` 換成 .app 所在的資料夾；`discover` 已經是它的就不再加。第 41 條。
+- **GitHub 查詢次數**（使用者 11:39 從 Yeep Hub 收 LowTempAnalysis，等雲端 83 秒後「讀不到 GitHub 上的測試結果」）：沒登入的 GitHub API 一小時 60 次，Yeep Hub 每次檢查每個軟體都問 check-runs、compare，加上收更新每 20 秒問一次，很快就用完。`Net(done=)`：跑完的 check-runs、兩邊都是 sha 的 compare 記在 state.json 的 `net_done`（最多 80 筆），下次不再問；403／429 + `X-RateLimit-Remaining: 0` → NetError「查詢次數用完了，HH:MM 恢復」（`ratelimit=True`）。LowTempAnalysis 那邊的收更新也改成會等（v2.52.0）。`tests/test_sources.py` 兩項。
 - **收更新前的檢查**（使用者 11:32：想從 Yeep Hub 一次收、每次都要確認收更新能用）：新工具 `tools/check_receive.py`（和卡片的收更新按鈕同一套判斷，
   另外查 pending 接在 main 後面（compare）、pending 上有收更新 bat），`tests/test_check_receive.py`（假的 Net）。CLAUDE.md 第 42 條、`發佈與更新.md`。
   「一次收」照 multi-chat 規則第 5 條還是一次一個：用「一個一個收」，每個先問、收完自動問下一個。

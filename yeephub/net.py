@@ -40,11 +40,16 @@ def _default_opener(req, timeout):
 
 
 class Net:
-    def __init__(self, opener=None, user_agent="YeepHub"):
+    DONE_KEEP = 80
+
+    def __init__(self, opener=None, user_agent="YeepHub", done=None):
         self.opener = opener or _default_opener
         self.user_agent = user_agent
         self.api_calls = 0
         self._compare = {}
+        # 跑完的雲端測試結果不會再變：記住（Hub 傳 state.json 的一節進來，下次打開也不用再問；v0.9.0）。
+        # 沒登入的 GitHub API 一小時只有 60 次，Yeep Hub 和各軟體的收更新一起用，省下來收更新才不會「讀不到測試結果」。
+        self.done = done if done is not None else {}
 
     def _open(self, url, timeout=15, accept=None):
         headers = {"User-Agent": self.user_agent, "Cache-Control": "no-cache"}
@@ -56,6 +61,15 @@ class Net:
         try:
             return self.opener(req, timeout)
         except urllib.error.HTTPError as e:
+            hdr = getattr(e, "headers", None)
+            if e.code in (403, 429) and hdr is not None and str(hdr.get("X-RateLimit-Remaining", "")) == "0":
+                try:
+                    at = time.strftime("%H:%M", time.localtime(int(hdr.get("X-RateLimit-Reset") or 0)))
+                except (TypeError, ValueError):
+                    at = "一小時內"
+                err = NetError(f"GitHub 每小時的查詢次數用完了（沒登入一小時 60 次），{at} 恢復", offline=False, status=e.code)
+                err.ratelimit = True
+                raise err
             raise NetError(f"GitHub 回應 {e.code}（{url}）", offline=False, status=e.code)
         except Exception as e:  # noqa: BLE001  — 分成「沒網路」和「其他錯誤」兩種
             raise NetError(f"連不上（{e}）", offline=netstate.is_offline_error(e))
@@ -102,15 +116,33 @@ class Net:
         return self.get_json(f"{API}/repos/{repo}/releases?per_page={n}")
 
     def check_runs(self, repo, sha):
+        key = f"runs:{repo}@{sha}"
+        if key in self.done:
+            return list(self.done[key])
         data = self.get_json(f"{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100")
-        return data.get("check_runs", [])
+        runs = data.get("check_runs", [])
+        if runs and all(r.get("status") == "completed" for r in runs):
+            self._remember(key, [{k: r.get(k) for k in ("name", "status", "conclusion", "started_at", "completed_at")}
+                                 for r in runs])
+        return runs
+
+    def _remember(self, key, value):
+        self.done[key] = value
+        while len(self.done) > self.DONE_KEEP:
+            self.done.pop(next(iter(self.done)))
 
     def compare(self, repo, base, head):
         """head 跟 base 比：ahead / behind / identical / diverged。sha 不會變，所以同一組只問 GitHub 一次。"""
         key = (repo, base, head)
+        pkey = f"cmp:{repo}@{base}...{head}"
+        both_sha = all(len(x) == 40 and all(c in "0123456789abcdef" for c in x) for x in (base, head))
+        if key not in self._compare and both_sha and pkey in self.done:
+            self._compare[key] = self.done[pkey]
         if key not in self._compare:
             data = self.get_json(f"{API}/repos/{repo}/compare/{base}...{head}")
             self._compare[key] = str(data.get("status", ""))
+            if both_sha:                       # 兩邊都是 sha（不是分支名稱）：結果永遠一樣，記下來
+                self._remember(pkey, self._compare[key])
         return self._compare[key]
 
     def tree_size(self, repo, sha):

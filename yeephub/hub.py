@@ -27,7 +27,7 @@ class Hub:
                  offline_mode=None, status_dir=None):
         self.cfg = cfg or config.load()
         self.store = store or Store()
-        self.net = net or Net(user_agent="YeepHub")
+        self.net = net or Net(user_agent="YeepHub", done=self.store.section("net_done"))   # 跑完的雲端測試結果記住（v0.9.0）
         self.inst = inst or installer.Installer(config.data_dir())
         self.data_dir = self.inst.data_dir          # 暫存下載、備份都放這裡（測試時是暫存資料夾）
         self.platform = platform or config.platform_key()

@@ -128,6 +128,56 @@ class PendingTest(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertTrue(seen[0].endswith("/repos/Yeep112/X/compare/" + "a" * 40 + "..." + "b" * 40))
 
+    def test_net_remembers_finished_runs(self):
+        """v0.9.0：跑完的雲端測試結果、兩邊都是 sha 的 compare 記在 done（Hub 存在 state.json），下次不再問 GitHub。"""
+        from yeephub import net as netmod
+        seen = []
+        body = {"runs": b'{"check_runs": [{"name": "Windows", "status": "completed", "conclusion": "success"}]}'}
+
+        class R:
+            def __init__(self, b): self.b = b
+            def read(self): return self.b
+
+        def opener(req, timeout):
+            seen.append(req.full_url)
+            if "/compare/" in req.full_url:
+                return R(b'{"status": "ahead"}')
+            return R(body["runs"])
+        done = {}
+        n = netmod.Net(opener=opener, done=done)
+        sha = "c" * 40
+        self.assertEqual(n.check_runs("Yeep112/X", sha)[0]["conclusion"], "success")
+        n2 = netmod.Net(opener=opener, done=done)                         # 下次打開 Yeep Hub
+        self.assertEqual(n2.check_runs("Yeep112/X", sha)[0]["conclusion"], "success")
+        self.assertEqual(n2.compare("Yeep112/X", "a" * 40, sha), "ahead")
+        netmod.Net(opener=opener, done=done).compare("Yeep112/X", "a" * 40, sha)
+        self.assertEqual(len(seen), 2)                                    # 測試結果、compare 各問一次
+        netmod.Net(opener=opener, done=done).compare("Yeep112/X", "main", sha)
+        self.assertEqual(len(seen), 3)                                    # 分支名稱會變：不記
+        body["runs"] = b'{"check_runs": [{"name": "Mac", "status": "in_progress", "conclusion": null}]}'
+        n3 = netmod.Net(opener=opener, done=done)
+        n3.check_runs("Yeep112/X", "d" * 40)
+        n3.check_runs("Yeep112/X", "d" * 40)
+        self.assertEqual(len(seen), 5)                                    # 還在跑的每次都問
+        for i in range(100):
+            n3._remember(f"k{i}", 1)
+        self.assertLessEqual(len(done), netmod.Net.DONE_KEEP)
+
+    def test_rate_limit_message(self):
+        import email.message
+        import urllib.error
+        from yeephub import net as netmod
+
+        def opener(req, timeout):
+            h = email.message.Message()
+            h["X-RateLimit-Remaining"] = "0"
+            h["X-RateLimit-Reset"] = "1797220800"
+            raise urllib.error.HTTPError(req.full_url, 403, "rate limit", h, None)
+        with self.assertRaises(netmod.NetError) as cm:
+            netmod.Net(opener=opener).check_runs("Yeep112/X", "e" * 40)
+        self.assertIn("查詢次數用完", str(cm.exception))
+        self.assertTrue(getattr(cm.exception, "ratelimit", False))
+
     def test_no_pending(self):
         fake = FakeNet(refs={"Yeep112/MagicTool": {"main": SHA_MAIN}})
         self.assertIsNone(sources.pending(app_cfg("magictool"), fake))
