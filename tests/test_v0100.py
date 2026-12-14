@@ -41,6 +41,7 @@ class DiagnoseTest(unittest.TestCase):
         (["Yeep Hub 正在收 Magic Tool v0.64.0（19:01 開始）：等它跑完再收"], "busy"),
         (["沒有待收的版本"], "nothing"),
         (["一些看不懂的字"], "unknown"),
+        (["(console_tail: The handle is invalid.)"], "no_tail"),
         ([], "no_tail"),
     ]
 
@@ -106,8 +107,10 @@ class ReceiveCommandTest(unittest.TestCase):
                 f.write("@echo off\nchcp 65001 >nul\necho line-one\necho 測試沒有全部通過，所以沒有發佈\necho last-line\n")
             log = os.path.join(d, "logs", "receive-test.txt")
             cmd, extra = owner.receive_command({"clone": d, "receive": bat}, auto_close=True, log=log)
-            p = subprocess.Popen(cmd, cwd=d, stdin=subprocess.DEVNULL, **extra)
-            p.wait(timeout=120)
+            # 不給 stdin／stdout：給了任何一個，Python 會把沒給的接到測試自己的輸出（不是新的主控台），畫面上就沒有字。
+            # 跟 Yeep Hub 一樣什麼都不給；auto_close 的 timeout 20 秒後自己關。
+            p = subprocess.Popen(cmd, cwd=d, **extra)
+            p.wait(timeout=180)
             lines = RL.read_tail("test", path=log)
             text = "\n".join(lines)
             self.assertIn("line-one", text)
@@ -469,7 +472,7 @@ class BackgroundTest(unittest.TestCase):
         self.gui._pump(self.root, 2)
         time.sleep(0.15)
         self.gui._pump(self.root, 2)
-        self.assertEqual(self.root.state(), "normal")
+        self.assertIn(self.root.state(), ("normal", "zoomed"))          # Mac 叫回來時可能是 zoomed
         win.set_close_mode("hide")
         self.assertEqual(win.on_close_button(tell=told.append), "hide")
         self.gui._pump(self.root, 2)

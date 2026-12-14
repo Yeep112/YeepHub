@@ -98,6 +98,7 @@ def diagnose(lines, published=False):
     從最後面往前找（最後的訊息最接近真正的原因），每一種原因照 REASONS 的順序比。"""
     if published:
         return None
+    lines = [ln for ln in (lines or []) if not ln.startswith("(console_tail:")]   # 讀不到畫面時 ps1 留的說明
     if not lines:
         return _pack(NO_TAIL)
     text = "\n".join(lines[-TAIL_LINES:])

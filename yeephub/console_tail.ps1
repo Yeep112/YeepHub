@@ -31,6 +31,10 @@ try {
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllText($Out, $text, (New-Object System.Text.UTF8Encoding $false))
 } catch {
-    # No console (output redirected, e.g. tests): nothing to save. Never stop the receive window.
+    # No console (output redirected): save why, so Yeep Hub can say so. Never stop the receive window.
+    try {
+        [System.IO.File]::WriteAllText($Out, "(console_tail: " + $_.Exception.Message + ")",
+            (New-Object System.Text.UTF8Encoding $false))
+    } catch { }
 }
 exit 0
