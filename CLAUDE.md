@@ -41,7 +41,7 @@
 
 1. **apps.json 是唯一的清單**（`docs/apps.json`）：每個軟體只寫一次（repo、裝在哪、怎麼打開、怎麼發佈、怎麼收更新）。桌面版和網站都讀它。
    加軟體只加一筆，`yeephub/config.py` 的 `validate()` 會檢查格式。
-2. **檢查更新：打開時一次＋按「檢查更新」＋開著的時候每 4 小時一次**（v0.12.0 使用者選「自動檢查更新」；`schedule_auto_check`／`AUTO_CHECK_S`，「⋯」可以關，離線模式不查；新的版本藏在背景時跳通知、同一版只說一次＝`Hub.news_to_tell`）；其他不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。v0.11.0：Windows 右下角小圖示（`tray.py`，ctypes、不裝套件；`close_mode` 多 tray，有圖示時是預設）；開機自動啟動（`autostart.py`，只在使用者打勾時寫「啟動」資料夾的捷徑，`--background` 開好就藏起來）；**藏在背景時**每 30 秒讀一次收更新紀錄（`bg_watch`／`_bg_tick`，只讀這台電腦的小檔、不連網；叫出來就停），另一邊收完跳通知（使用者要求的例外，和第 44 條一樣只看本機）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
+2. **檢查更新：打開時一次＋按「檢查更新」＋開著的時候自動檢查**（v0.12.0 使用者選「自動檢查更新」；v0.13.0 起間隔可選 1／4／12 小時、每天早上 8:30、不檢查＝`check_every`／`next_check_secs`，`schedule_auto_check`，離線模式不查；新的版本藏在背景時跳通知、同一版只說一次＝`Hub.news_to_tell`）；其他不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。v0.11.0：Windows 右下角小圖示（`tray.py`，ctypes、不裝套件；`close_mode` 多 tray，有圖示時是預設）；開機自動啟動（`autostart.py`；v0.13.0 起 Windows 用 HKCU 的 Run 登錄值（和 Tallomi 一樣，工作管理員看得到），第一次打開新版時自動打開一次、之後照使用者在「⋯」的選擇，每次打開 `refresh_if_enabled`；`--background` 開好就藏起來）；**藏在背景時**每 30 秒讀一次收更新紀錄（`bg_watch`／`_bg_tick`，只讀這台電腦的小檔、不連網；叫出來就停），另一邊收完跳通知（使用者要求的例外，和第 44 條一樣只看本機）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
 3. **每個軟體各自更新**，沒有「全部更新」。更新前：檢查磁碟空間、軟體是不是開著（問「關掉並更新／下次開啟時更新」）。
    更新：下載 → 驗證（版本號對、有啟動檔、有簽章的要過簽章）→ 逐檔覆蓋（使用者的設定、資料在 `install.preserve` 裡不動）→ 保留上一版可一鍵還原。任何一步失敗就恢復原狀。
 4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
@@ -211,3 +211,11 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
 52. **你關掉時自動更新**（v0.12.0，使用者選「下載、安裝在背景做」）：軟體開著時 `ask_running` 多一個「你關掉時自動更新」→ `Hub.stage` 下載驗證好 → `set_install_on_close`；
     `start_close_watch` 每 30 秒在背景執行緒看一次關了沒（`procs.is_running`，只有有在等的時候才排），關了就 `install_when_closed`（`apply_staged`）、跳通知；看不出來（None）就繼續等。
     Yeep Hub 重開會接著等（`main` 裡 `start_close_watch`）。不會替你關掉軟體。
+53. **長久在背景開著**（v0.13.0，使用者：「像 Tallomi 一樣可以長久在背景執行」）：`root.report_callback_exception = log_error`（一個按鈕出錯寫 `logs/error.log`、動態島說一聲，不整個掉）；
+    `tray` 剛登入時工作列還沒出來 → `retry_interval_ms` 重試（2 秒×30、10 秒×30）＋TaskbarCreated；`maybe_restart_self`：藏在背景、沒在忙、這個程式資料夾的 release.json 比正在跑的新
+    → 先 `on_quit`（放掉 instance）、`_spawn_background` 開新的、再 `quit_app`（看程式資料夾自己的 release.json，所以不會一直重開）；`autostart.note_background_start` 記開機那次的時間。
+54. **Yeep Hub 問過就不再問**（v0.13.0）：你在 Yeep Hub 按「收更新」的確定／「一個一個收」的開始 → `run_receive(confirmed=True)` 加 `YEEP_RECEIVE_CONFIRMED=1`；
+    **AI 叫的（`start_receive(by_ai=True)`）不加**，收更新視窗照舊要你自己確認。apps.json `owner.confirm_marker`：開發資料夾裡那個檔有 `YEEP_RECEIVE_CONFIRMED`（`owner.honors_confirm`）
+    才在背景收——舊版的收更新還不認得時照舊開視窗。目前認得的：LowTempAnalysis v2.53.0、Inspectr v1.5.6、Notebook Launcher v1.2.3。Tallomi 還沒有。
+55. **看進度、點通知、檢查間隔**（v0.13.0）：`Card.on_receive_progress` → `LogDialog(live=True)`（每秒讀 `logs/receive-<id>.txt`，收完就停、close 取消）；
+    `notify(app=, open_log=)` 記在 `_last_note`，`tray` 收到 NIN_BALLOONUSERCLICK → `on_tray("balloon")` 跳到卡片／開紀錄。

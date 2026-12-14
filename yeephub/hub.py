@@ -1349,7 +1349,7 @@ class Hub:
             self.store.save()
         return out
 
-    def receive_in_background(self, app_id, platform=None):
+    def receive_in_background(self, app_id, platform=None, confirmed=True):
         """這個軟體的收更新可以在背景跑嗎（v0.12.0）→ (可以嗎, 為什麼不行)。
         只有 Windows；收更新會問你問題的（apps.json owner.receive_asks，例如 Tallomi 問要不要套用、launcher 問要不要發佈）
         一定開視窗，不然沒辦法回答；你在「⋯」關掉「收更新在背景跑」也開視窗。"""
@@ -1358,17 +1358,22 @@ class Hub:
         if not self.ui_get("receive_bg", True):
             return False, "你設定收更新開視窗"
         try:
-            asks = bool((self.app(app_id).get("owner") or {}).get("receive_asks"))
+            own = self.app(app_id).get("owner") or {}
         except KeyError:
-            asks = False
-        if asks:
-            return False, "這個軟體的收更新會問你問題（要你按 Y／Enter），所以開視窗"
+            own = {}
+        if own.get("receive_asks"):
+            # v0.13.0：收更新程式認得「Yeep Hub 已經問過了」（YEEP_RECEIVE_CONFIRMED）就不會再問 → 可以在背景收；AI 叫的照舊開視窗問你
+            info = self.owners.get(app_id) or {}
+            if not (confirmed and owner.honors_confirm(info.get("clone"), own.get("confirm_marker"))):
+                if own.get("confirm_marker") and not confirmed:
+                    return False, "這次是 AI 叫的收更新，要你在視窗裡自己確認，所以開視窗"
+                return False, "這個軟體的收更新會問你問題（要你按 Y／Enter），所以開視窗"
         pend, _ = self.store.get_cache(app_id, "pending")
         if (pend or {}).get("ci_state") == "no_cloud":
             return False, "這一版沒跑雲端測試，收更新要你按 Y，所以開視窗"
         return True, ""
 
-    def receive(self, app_id, popen=None, auto_close=False, background=False, on_line=None):
+    def receive(self, app_id, popen=None, auto_close=False, background=False, on_line=None, confirmed=False):
         """執行收更新 bat，結束後重新看 pending。回傳 (成功了嗎, 秒)。auto_close：一次收好幾個時視窗跑完自己關。"""
         info = self.owners.get(app_id)
         if not info:
@@ -1385,7 +1390,7 @@ class Hub:
         except OSError:
             log = None
         _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks, log=log,
-                                        background=background, on_line=on_line)
+                                        background=background, on_line=on_line, confirmed=confirmed)
         mark = RM.read(info["clone"]) if self.marks else None
         if mark and mark.get("finished"):    # 這次是 Yeep Hub 自己收的：之後不再當成「資料夾那邊剛收了」提醒
             self.store.section("receive_seen")[app_id] = mark["finished"]

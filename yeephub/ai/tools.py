@@ -244,7 +244,7 @@ def t_receive_update(ctx, args):
         if card.receive_btn.instate(["disabled"]):
             why = (card.v or {}).get("receive_note") or ("正在忙" if card.busy else "")
             raise ToolError(f"{app['name']} 的「收更新」現在不能按" + (f"：{why}" if why else ""))
-        card.on_receive()                       # 跟你按一樣：先跳確認視窗
+        ctx.win.start_receive(card, by_ai=True)   # 跟你按一樣：先跳確認視窗；AI 叫的不帶「已確認」，收更新視窗照舊要你自己按
         if card.busy:
             return (f"使用者在確認視窗按了確定，{app['name']} 的收更新視窗已經打開。發佈前要使用者自己在那個視窗按 Y；"
                     "跑完 Yeep Hub 會更新卡片。之後用 get_receive_log 看結果。")

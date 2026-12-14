@@ -180,14 +180,14 @@ class GuiV0120Test(unittest.TestCase):
         card = next(c for c in win.receive_cards() if c.v.get("can_receive"))
         calls = []
 
-        def receive(aid, auto_close=False, background=False, on_line=None):
+        def receive(aid, auto_close=False, background=False, on_line=None, **kw):
             calls.append(background)
             if on_line:
                 on_line("3/4 套用到你的資料夾並在你的電腦上測試…")
                 time.sleep(0.3)
             return True, 5.0
         hub.receive = receive
-        hub.receive_in_background = lambda aid, platform=None: (True, "")
+        hub.receive_in_background = lambda aid, platform=None, confirmed=True: (True, "")
         asked = []
         with mock.patch.object(self.gui.messagebox, "askokcancel", side_effect=lambda *a, **k: asked.append(a[1]) or True):
             win.start_receive(card)
@@ -205,9 +205,9 @@ class GuiV0120Test(unittest.TestCase):
     def test_window_when_receive_asks(self):
         win, hub = self.win, self.hub
         card = next(c for c in win.receive_cards() if c.v.get("can_receive"))
-        hub.receive_in_background = lambda aid, platform=None: (False, "這個軟體的收更新會問你問題（要你按 Y／Enter），所以開視窗")
+        hub.receive_in_background = lambda aid, platform=None, confirmed=True: (False, "這個軟體的收更新會問你問題（要你按 Y／Enter），所以開視窗")
         calls = []
-        hub.receive = lambda aid, auto_close=False, background=False, on_line=None: calls.append(background) or (True, 1.0)
+        hub.receive = lambda aid, auto_close=False, background=False, on_line=None, **kw: calls.append(background) or (True, 1.0)
         asked = []
         with mock.patch.object(self.gui.sys, "platform", "win32"), \
                 mock.patch.object(self.gui.messagebox, "askokcancel", side_effect=lambda *a, **k: asked.append(a[1]) or True):
@@ -237,8 +237,8 @@ class GuiV0120Test(unittest.TestCase):
         self.assertTrue(text.startswith("有新版：") or text.startswith("可以收："))
         self.assertEqual(win.tray.notes[-1][1], text)
         self.assertIsNone(win.tell_news())                                           # 說過就不再說
-        labels = [it[0] for it in win.settings_items() if it and it[0] != "sub"]
-        self.assertTrue(any("在背景自動檢查更新" in x for x in labels))
+        labels = [it[1] if it[0] == "sub" else it[0] for it in win.settings_items() if it]
+        self.assertTrue(any("自動檢查更新" in x for x in labels))
         self.assertTrue(any("收更新在背景跑" in x for x in labels))
 
     def test_close_watch_installs_and_notifies(self):

@@ -26,6 +26,18 @@ MF_STRING, MF_SEPARATOR, MF_GRAYED = 0x0, 0x800, 0x1
 TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
 IMAGE_ICON, LR_LOADFROMFILE, LR_DEFAULTSIZE = 1, 0x10, 0x40
 IDI_APPLICATION = 32512
+WM_TIMER, RETRY_TIMER_ID = 0x0113, 1
+NIN_BALLOONUSERCLICK = 0x0405
+
+
+def retry_interval_ms(tries):
+    """剛登入 Windows 時工作列可能還沒出來，放圖示會失敗（和 Tallomi 一樣的做法）：前一分鐘每 2 秒試一次，
+    再來大約五分鐘每 10 秒；之後就不試了（工作列出來時 Windows 也會送 TaskbarCreated）。"""
+    if tries < 30:
+        return 2000
+    if tries < 60:
+        return 10000
+    return None
 
 
 def menu_items(owner=False):
@@ -38,6 +50,7 @@ def menu_items(owner=False):
 
 
 ACTIONS = {1: "show", 2: "check", 3: "batch", 4: "refresh", 9: "quit"}
+# 另外：點了通知 → "balloon"（畫面跳到通知說的那張卡片）
 
 
 class Tray:
@@ -50,6 +63,7 @@ class Tray:
         self._ready = threading.Event()
         self._notes = queue.Queue()
         self._wndproc = None      # 要留著參考，不然 ctypes 的 callback 會被回收
+        self.icon_shown = False   # 圖示真的放上去了（剛登入時可能晚一點）
 
     @staticmethod
     def supported():
@@ -112,6 +126,8 @@ class Tray:
         user32.TrackPopupMenu.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                           wintypes.HWND, wintypes.LPVOID]
         user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+        user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 
         class GUID(ctypes.Structure):
@@ -154,6 +170,14 @@ class Tray:
             d.uCallbackMessage, d.hIcon, d.szTip = WM_TRAY, hicon, tray.tip
             return bool(shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(d)))
 
+        tries = [0]
+
+        def retry_later(hwnd):
+            ms = retry_interval_ms(tries[0])
+            tries[0] += 1
+            if ms is not None:
+                user32.SetTimer(hwnd, RETRY_TIMER_ID, ms, None)
+
         def show_menu(hwnd):
             m = user32.CreatePopupMenu()
             for mid, text in menu_items(tray.owner):
@@ -171,8 +195,18 @@ class Tray:
 
         def wndproc(hwnd, msg, wparam, lparam):
             try:
+                if msg == WM_TIMER and wparam == RETRY_TIMER_ID:
+                    user32.KillTimer(hwnd, RETRY_TIMER_ID)
+                    if add_icon():
+                        tray.icon_shown = True
+                    else:
+                        retry_later(hwnd)
+                    return 0
                 if msg == WM_TRAY:
                     ev = lparam & 0xFFFF
+                    if ev == NIN_BALLOONUSERCLICK:          # 點了通知：交給畫面（跳到那張卡片）
+                        tray.callback("balloon")
+                        return 0
                     if ev in (WM_LBUTTONUP, WM_LBUTTONDBLCLK):
                         tray.callback("show")
                     elif ev in (WM_RBUTTONUP, WM_CONTEXTMENU):
@@ -188,8 +222,8 @@ class Tray:
                         d.szInfoTitle, d.szInfo, d.dwInfoFlags = title, text, NIIF_INFO
                         shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(d))
                     return 0
-                if msg == taskbar_created:                 # 檔案總管重開：圖示要重新加
-                    add_icon()
+                if msg == taskbar_created:                 # 檔案總管重開（或剛登入、工作列剛出來）：圖示要重新加
+                    tray.icon_shown = add_icon()
                     return 0
                 if msg == WM_CLOSE:
                     shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid()))
@@ -211,13 +245,10 @@ class Tray:
             self.ok, self.error = False, "建不了收訊息的視窗"
             self._ready.set()
             return
-        self.ok = add_icon()
-        if not self.ok:
-            self.error = "放不上右下角的圖示"
-            user32.DestroyWindow(self.hwnd)
-            self.hwnd = None
-            self._ready.set()
-            return
+        self.icon_shown = add_icon()
+        if not self.icon_shown:
+            retry_later(self.hwnd)        # 剛登入、工作列還沒出來：等一下再放（開機自動啟動時常常這樣）
+        self.ok = True
         self._ready.set()
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:

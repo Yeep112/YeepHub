@@ -552,7 +552,7 @@ class ReceiveChainTest(unittest.TestCase):
         self.assertTrue(ready)
         got = []
 
-        def receive(aid, popen=None):
+        def receive(aid, popen=None, **kw):
             got.append(aid)
             # 收完：那個軟體的 pending 變成已發佈（這張卡片不再等你收）
             self.hub.store.put_cache(aid, "pending", None)
@@ -570,7 +570,7 @@ class ReceiveChainTest(unittest.TestCase):
 
     def test_failed_publish_stops_chain(self):
         win = self.win
-        self.hub.receive = lambda aid, popen=None: (False, 1.0)
+        self.hub.receive = lambda aid, popen=None, **kw: (False, 1.0)
         with mock.patch.object(self.gui.messagebox, "askokcancel", return_value=True) as ok:
             win.receive_next()
             self._wait(1.5)
@@ -615,7 +615,7 @@ class ReceiveChainTest(unittest.TestCase):
         win = self.win
         got = []
 
-        def receive(aid, popen=None, auto_close=False):
+        def receive(aid, popen=None, auto_close=False, **kw):
             got.append((aid, auto_close))
             self.hub.store.put_cache(aid, "pending", None)
             return True, 1.0
@@ -635,7 +635,7 @@ class ReceiveChainTest(unittest.TestCase):
     def test_batch_stops_when_one_is_not_published(self):
         win = self.win
         got = []
-        self.hub.receive = lambda aid, popen=None, auto_close=False: got.append(aid) or (False, 1.0)
+        self.hub.receive = lambda aid, popen=None, auto_close=False, **kw: got.append(aid) or (False, 1.0)
         dlg = win.open_receive_batch()
         want = dlg.chosen()
         win.start_batch(want, probe=lambda: True)
@@ -646,7 +646,7 @@ class ReceiveChainTest(unittest.TestCase):
 
     def test_batch_offline_does_nothing(self):
         got = []
-        self.hub.receive = lambda aid, popen=None, auto_close=False: got.append(aid) or (True, 1.0)
+        self.hub.receive = lambda aid, popen=None, auto_close=False, **kw: got.append(aid) or (True, 1.0)
         self.hub.online = lambda probe=None: False
         dlg = self.win.open_receive_batch()
         dlg.start(probe=lambda: False)

@@ -293,7 +293,7 @@ class V0100GuiTest(unittest.TestCase):
     # ---- 一個一個收：總結、等最久的排前面 ----
     def test_batch_summary_after_stop(self):
         win = self.win
-        self.hub.receive = lambda aid, popen=None, auto_close=False: (False, 2.0)
+        self.hub.receive = lambda aid, popen=None, auto_close=False, **kw: (False, 2.0)
         dlg = win.open_receive_batch()
         want = dlg.chosen()
         dlg.close()

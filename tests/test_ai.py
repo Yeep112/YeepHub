@@ -213,7 +213,7 @@ class AiWindowTest(unittest.TestCase):
         self.win = gui.HubWindow(self.root, self.hub)
         gui._pump(self.root)
         self.received = []
-        self.hub.receive = lambda aid, popen=None: self.received.append(aid) or (False, 1.0)
+        self.hub.receive = lambda aid, popen=None, **kw: self.received.append(aid) or (False, 1.0)
         self.hub.online = lambda probe=None: True        # 收更新前會先問有沒有網路（v0.6.0）：這裡當作有
 
         def done():

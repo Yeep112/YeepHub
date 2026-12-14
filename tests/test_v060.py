@@ -338,7 +338,7 @@ class WindowTest(unittest.TestCase):
         win = self.win
         card = win.cards["magictool"]
         received = []
-        self.hub.receive = lambda aid, popen=None: received.append(aid) or (True, 2.0)
+        self.hub.receive = lambda aid, popen=None, **kw: received.append(aid) or (True, 2.0)
         with mock.patch.object(self.gui.messagebox, "askokcancel", return_value=True), \
                 mock.patch.object(self.gui.messagebox, "askyesno", return_value=True) as yes:
             win.start_receive(card, probe=lambda: False)

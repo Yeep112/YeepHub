@@ -10,6 +10,19 @@
 
 ---
 
+## v0.13.0（2026-12-14）— 長久在背景開著（像 Tallomi）、問過就不再問、看進度、點通知、檢查間隔｜狀態：已推 pending
+
+使用者 22:16 貼回改進清單（1～6），22:23「我想讓 yeephub 像 tallomi 一樣可以長久在背景執行」。第 1 項（Magpie、launcher 留最後幾行）、
+第 2 項（LowTempAnalysis、launcher 認得 `YEEP_RECEIVE_CONFIRMED`）在那幾個 repo 做（併進它們還沒收的版本）；第 6 項（Tallomi）等 Tallomi 的對話。
+
+- **長久在背景**（參考 Tallomi 的 `app/autostart.py`、`app/tray.py`）：`autostart` 改用 HKCU Run 登錄值（`run_command`、`refresh_if_enabled`、`disabled_by_windows`、
+  `note_background_start`；舊的「啟動」資料夾捷徑會刪掉）；`_setup_autostart`（Windows 第一次打開新版自動打開一次）；`tray` 剛登入時重試、點通知；
+  `log_error`（`report_callback_exception`）；`maybe_restart_self`／`_spawn_background`／`_disk_version`（收了自己的更新在背景換新版）；不是擁有者也 `bg_watch`。
+- **問過就不再問**：`owner.run_receive(confirmed=)`、`honors_confirm`、`CONFIRM_ENV`；`Hub.receive_in_background(confirmed=)`、`Hub.receive(confirmed=)`；
+  `start_receive(by_ai=)`、AI 的 `t_receive_update` 用 `by_ai=True`；apps.json LowTempAnalysis／Inspectr／Notebook Launcher 加 `owner.confirm_marker`。
+- **看進度**：`Card.on_receive_progress`、`LogDialog(live=True)`；**點通知**：`notify(app=, open_log=)`、`on_tray("balloon")`；**檢查間隔**：`CHECK_CHOICES`、`check_every`、`next_check_secs`、`set_check_every`。
+- 測試：`tests/test_v0130.py`（假的 winreg 測登錄值）；舊測試的假 `hub.receive` 都收 `**kw`。CLAUDE.md 第 2、53～55 條。
+
 ## v0.12.0（2026-12-14）— 收更新在背景跑、在背景自動檢查更新、你關掉時自動更新｜狀態：已推 pending
 
 使用者 20:53「更新移到背景去」，問了之後選：下載安裝在背景做、收更新視窗不跳出來、自動檢查更新。

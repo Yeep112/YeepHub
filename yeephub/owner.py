@@ -137,6 +137,21 @@ def pump_output(stream, log=None, on_line=None):
             f.close()
 
 
+CONFIRM_ENV = "YEEP_RECEIVE_CONFIRMED"
+
+
+def honors_confirm(clone, marker):
+    """開發資料夾裡的收更新程式認不認得 YEEP_RECEIVE_CONFIRMED（v0.13.0）：檔案裡有這個字才算。
+    舊版的收更新（還沒收到新版之前）不認得 → 照舊開視窗問你。"""
+    if not clone or not marker or ".." in str(marker).replace("\\", "/").split("/"):
+        return False
+    try:
+        with open(os.path.join(clone, marker), "rb") as f:
+            return CONFIRM_ENV.encode("ascii") in f.read(2 * 1024 * 1024)
+    except OSError:
+        return False
+
+
 def background_command(info, platform=None):
     """收更新在背景跑（v0.12.0，Windows）：不開視窗，輸出由 Yeep Hub 接走存成紀錄。bat 一樣不帶參數、不加 pause。
     只用在收更新程式不會問你任何問題的軟體（apps.json 的 owner.receive_asks 不是 true）。"""
@@ -171,7 +186,7 @@ def receive_command(info, platform=None, auto_close=False, log=None):
 
 
 def run_receive(info, popen=None, platform=None, auto_close=False, mark=True, log=None, background=False,
-                on_line=None):
+                on_line=None, confirmed=False):
     """在新的視窗執行收更新 bat（看得到、可以按 Y），等它結束。回傳 (結束代碼, 秒)。
     log：Windows 上把收更新視窗最後幾十行存到這個檔（v0.10.0）。
     background（v0.12.0，只有 Windows）：不開視窗，整個輸出存到 log、每一行也交給 on_line（卡片顯示進度）。"""
@@ -185,6 +200,10 @@ def run_receive(info, popen=None, platform=None, auto_close=False, mark=True, lo
     # 讓收更新知道是 Yeep Hub 叫它跑的（yeep-core receivemark：資料夾那邊之後看得到「上次從 Yeep Hub 收了 …」）。
     # 只多一個環境變數，bat 本身不帶參數；直接雙擊沒有這個變數，就記成「資料夾的收更新」。
     env = dict(os.environ, YEEP_RECEIVE_BY="yeephub")
+    env.pop("YEEP_RECEIVE_CONFIRMED", None)
+    if confirmed:
+        # 你在 Yeep Hub 按「收更新」時已經確認過（不是 AI 叫的，v0.13.0）：認得這個變數的收更新程式就不再問「收下並發佈？」
+        env["YEEP_RECEIVE_CONFIRMED"] = "1"
     if background:
         env["PYTHONIOENCODING"] = "utf-8"          # 輸出接到 Yeep Hub（不是主控台）：Python 的字用 UTF-8，紀錄才不會亂碼
         extra = dict(extra, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

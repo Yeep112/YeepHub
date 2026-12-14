@@ -222,6 +222,7 @@
    "owner": {
     "clone": "D:\\LowTempAnalysis",
     "receive_asks": true,
+    "confirm_marker": "lta/updater.py",
     "receive": "收更新.bat",
     "signing_key": "%LOCALAPPDATA%\\LowTempAnalysis\\release_signing_key.txt",
     "pending": {
@@ -342,6 +343,7 @@
    "owner": {
     "clone": "D:\\inspectr-launcher",
     "receive_asks": true,
+    "confirm_marker": "tools/receive_update.ps1",
     "receive": "收更新.bat",
     "pending": {
      "kind": "branch",
@@ -396,6 +398,7 @@
    "owner": {
     "clone": "D:\\notebook-launcher",
     "receive_asks": true,
+    "confirm_marker": "tools/receive_update.ps1",
     "receive": "收更新.bat",
     "pending": {
      "kind": "branch",

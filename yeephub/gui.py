@@ -104,6 +104,63 @@ def one_line(text, limit=60):
     return t[:limit] + ("…" if len(t) > limit else "")
 
 
+def _setup_autostart(win, hub, background=False):
+    """長久在背景（v0.13.0，像 Tallomi）：Windows 第一次打開新版時就設好開機自動啟動（「⋯」可以關，只問這一次）；
+    之後每次打開都確認登錄值指著現在的位置；開機那次記下時間（「⋯」看得到開機時有沒有真的開起來）。"""
+    if getattr(hub, "demo_root", None):
+        return
+    from . import autostart
+    try:
+        if background:
+            autostart.note_background_start(hub.data_dir)
+        if not hub.ui_get("autostart_set", False) and sys.platform.startswith("win"):
+            hub.ui_set("autostart_set", True)
+            if not autostart.enabled():
+                autostart.enable()
+                win.root.after(3000, lambda: win.show_flash(
+                    "已設定開機時在背景開好 Yeep Hub（右下角）；不要的話「⋯」→「開機時在背景開 Yeep Hub」", secs=12,
+                    force=True))
+        autostart.refresh_if_enabled()
+    except OSError:
+        pass
+
+
+def _disk_version(root=None):
+    """這個程式資料夾裡 release.json 寫的版本（硬碟上的；正在跑的是 __version__）。讀不到 → None。"""
+    import json as _json
+    try:
+        with open(os.path.join(root or ROOT, "release.json"), encoding="utf-8") as f:
+            return str(_json.load(f).get("version") or "") or None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _spawn_background():
+    """開一個新的 Yeep Hub（藏在背景），不跳黑色視窗、不跟著這個結束。"""
+    import subprocess as sp
+    exe = sys.executable
+    cand = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    if sys.platform.startswith("win") and os.path.isfile(cand):
+        exe = cand
+    flags = 0x00000008 | 0x00000200 if sys.platform.startswith("win") else 0     # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    sp.Popen([exe, os.path.join(ROOT, "YeepHub.pyw"), "--background"], cwd=ROOT, creationflags=flags,
+             stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, close_fds=True)
+
+
+def _autostart_note(hub):
+    """「⋯」那一行後面的小字：被工作管理員關掉了／上次開機時幾點開好。"""
+    try:
+        from . import autostart
+        if not autostart.enabled():
+            return ""
+        if sys.platform.startswith("win") and not os.environ.get(autostart.ENV_DIR) and autostart.disabled_by_windows():
+            return "（被工作管理員的「啟動應用程式」關掉了）"
+        last = autostart.last_background_start(hub.data_dir)
+        return f"（上次 {last[5:16]} 開好）" if last else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _autostart_on():
     try:
         from . import autostart
@@ -980,8 +1037,10 @@ class Card(tk.Frame):
                 if not v.get("can_receive") or self.busy:
                     self.receive_btn.state(["disabled"])
                 self.receive_log_btn = None
-                if fail:
+                if fail and not self.busy:
                     self.receive_log_btn = fl.add(Btn(fl, self.win, "看紀錄", command=self.on_receive_log))
+                if self.busy and getattr(self, "bg_receiving", False):     # 背景收更新中（v0.13.0）
+                    fl.add(Btn(fl, self.win, "看進度", command=self.on_receive_progress))
             elif not compact:
                 when = _when(v.get("pending_at"))
                 txt = "擁有者：目前沒有 Claude 準備好、還沒收的版本" + (f"（{when} 查的）" if when else "")
@@ -1223,6 +1282,13 @@ class Card(tk.Frame):
 
     def on_receive(self):
         self.win.start_receive(self)
+
+    def on_receive_progress(self):
+        """背景收更新的進度：跟著更新的紀錄視窗（v0.13.0）。"""
+        from . import receivelog as RL
+        info = {"path": RL.tail_path(self.app["id"]), "text": "",
+                "info": f"v{((self.v or {}).get('pending') or {}).get('version') or '?'}　背景收更新中"}
+        return LogDialog(self.win, self.app, info, kind="receive", live=True)
 
     def on_receive_log(self):
         """收更新視窗最後幾行（v0.10.0）。"""
@@ -1467,6 +1533,8 @@ class HubWindow:
         self.summary_dlg = None                    # 一個一個收的總結（v0.10.0）
         self.on_quit = None                        # 真的結束時（main 停掉「只開一個」的伺服器）
         self.tray = None                           # 右下角的小圖示（v0.11.0，Windows；main 放上去）
+        self._last_note = None                     # 最近一個通知說的是哪個軟體（點了通知就跳過去，v0.13.0）
+        self.progress_dlgs = []                    # 背景收更新的「看進度」（v0.13.0）
         self._bg_job = None                        # 藏在背景時看收更新紀錄（v0.11.0）
         self._auto_job = self._close_job = None    # 自動檢查更新、關掉時自動更新（v0.12.0）
         self._later_jobs = set()
@@ -2098,9 +2166,11 @@ class HubWindow:
                 ("sub", "按 ✕ 的時候", [(("● " if self.close_mode() == k else "○ ") + text.replace("按 ✕：", ""),
                                        lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES
                                       if k != "tray" or self.tray_ok()]),
-                (("✓ " if _autostart_on() else "　") + "開機時在背景開 Yeep Hub", self.toggle_autostart),
-                (("✓ " if self.hub.ui_get("auto_check", True) else "　") + "在背景自動檢查更新（每 4 小時）",
-                 lambda: self.toggle_ui("auto_check", True, "在背景每 4 小時檢查一次更新", "不再自動檢查更新")),
+                (("✓ " if _autostart_on() else "　") + "開機時在背景開 Yeep Hub" + _autostart_note(self.hub),
+                 self.toggle_autostart),
+                ("sub", "自動檢查更新（" + dict(self.CHECK_CHOICES)[self.check_every()] + "）",
+                 [(("● " if self.check_every() == k else "○ ") + text, lambda k=k: self.set_check_every(k))
+                  for k, text in self.CHECK_CHOICES]),
                 (("✓ " if self.hub.ui_get("receive_bg", True) else "　") + "收更新在背景跑（不開視窗；要按 Y 的照舊開）",
                  lambda: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
                 (("✓ " if self.hub.ui_get("ai_auto", False) else "　") + "AI 連線跟著 Yeep Hub 一起開", self.toggle_ai_auto),
@@ -3289,20 +3359,23 @@ class HubWindow:
         self.bg_watch()
 
     def bg_watch(self):
-        """藏在背景時才排：看一下收更新紀錄，另一邊收完就跳 Windows 通知（v0.11.0，使用者要求）。叫出來就停。"""
-        if self._bg_job is None and not self._closed and self.hub.owner_mode:
+        """藏在背景時才排：看一下收更新紀錄，另一邊收完就跳 Windows 通知（v0.11.0，使用者要求）。叫出來就停。
+        v0.13.0：不是擁有者也排（硬碟上的 Yeep Hub 更新了就在背景換成新版）。"""
+        if self._bg_job is None and not self._closed:
             self._bg_job = self.root.after(self.BG_WATCH_MS, self._bg_tick)
 
     def _bg_tick(self):
         self._bg_job = None
         if self._closed or not self.hidden():
             return
+        if self.maybe_restart_self():               # 收了 Yeep Hub 自己的更新：在背景換成新版（v0.13.0）
+            return
         try:
-            news = self.hub.receive_news()
+            news = self.hub.receive_news() if self.hub.owner_mode else []
         except Exception:  # noqa: BLE001
             news = []
         for aid, text in news:
-            self.notify("收更新", text)
+            self.notify("收更新", text, app=aid, open_log="沒有發佈" in text)
             card = self.cards.get(aid)
             if card is not None:
                 card.refresh(self.hub.view(card.app))
@@ -3311,14 +3384,25 @@ class HubWindow:
             self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
         self.bg_watch()
 
-    def notify(self, title, text):
-        """Windows 通知（右下角圖示的氣球）；沒有圖示就在動態島說。回傳有沒有跳通知。"""
+    def notify(self, title, text, app=None, open_log=False):
+        """Windows 通知（右下角圖示的氣球）；沒有圖示就在動態島說。回傳有沒有跳通知。
+        app／open_log（v0.13.0）：點了通知就打開 Yeep Hub、跳到那張卡片（沒發佈的直接打開「看紀錄」）。"""
+        self._last_note = {"app": app, "log": bool(open_log)}
         if self.tray_ok() and self.tray.notify(f"{self.hub.name}：{title}", text):
             return True
         self.show_flash(text, secs=10, force=True)
         return False
 
     def on_tray(self, action):
+        if action == "balloon":                 # 點了通知（v0.13.0）
+            note = self._last_note or {}
+            self.show_window()
+            aid = note.get("app")
+            if aid and aid in self.cards:
+                self.jump_to(aid)
+                if note.get("log"):
+                    self.cards[aid].on_receive_log()
+            return
         if action == "show":
             self.show_window()
         elif action == "check" and self.hub.owner_mode:
@@ -3333,8 +3417,36 @@ class HubWindow:
             self.quit_app()
 
     # ---- 在背景自動檢查更新、關掉時自動更新（v0.12.0）----
-    AUTO_CHECK_S = 4 * 3600
+    AUTO_CHECK_S = 4 * 3600          # 預設；「⋯」→「自動檢查更新」可以改（v0.13.0）
     CLOSE_WATCH_MS = 30000
+    CHECK_CHOICES = (("1", "每 1 小時"), ("4", "每 4 小時"), ("12", "每 12 小時"), ("morning", "每天早上 8:30"),
+                     ("off", "不自動檢查"))
+
+    def check_every(self):
+        """自動檢查更新的設定：1／4／12（小時）、morning、off。舊的 auto_check=False 算 off。"""
+        if not self.hub.ui_get("auto_check", True):
+            return "off"
+        v = str(self.hub.ui_get("auto_check_every", "4"))
+        return v if v in dict(self.CHECK_CHOICES) else "4"
+
+    def set_check_every(self, key):
+        self.hub.ui_set("auto_check", key != "off")
+        if key != "off":
+            self.hub.ui_set("auto_check_every", key)
+        self.show_flash("自動檢查更新：" + dict(self.CHECK_CHOICES).get(key, ""), force=True)
+        self.schedule_auto_check()
+
+    def next_check_secs(self, now=None):
+        """離下一次自動檢查還有幾秒；不自動檢查 → None。"""
+        key = self.check_every()
+        if key == "off":
+            return None
+        if key == "morning":
+            t = time.localtime(now or time.time())
+            today = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 8, 30, 0, 0, 0, -1))
+            nxt = today if (now or time.time()) < today else today + 86400
+            return max(60, int(nxt - (now or time.time())))
+        return int(key) * 3600
 
     def toggle_ui(self, key, default, on_text, off_text):
         on = not self.hub.ui_get(key, default)
@@ -3352,9 +3464,10 @@ class HubWindow:
             except tk.TclError:
                 pass
             self._auto_job = None
-        if self._closed or getattr(self.hub, "demo_root", None) or not self.hub.ui_get("auto_check", True):
+        secs = self.next_check_secs()
+        if self._closed or getattr(self.hub, "demo_root", None) or secs is None:
             return False
-        self._auto_job = self.root.after(self.AUTO_CHECK_S * 1000, self._auto_tick)
+        self._auto_job = self.root.after(secs * 1000, self._auto_tick)
         return True
 
     def _auto_tick(self):
@@ -3386,7 +3499,7 @@ class HubWindow:
         if rec:
             parts.append("可以收：" + "、".join(rec))
         text = "；".join(parts)
-        self.notify("檢查更新", text)
+        self.notify("檢查更新", text, app=new[0][1])
         return text
 
     def start_close_watch(self):
@@ -3409,21 +3522,73 @@ class HubWindow:
                 if err:
                     if card is not None:
                         card.say(f"關掉後自動更新沒有成功：{err}", error=True)
-                    self.notify("更新", f"{self.hub._name(aid)} 自動更新沒有成功：{err}")
+                    self.notify("更新", f"{self.hub._name(aid)} 自動更新沒有成功：{err}", app=aid)
                     self.hub.clear_install_on_close(aid)
                 elif ver:
                     if card is not None:
                         card.say(f"{card.app['name']} 關掉了，已在背景更新到 v{ver}；上一版留著，可以一鍵還原")
-                    self.notify("更新", f"{self.hub._name(aid)} 已更新到 v{ver}（下次打開就是新版）")
+                    self.notify("更新", f"{self.hub._name(aid)} 已更新到 v{ver}（下次打開就是新版）", app=aid)
                 if card is not None:
                     self.after_change(card)
             self.run_bg(card, lambda aid=aid: self.hub.install_when_closed(aid), done)
         self.start_close_watch()
 
+    # ---- 長久在背景開著（v0.13.0，使用者：「像 Tallomi 一樣可以長久在背景執行」）----
+    def log_error(self, exc, val, tb):
+        """畫面裡的工作出錯：寫進 logs/error.log、動態島說一聲，Yeep Hub 繼續開著（不要因為一個按鈕出錯整個掉）。"""
+        import traceback
+        try:
+            d = os.path.join(self.hub.data_dir, "logs")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "error.log"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "".join(traceback.format_exception(exc, val, tb)) + "\n")
+            # 紀錄只留最後 200 KB
+            p = os.path.join(d, "error.log")
+            if os.path.getsize(p) > 400 * 1024:
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    tail = f.read()[-200 * 1024:]
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(tail)
+        except OSError:
+            pass
+        try:
+            self.show_flash(f"出了一個錯（{getattr(exc, '__name__', exc)}），已記在 logs\\error.log；Yeep Hub 照常開著",
+                            secs=8, force=True)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def self_outdated(self):
+        """硬碟上的 Yeep Hub 比正在跑的新（收更新、更新完）→ 新的版本號；不然 None。"""
+        # 看「重新打開時會跑的那一份」（這個程式資料夾的 release.json）：新開的一定就是這個版本，不會一直重開
+        disk = _disk_version()
+        return disk if disk and sources.newer(disk, __version__) else None
+
+    def busy_anything(self):
+        return any(c.busy for c in self.cards.values()) or bool(self._batch) or bool(self.hub.install_on_close())
+
+    def maybe_restart_self(self, spawn=None):
+        """藏在背景、沒在忙、硬碟上已經是新版 → 自己換成新版（開一個新的 Yeep Hub 在背景，再結束這個）。回傳有沒有換。
+        在前面開著的時候不換（卡片會說「開著的是 v…」），免得你正在用的視窗突然不見。"""
+        new = self.self_outdated()
+        if not new or not self.hidden() or self.busy_anything() or getattr(self.hub, "demo_root", None):
+            return False
+        try:
+            if self.on_quit is not None:             # 先放掉「只開一個」：新的那個才不會以為已經有一個開著
+                self.on_quit()
+                self.on_quit = None
+            (spawn or _spawn_background)()
+        except OSError:
+            return False
+        self.notify("更新", f"Yeep Hub 已換成新版 v{new}（在背景重新開好了）")
+        self.hub.log_event("update", "yeephub", f"在背景換成新版 v{new}")
+        self.quit_app()
+        return True
+
     # ---- 開機自動啟動、AI 連線跟著開（v0.11.0）----
     def toggle_autostart(self):
         from . import autostart
         try:
+            self.hub.ui_set("autostart_set", True)     # 你自己決定過了：之後不再自動幫你打開
             if autostart.enabled():
                 autostart.disable()
                 self.show_flash("開機時不再自動開 Yeep Hub", force=True)
@@ -3856,7 +4021,7 @@ class HubWindow:
 
         def update_done(card, res, err):
             if not err and self.hidden():           # 藏在背景時裝好：跳通知（v0.12.0）
-                self.notify("更新", f"{card.app['name']} 已更新到 v{res['version']}")
+                self.notify("更新", f"{card.app['name']} 已更新到 v{res['version']}", app=card.app["id"])
             if err:
                 card.say("已取消下載，什麼都沒有改" if cancelled(err) else f"沒有更新：{err}", error=not cancelled(err))
             else:
@@ -3888,10 +4053,10 @@ class HubWindow:
 
         self.run_bg(card, lambda: self.hub.rollback(card.app["id"]), done, "還原中…")
 
-    def start_receive(self, card, from_queue=False, probe=None):
+    def start_receive(self, card, from_queue=False, probe=None, by_ai=False):
         pend = card.v.get("pending") or {}
         aid = card.app["id"]
-        bg, why_not = self.hub.receive_in_background(aid)
+        bg, why_not = self.hub.receive_in_background(aid, confirmed=not by_ai)
         how = ("會在背景收（不開視窗；和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈），"
                "進度寫在卡片上，跑完跳通知。" if bg else
                "會開一個新視窗跑收更新（和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈）。"
@@ -3904,7 +4069,7 @@ class HubWindow:
 
         def after_probe(card, online, _err):
             if online:
-                self._run_receive(card)
+                self._run_receive(card, by_ai=by_ai)
                 return
             # 沒有網路：收更新要連 GitHub，先排隊（v0.6.0）
             if messagebox.askyesno(self.hub.name, f"現在連不上網路，收不了 {card.app['name']}。\n\n"
@@ -3916,10 +4081,11 @@ class HubWindow:
 
         self.run_bg(card, lambda: self.hub.online(probe), after_probe, "先看看連不連得上網路…")
 
-    def _run_receive(self, card, batch=False):
+    def _run_receive(self, card, batch=False, by_ai=False):
         pend = card.v.get("pending") or {}
 
         def done(card, res, err):
+            card.bg_receiving = False
             if err:
                 card.say(f"收更新沒有完成：{err}", error=True)
             else:
@@ -3930,7 +4096,8 @@ class HubWindow:
                               + ("　（按「看紀錄」看最後幾行）" if why else ""), error=not ok)
                 if self.hidden():                  # 藏在背景時：跳 Windows 通知（v0.11.0）
                     self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
-                                + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"))
+                                + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),
+                                app=card.app["id"], open_log=not ok)
                 self.hub.unqueue_receive(card.app["id"])
             self.after_change(card)
             self.check_queue()
@@ -3947,11 +4114,14 @@ class HubWindow:
                 self._chain_next(not err and res and res[0])
 
         aid = card.app["id"]
-        bg, _why = self.hub.receive_in_background(aid)
+        bg, _why = self.hub.receive_in_background(aid, confirmed=not by_ai)
         on_line = (lambda text: self.q.put(("recvline", card, text))) if bg else None
         kw = {"auto_close": True} if batch else {}
         if bg:
             kw.update(background=True, on_line=on_line)
+        if not by_ai:
+            kw["confirmed"] = True          # 你在 Yeep Hub 按了確定（或「一個一個收」的開始）：收更新程式不用再問（v0.13.0）
+        card.bg_receiving = bool(bg)
         self.run_bg(card, lambda: self.hub.receive(aid, **kw), done,
                     "在背景收更新…（不開視窗，跑完跳通知）" if bg else "收更新視窗執行中…（跑完會自動更新這張卡片）")
 
@@ -4448,8 +4618,11 @@ def ask_text(win, title, desc, value="", max_len=200, answer=None, choices=None,
 class LogDialog:
     """看完整的開啟紀錄（v0.6.0）：怎麼開的（啟動檔、參數、資料夾）＋軟體印出來的全部文字，可以複製、找字。"""
 
-    def __init__(self, win, app, info, kind="open"):
+    LIVE_MS = 1000
+
+    def __init__(self, win, app, info, kind="open", live=False):
         self.win, self.app, self.info, self.kind = win, app, info, kind
+        self.live, self._live_job, self._live_size = live, None, -1
         root, t, f = win.root, win.t, win.f
         what = "收更新" if kind == "receive" else "開啟"     # 收更新視窗最後幾行也用這個視窗看（v0.10.0）
         self.top = top = tk.Toplevel(root, bg=t["surface"])
@@ -4511,6 +4684,50 @@ class LogDialog:
         self.note = tk.Label(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w")
         self.note.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 10))
         win.log_dlgs.append(self)
+        if live:                 # 背景收更新的「看進度」（v0.13.0）：每秒讀一次紀錄檔，有新的就接上、捲到最下面
+            top.title(f"{app['name']}：收更新進度")
+            self.note.configure(text="收更新在背景跑，這裡跟著更新（關掉這個視窗不會停下收更新）")
+            self._live_tick()
+
+    def _live_tick(self):
+        self._live_job = None
+        path = self.info.get("path")
+        try:
+            size = os.path.getsize(path) if path and os.path.isfile(path) else -1
+        except OSError:
+            size = -1
+        if size != self._live_size:
+            self._live_size = size
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f_:
+                    text = f_.read()[-200000:]
+            except (OSError, TypeError):
+                text = ""
+            self.info["text"] = text
+            try:
+                at_end = self.txt.yview()[1] > 0.98
+                self.txt.configure(state="normal")
+                self.txt.delete("1.0", "end")
+                for line in text.splitlines(True):
+                    low = line.lower()
+                    bad = any(k in low for k in ("error", "traceback", "錯誤", "失敗", "沒過", "沒有發佈", "failed"))
+                    self.txt.insert("end", line, ("err",) if bad else ())
+                self.txt.configure(state="disabled")
+                if at_end:
+                    self.txt.see("end")
+            except tk.TclError:
+                return
+        card = self.win.cards.get(self.app["id"])
+        if card is not None and card.busy:
+            try:
+                self._live_job = self.top.after(self.LIVE_MS, self._live_tick)
+            except tk.TclError:
+                pass
+        else:
+            try:
+                self.note.configure(text="收更新跑完了（結果寫在卡片上）")
+            except tk.TclError:
+                pass
 
     def highlight(self):
         try:
@@ -4548,6 +4765,12 @@ class LogDialog:
     def close(self):
         if self in self.win.log_dlgs:
             self.win.log_dlgs.remove(self)
+        if getattr(self, "_live_job", None) is not None:
+            try:
+                self.top.after_cancel(self._live_job)
+            except tk.TclError:
+                pass
+            self._live_job = None
         try:
             self.top.destroy()
         except tk.TclError:
@@ -5323,6 +5546,7 @@ def main(argv=None, hub=None):
         except tk.TclError:
             pass
     win = HubWindow(root, hub)
+    root.report_callback_exception = win.log_error      # 長久開著：一個按鈕出錯不要整個掉（v0.13.0）
     server = None
     if not getattr(hub, "demo_root", None):
         try:
@@ -5337,6 +5561,7 @@ def main(argv=None, hub=None):
     root.protocol("WM_DELETE_WINDOW", win.on_close_button)
     if background:
         win.hide_to_background("tray" if win.tray_ok() else "minimize")
+    _setup_autostart(win, hub, background)
     root.after(1200, win.restore_ai)       # 上次 AI 連線開著 → 自動開（v0.11.0）
     win.schedule_auto_check()              # 開著的時候每 4 小時檢查一次更新（v0.12.0）
     root.after(3000, win.start_close_watch)  # 上次說「關掉時自動更新」的還沒裝（v0.12.0）

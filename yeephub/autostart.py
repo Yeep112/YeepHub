@@ -1,19 +1,23 @@
 """開機自動啟動 Yeep Hub（v0.11.0；使用者 2026-12-14：開機就在背景開好，AI 連線一直都在）。
 
-只在你從「⋯」→「開機時在背景開 Yeep Hub」打勾時才做，取消就刪掉。開起來是藏在背景的（`--background`：
+v0.13.0 起（使用者：「像 Tallomi 一樣可以長久在背景執行」）Windows 第一次打開新版時自動打開一次（只有這一次），
+之後照你在「⋯」→「開機時在背景開 Yeep Hub」的選擇；Mac、Linux 只在你打勾時才做。開起來是藏在背景的（`--background`：
 Windows 在右下角、Mac／Linux 縮到 Dock／工作列），不跳視窗。
 
-- Windows：「啟動」資料夾（%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup）裡一個「Yeep Hub.lnk」，
-  用 PowerShell 的 WScript.Shell 建（跟 tools/shortcut.py 一樣，不裝任何東西）。
+- Windows（v0.13.0 起，和 Tallomi 一樣）：目前使用者的「執行」登錄值（HKCU\\...\\CurrentVersion\\Run\\YeepHub，
+  不用系統管理員；工作管理員的「啟動應用程式」看得到、也可以在那裡關掉）。每次打開都 `refresh_if_enabled` 一次：
+  資料夾搬了、Python 換了也會跟著改。v0.11.0 放在「啟動」資料夾的 Yeep Hub.lnk 會換成登錄值。
+- 「上次在背景開好」的時間記在資料夾的 background_start.txt（「⋯」看得到開機那次有沒有真的開起來）。
 - Mac：~/Library/LaunchAgents/tw.yeep.yeephub.plist（RunAtLoad）。
 - Linux：~/.config/autostart/yeephub.desktop。
-測試用 YEEPHUB_AUTOSTART_DIR 指到暫存資料夾，不碰真的開機設定；Windows 建捷徑的指令可以換掉（run=）。
+測試用 YEEPHUB_AUTOSTART_DIR 指到暫存資料夾（不管哪個系統都改用檔案，不碰登錄），不碰真的開機設定。
 """
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
+import time
 
 from . import ROOT
 
@@ -47,8 +51,95 @@ def path(platform=None, env=None):
     return os.path.join(folder(platform, env), name)
 
 
-def enabled(platform=None, env=None):
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+VALUE = "YeepHub"
+
+
+def _use_registry(platform=None, env=None):
+    env = os.environ if env is None else env
+    return _platform(platform) == "win" and not env.get(ENV_DIR)
+
+
+def _winreg():
+    import winreg
+    return winreg
+
+
+def _reg_read(name, key_path, reg=None):
+    w = reg or _winreg()
+    try:
+        with w.OpenKey(w.HKEY_CURRENT_USER, key_path, 0, w.KEY_READ) as k:
+            return w.QueryValueEx(k, name)[0]
+    except FileNotFoundError:
+        return None
+
+
+def run_command(exe=None, root=ROOT):
+    """登錄值裡的指令：pythonw（不開黑色視窗）＋ YeepHub.pyw ＋ --background。"""
+    return f'"{_pythonw(exe)}" "{os.path.join(root, "YeepHub.pyw")}" --background'
+
+
+def enabled(platform=None, env=None, reg=None):
+    if _use_registry(platform, env):
+        try:
+            return _reg_read(VALUE, RUN_KEY, reg) is not None
+        except OSError:
+            return False
     return os.path.isfile(path(platform, env))
+
+
+def disabled_by_windows(reg=None):
+    """你在工作管理員的「啟動應用程式」把它關掉了（那裡的選擇優先）。"""
+    try:
+        data = _reg_read(VALUE, APPROVED_KEY, reg)
+    except OSError:
+        return False
+    return bool(data) and isinstance(data, (bytes, bytearray)) and bool(data[0] & 1)
+
+
+def _old_lnk(env=None):
+    """v0.11.0 放在「啟動」資料夾的捷徑（換成登錄值後刪掉，免得開兩次）。"""
+    env = os.environ if env is None else env
+    return os.path.join(env.get("APPDATA") or os.path.expanduser("~"), "Microsoft", "Windows", "Start Menu",
+                        "Programs", "Startup", NAME + ".lnk")
+
+
+def refresh_if_enabled(exe=None, root=ROOT, reg=None, env=None, platform=None):
+    """每次打開呼叫：開機自動啟動開著，但指令跟現在的不一樣（資料夾搬了、Python 換了）→ 改成現在的。回傳有沒有改。"""
+    if not _use_registry(platform, env):
+        return False
+    try:
+        cur = _reg_read(VALUE, RUN_KEY, reg)
+        want = run_command(exe, root)
+        if cur is None or cur == want:
+            return False
+        w = reg or _winreg()
+        with w.CreateKeyEx(w.HKEY_CURRENT_USER, RUN_KEY, 0, w.KEY_SET_VALUE) as k:
+            w.SetValueEx(k, VALUE, 0, w.REG_SZ, want)
+        return True
+    except OSError:
+        return False
+
+
+def _stamp(data_dir):
+    return os.path.join(data_dir, "background_start.txt")
+
+
+def note_background_start(data_dir):
+    try:
+        with open(_stamp(data_dir), "w", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + "\n")
+    except OSError:
+        pass
+
+
+def last_background_start(data_dir):
+    try:
+        with open(_stamp(data_dir), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def _pythonw(exe=None):
@@ -66,9 +157,23 @@ def command(exe=None, root=ROOT):
     return [exe or sys.executable, os.path.join(root, "YeepHub.pyw"), "--background"]
 
 
-def enable(platform=None, env=None, exe=None, root=ROOT, run=None):
-    """打開開機自動啟動。回傳寫好的檔案路徑；失敗丟 OSError。"""
+def enable(platform=None, env=None, exe=None, root=ROOT, run=None, reg=None):
+    """打開開機自動啟動。回傳寫在哪裡（登錄值或檔案路徑）；失敗丟 OSError。"""
     plat = _platform(platform)
+    if _use_registry(platform, env):
+        w = reg or _winreg()
+        with w.CreateKeyEx(w.HKEY_CURRENT_USER, RUN_KEY, 0, w.KEY_SET_VALUE) as k:
+            w.SetValueEx(k, VALUE, 0, w.REG_SZ, run_command(exe, root))
+        try:                                     # 以前在工作管理員關掉過：清掉那個選擇（你現在說要開）
+            with w.OpenKey(w.HKEY_CURRENT_USER, APPROVED_KEY, 0, w.KEY_SET_VALUE) as k:
+                w.DeleteValue(k, VALUE)
+        except OSError:
+            pass
+        try:
+            os.remove(_old_lnk(env))
+        except OSError:
+            pass
+        return "HKCU\\" + RUN_KEY + "\\" + VALUE
     target = path(platform, env)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     script = os.path.join(root, "YeepHub.pyw")
@@ -110,8 +215,23 @@ def _xml(s):
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def disable(platform=None, env=None):
-    """關掉開機自動啟動（刪那個檔）。回傳有沒有刪到。"""
+def disable(platform=None, env=None, reg=None):
+    """關掉開機自動啟動。回傳有沒有關到。"""
+    if _use_registry(platform, env):
+        done = False
+        try:
+            w = reg or _winreg()
+            with w.OpenKey(w.HKEY_CURRENT_USER, RUN_KEY, 0, w.KEY_SET_VALUE) as k:
+                w.DeleteValue(k, VALUE)
+            done = True
+        except OSError:
+            pass
+        try:
+            os.remove(_old_lnk(env))
+            done = True
+        except OSError:
+            pass
+        return done
     try:
         os.remove(path(platform, env))
         return True
