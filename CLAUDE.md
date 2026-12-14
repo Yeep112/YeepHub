@@ -125,6 +125,9 @@
 37. **網站的「接上 Yeep Hub」頁**（`docs/connect.html`、`app.js` 的 `yeepJsonExample`／`renderConnect`）：範例要跟 Python 的 `localapps.example` 一樣
     （`tests/site.test.js` 拿 repo 的 yeep.json 比對）；新增頁面要加進 `sw.js` 的 SHELL 並把 CACHE 版本往上加。
 
+38. **高解析度螢幕**（使用者 2026-12-14）：`gui.main()` 開 Tk 之前呼叫 `taskbar.set_dpi_aware()`（不然 Windows 會把視窗放大，字糊）。
+    新的寬度、高度不要只寫死像素：會影響能放多少字的（卡片、小視窗的最小寬度）乘上 `HubWindow.ui_scale()`；自我測試的 150% 一定要過。
+
 ## 架構
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。

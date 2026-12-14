@@ -34,7 +34,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, procs, textfix
 from . import hotkey as HK
 from . import jumplist, looks, media, shortcuts
-from .taskbar import set_app_id
+from .taskbar import set_app_id, set_dpi_aware
 from .hub import Hub
 
 PAD = 16
@@ -2362,7 +2362,14 @@ class HubWindow:
         if width <= 1:
             width = self.root.winfo_width() - 20
         avail = width - 2 * PAD
-        return columns_for(avail, self.compact)
+        return columns_for(avail, self.compact, self.ui_scale())
+
+    def ui_scale(self):
+        """螢幕縮放：Tk 的 scaling（點 → 像素）÷ 96 DPI 的值。100% = 1.0、150% = 1.5（自我測試用 tk scaling 模擬）。"""
+        try:
+            return max(1.0, float(self.root.tk.call("tk", "scaling")) * 72 / 96)
+        except (tk.TclError, ValueError):
+            return 1.0
 
     def card_width(self):
         """現在一張卡片該有多寬（照視窗寬度和欄數算）。"""
@@ -3074,9 +3081,10 @@ class HubWindow:
         self.run_bg(card, lambda: self.hub.receive(card.app["id"]), done, "收更新視窗執行中…（跑完會自動更新這張卡片）")
 
 
-def columns_for(avail, compact):
-    """可用寬度能放幾欄（軟體再多也一樣：欄數只看寬度，超出的往下排、可以捲動）。"""
-    min_w = MIN_ROW if compact else MIN_CARD
+def columns_for(avail, compact, scale=1.0):
+    """可用寬度能放幾欄（軟體再多也一樣：欄數只看寬度，超出的往下排、可以捲動）。
+    scale：螢幕縮放（150% = 1.5）；字跟著變大，卡片最窄的寬度也跟著放大，一張卡片放得下的字才不會變少。"""
+    min_w = int((MIN_ROW if compact else MIN_CARD) * max(1.0, scale))
     return max(1, min(MAX_COLS, (avail + GAP) // (min_w + GAP)))
 
 
@@ -4125,6 +4133,7 @@ def main(argv=None, hub=None):
             return 0
         open_error = (aid, err)       # 打不開：開 Yeep Hub 的視窗，卡片上寫原因
     set_app_id()
+    set_dpi_aware()                    # 高解析度螢幕：字用真的解析度畫（不然 Windows 會把整個視窗放大，字會糊）
     root = tk.Tk()
     ico = icon_path()
     if ico and sys.platform.startswith("win"):
@@ -4172,7 +4181,7 @@ def check_window(root, win, where, problems):
     edge = win.scroll.canvas.winfo_rootx() + width
     if win.scroll.canvas.winfo_height() < root.winfo_height() * 0.6:
         problems.append(f"{where}：可以捲動的區域太矮（{win.scroll.canvas.winfo_height()}）")
-    min_ok = min((MIN_ROW if win.compact else MIN_CARD) - 30, width - 2 * PAD - 10)
+    min_ok = min(int((MIN_ROW if win.compact else MIN_CARD) * win.ui_scale()) - 30, width - 2 * PAD - 10)
     for card in win.visible_cards():
         if card.winfo_width() < min_ok:
             problems.append(f"{where}：{card.app['name']} 的卡片太窄（{card.winfo_width()}）")

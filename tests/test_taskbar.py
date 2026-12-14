@@ -52,6 +52,48 @@ class AppIdTest(unittest.TestCase):
         src = open(os.path.join(ROOT, "yeephub", "gui.py"), encoding="utf-8").read()
         body = src[src.index("def main(argv=None, hub=None):"):]
         self.assertLess(body.index("set_app_id()"), body.index("tk.Tk()"))
+        self.assertLess(body.index("set_dpi_aware()"), body.index("tk.Tk()"))   # 高解析度：一定要在開視窗之前
+
+
+class DpiTest(unittest.TestCase):
+    """v0.8.0：高解析度螢幕的字不糊（使用者 2026-12-14「文字解析度不夠高」）。"""
+
+    class Shcore:
+        def __init__(self, ret=0, boom=False):
+            self.ret, self.boom, self.got = ret, boom, []
+
+        def SetProcessDpiAwareness(self, v):
+            if self.boom:
+                raise OSError("no")
+            self.got.append(v)
+            return self.ret
+
+    class User32:
+        def __init__(self):
+            self.called = 0
+
+        def SetProcessDPIAware(self):
+            self.called += 1
+            return 1
+
+    def test_windows_only_and_fallbacks(self):
+        from yeephub import taskbar
+        sh, u = self.Shcore(), self.User32()
+        self.assertTrue(taskbar.set_dpi_aware("win32", sh, u, environ={}))
+        self.assertEqual((sh.got, u.called), ([1], 0))
+        self.assertTrue(taskbar.set_dpi_aware("win32", self.Shcore(ret=-2147024891), u, environ={}))   # 已經設過
+        self.assertTrue(taskbar.set_dpi_aware("win32", self.Shcore(boom=True), u, environ={}))          # 舊 Windows
+        self.assertEqual(u.called, 1)
+        self.assertTrue(taskbar.set_dpi_aware("win32", None, u, environ={}))
+        self.assertFalse(taskbar.set_dpi_aware("darwin", sh, u, environ={}))
+        self.assertFalse(taskbar.set_dpi_aware("win32", sh, u, environ={"YEEPHUB_NO_DPI": "1"}))
+
+    def test_columns_follow_scale(self):
+        from yeephub.gui import columns_for
+        self.assertEqual(columns_for(1400, False), 4)
+        self.assertEqual(columns_for(1400, False, 1.5), 2)      # 150%：字變大，卡片也跟著變寬
+        self.assertEqual(columns_for(300, False, 2.0), 1)
+        self.assertEqual(columns_for(1400, False, 0.5), 4)      # 不會比 100% 還窄
 
 
 class ShortcutTest(unittest.TestCase):

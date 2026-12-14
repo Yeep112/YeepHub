@@ -30,6 +30,11 @@
 - 文件：README「v0.8.0 新增」、docs/integration.md（context、`{sample}`）、CLAUDE.md 第 34–37 條。
 - 測試：新檔 `tests/test_v080.py`（自己做 .lnk 測讀捷徑）、`tests/site.test.js` 多一項。
 - 截圖：commit 加 `[shots]` 重拍 Yeep Hub 自己的圖（網站卡片用）。
+- **高解析度螢幕字糊**（使用者 10:10 回報「文字解析度不夠高」，附 150% 以上縮放的截圖）：原因是程式沒宣告 DPI awareness，
+  Windows 把整個視窗當 96 DPI 的圖片放大。`taskbar.set_dpi_aware()`（shcore.SetProcessDpiAwareness(1)，舊 Windows 用 user32.SetProcessDPIAware；
+  `YEEPHUB_NO_DPI=1` 可關）在 `gui.main()` 開 Tk 之前呼叫；之後 Tk 自己依 DPI 算 tk scaling，字用真的解析度畫。
+  像素寫死的卡片寬度跟著放大：`HubWindow.ui_scale()`（tk scaling × 72 ÷ 96）、`columns_for(avail, compact, scale)`；自我測試的 150%（tk scaling 模擬）用同一個算法。
+  只用 system aware（1），不用 per-monitor：Tk 8.6 不會處理視窗拖到另一個縮放不同的螢幕。測試：`tests/test_taskbar.py::DpiTest`、main 裡要在 tk.Tk() 之前。
 
 ## v0.7.0（2026-12-14）— yeep.json 和加入既有資料夾、卡片即時數據、外掛、動態、體檢、迷你列、整包搬家、閒置休眠｜狀態：已推 pending
 
