@@ -107,5 +107,65 @@ class ReceiveTest(unittest.TestCase):
             self.assertIn("沒有比 main", "\n".join(logs))
 
 
+
+class ReceiveRateLimitTest(unittest.TestCase):
+    """v0.9.0：GitHub 查詢次數用完（403 rate limit）→ 等到恢復；借用已登入的帳號（401 過期就不借用再試一次）。"""
+
+    def setUp(self):
+        self.r = load_receive()
+
+    def http_error(self, code, remaining="0"):
+        import email.message
+        import time as _t
+        import urllib.error
+        h = email.message.Message()
+        h["X-RateLimit-Remaining"] = remaining
+        h["X-RateLimit-Reset"] = str(int(_t.time()) + 90)
+        return urllib.error.HTTPError("u", code, "rate limit exceeded", h, None)
+
+    def test_rate_limit_detected(self):
+        def opener(req, timeout=15):
+            raise self.http_error(403)
+        st, text = self.r.ci_status("abc", opener=opener)
+        self.assertEqual(st, "ratelimit")
+        self.assertIn("恢復", text)
+
+    def test_token_used_and_dropped_on_401(self):
+        from unittest import mock
+        from yeephub.yeep_core import ghauth
+        seen = []
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"check_runs": [{"name": "Windows", "status": "completed", "conclusion": "success"}]}'
+
+        def opener(req, timeout=15):
+            seen.append(req.get_header("Authorization"))
+            if req.get_header("Authorization"):
+                raise self.http_error(401, remaining="4999")
+            return Resp()
+        with mock.patch.object(ghauth, "token", return_value="tok"), mock.patch.object(ghauth, "forget") as fg:
+            st, _ = self.r.ci_status("abc", opener=opener)
+        self.assertEqual(st, "success")
+        self.assertEqual(seen, ["Bearer tok", None])
+        fg.assert_called_once()
+
+    @unittest.skipUnless(GIT, "沒有 git")
+    def test_receive_waits_for_reset(self):
+        from unittest import mock
+        with tempdir() as d:
+            origin, mine = ReceiveTest.make(self, d)
+            seq = iter([("ratelimit", "GitHub 每小時的查詢次數用完了，12:45 恢復"), ("success", "全部通過")])
+            self.r.RATE["reset"] = __import__("time").time() + 60
+            logs, slept = [], []
+            with mock.patch.object(self.r.time, "sleep", side_effect=slept.append):
+                code = self.r.receive(log=logs.append, wait=True, root=mine, ci=lambda sha: next(seq),
+                                      tests=lambda root: True)
+            self.assertEqual(code, 0, "\n".join(logs))
+            self.assertTrue(slept and slept[0] >= 60, slept)
+            self.assertTrue(any("先等到恢復" in x for x in logs), logs)
+
+
 if __name__ == "__main__":
     unittest.main()

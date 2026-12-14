@@ -1,9 +1,10 @@
 {
   "package": "yeep-core",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "source": "https://github.com/Yeep112/yeep-core",
   "files": {
-    "__init__.py": "110c11a4dbac",
+    "__init__.py": "8e92da6af36f",
+    "ghauth.py": "00d3fdc28c2b",
     "layoutcheck.py": "d5f7d79210c8",
     "netstate.py": "850db0a98372",
     "tmpfiles.py": "9bc65e8fd69c",

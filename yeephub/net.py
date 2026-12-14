@@ -20,7 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .yeep_core import netstate
+from .yeep_core import ghauth, netstate
 
 API = "https://api.github.com"
 RAW = "https://raw.githubusercontent.com"
@@ -50,6 +50,7 @@ class Net:
         # 跑完的雲端測試結果不會再變：記住（Hub 傳 state.json 的一節進來，下次打開也不用再問；v0.9.0）。
         # 沒登入的 GitHub API 一小時只有 60 次，Yeep Hub 和各軟體的收更新一起用，省下來收更新才不會「讀不到測試結果」。
         self.done = done if done is not None else {}
+        self.use_token = not os.environ.get("YEEPHUB_TEST_NO_NETWORK")    # 測試不借用（也不會去問 git）
 
     def _open(self, url, timeout=15, accept=None):
         headers = {"User-Agent": self.user_agent, "Cache-Control": "no-cache"}
@@ -57,18 +58,21 @@ class Net:
             headers["Accept"] = accept
         if url.startswith(API):
             self.api_calls += 1
+            if self.use_token:
+                headers = ghauth.headers(url, headers)       # 借用這台電腦已登入的 GitHub 帳號（v0.9.0，使用者同意）
         req = urllib.request.Request(url, headers=headers)
         try:
             return self.opener(req, timeout)
         except urllib.error.HTTPError as e:
-            hdr = getattr(e, "headers", None)
-            if e.code in (403, 429) and hdr is not None and str(hdr.get("X-RateLimit-Remaining", "")) == "0":
-                try:
-                    at = time.strftime("%H:%M", time.localtime(int(hdr.get("X-RateLimit-Reset") or 0)))
-                except (TypeError, ValueError):
-                    at = "一小時內"
-                err = NetError(f"GitHub 每小時的查詢次數用完了（沒登入一小時 60 次），{at} 恢復", offline=False, status=e.code)
+            if e.code == 401 and "Authorization" in headers:
+                ghauth.forget()                                # 登入過期：這次不借用，再問一次
+                self.use_token = False
+                return self._open(url, timeout, accept)
+            reset = ghauth.rate_limited(e)
+            if reset:
+                err = NetError(f"GitHub 每小時的查詢次數用完了，{ghauth.reset_text(reset)} 恢復", offline=False, status=e.code)
                 err.ratelimit = True
+                err.reset = reset
                 raise err
             raise NetError(f"GitHub 回應 {e.code}（{url}）", offline=False, status=e.code)
         except Exception as e:  # noqa: BLE001  — 分成「沒網路」和「其他錯誤」兩種

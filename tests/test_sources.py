@@ -178,6 +178,27 @@ class PendingTest(unittest.TestCase):
         self.assertIn("查詢次數用完", str(cm.exception))
         self.assertTrue(getattr(cm.exception, "ratelimit", False))
 
+    def test_net_uses_login_only_for_api(self):
+        from unittest import mock
+        from yeephub import net as netmod
+        from yeephub.yeep_core import ghauth
+        seen = []
+
+        class R:
+            def read(self): return b'{"check_runs": []}'
+
+        def opener(req, timeout):
+            seen.append((req.full_url, req.get_header("Authorization")))
+            return R()
+        n = netmod.Net(opener=opener)
+        n.use_token = True
+        with mock.patch.object(ghauth, "token", return_value="tok"):
+            n.check_runs("Yeep112/X", "f" * 40)
+            n.get("https://raw.githubusercontent.com/Yeep112/X/main/release.json")
+        self.assertEqual(seen[0][1], "Bearer tok")
+        self.assertIsNone(seen[1][1])                       # 別的網址不帶登入
+        self.assertFalse(netmod.Net(opener=opener).use_token)   # 測試環境預設不借用
+
     def test_no_pending(self):
         fake = FakeNet(refs={"Yeep112/MagicTool": {"main": SHA_MAIN}})
         self.assertIsNone(sources.pending(app_cfg("magictool"), fake))

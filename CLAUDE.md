@@ -140,6 +140,11 @@
     和 Yeep Hub 卡片的收更新按鈕同一套判斷（版本比 main 新、雲端測試過了、pending 接在 main 後面、pending 上有收更新 bat）。
     全部「✓ 可以收」才請使用者收；「… 等雲端」就等跑完再跑一次；「✗」要先修。使用者從 Yeep Hub 收（卡片的「收更新」或 v0.9.0 的「一個一個收」）。
 
+43. **查 GitHub API 借用這台電腦已登入的帳號**（使用者 2026-12-14 同意；yeep-core `ghauth`）：`Net` 和 `tools/receive.py` 只在 https://api.github.com/ 加
+    Authorization（token 來自 GITHUB_TOKEN／GH_TOKEN 或 `git credential fill`，不跳登入視窗）；**只放記憶體，不寫檔、不印、不放進紀錄、不給別的網址**。
+    401 就丟掉、不借用再試一次；查詢次數用完（`ghauth.rate_limited`）→ 收更新等到恢復再查，Yeep Hub 卡片寫幾點恢復。測試一律 `YEEP_NO_GH_TOKEN=1`。
+    Claude 在雲端環境跑 `tools/check_receive.py` 也要設 `YEEP_NO_GH_TOKEN=1`（不要拿雲端環境的登入去查）。
+
 ## 架構
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。

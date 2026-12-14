@@ -57,16 +57,42 @@ def summarize_runs(runs):
     return "success", f"全部通過：{names(runs)}"
 
 
-def ci_status(sha):
+RATE = {"reset": 0}           # GitHub 查詢次數用完時，幾點恢復（epoch 秒）
+
+
+def _ghauth():
+    """yeep-core 的 ghauth（借用這台電腦已登入 GitHub 的帳號，v0.9.0）；import 不到就不借用。"""
     try:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{REPO}/commits/{sha}/check-runs?per_page=100",
-            headers={"User-Agent": "YeepHub-receive", "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            runs = json.loads(r.read().decode("utf-8")).get("check_runs", [])
-    except Exception as e:
-        return "error", f"讀不到雲端測試結果（{e}）"
-    return summarize_runs(runs)
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from yeephub.yeep_core import ghauth
+        return ghauth
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def ci_status(sha, opener=None):
+    """→ (狀態, 說明)。狀態：success / running / failure / none / ratelimit（GitHub 查詢次數用完）/ error。"""
+    url = f"https://api.github.com/repos/{REPO}/commits/{sha}/check-runs?per_page=100"
+    base = {"User-Agent": "YeepHub-receive", "Accept": "application/vnd.github+json"}
+    gh = _ghauth()
+    for attempt in (0, 1):
+        hdr = gh.headers(url, base) if gh and attempt == 0 else dict(base)
+        try:
+            req = urllib.request.Request(url, headers=hdr)
+            with (opener or urllib.request.urlopen)(req, timeout=15) as r:
+                runs = json.loads(r.read().decode("utf-8")).get("check_runs", [])
+            return summarize_runs(runs)
+        except Exception as e:  # noqa: BLE001
+            if getattr(e, "code", None) == 401 and gh and "Authorization" in hdr:
+                gh.forget()                    # 登入過期：這次不借用，再問一次
+                continue
+            reset = gh.rate_limited(e) if gh else None
+            if reset:
+                RATE["reset"] = reset
+                return "ratelimit", f"GitHub 每小時的查詢次數用完了，{gh.reset_text(reset)} 恢復"
+            return "error", f"讀不到雲端測試結果（{e}）"
+    return "error", "讀不到雲端測試結果"
 
 
 def parse_version(v):
@@ -141,7 +167,7 @@ def receive(log=print, wait=True, root=None, ci=None, tests=None):
     log(f"    pending = v{new_ver}（{pending[:7]}）")
 
     log("2/4 確認雲端測試…")
-    waited = 0
+    waited = errors = 0
     while True:
         state, text = ci(pending)
         log(f"    {text}")
@@ -151,6 +177,24 @@ def receive(log=print, wait=True, root=None, ci=None, tests=None):
             time.sleep(WAIT_STEP)
             waited += WAIT_STEP
             continue
+        if state == "ratelimit" and wait:
+            # 查詢次數用完（v0.9.0）：在等得到的時間內就等到恢復再查，不然說幾點再收
+            left = max(5, int(RATE["reset"] - time.time()) + 5)
+            if waited + left <= WAIT_MAX + 45 * 60:
+                log(f"    先等到恢復（約 {max(1, left // 60)} 分鐘），什麼都還沒改…")
+                time.sleep(left)
+                waited += left
+                continue
+        if state == "error" and wait and errors < 5:
+            errors += 1                        # 偶爾讀不到：再試幾次
+            time.sleep(WAIT_STEP)
+            waited += WAIT_STEP
+            continue
+        if state == "ratelimit":
+            gh = _ghauth()
+            at = gh.reset_text(RATE["reset"]) if gh and RATE["reset"] else "一小時"
+            log(f"✗ GitHub 查詢次數用完了，這次先不發佈（什麼都沒改）。{at} 以後再收一次就好。")
+            return 1
         log("✗ 雲端測試沒有全部通過，這一版不發佈。")
         return 1
 
