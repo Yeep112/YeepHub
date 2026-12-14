@@ -69,7 +69,8 @@
     捷徑（`tools/shortcut.py` → `tools/set_app_id.ps1`）也寫同一個 ID，釘選的捷徑和開著的視窗才是同一格。不要改這個 ID（改了大家的釘選會變兩格）。
     `set_app_id.ps1` 只放 ASCII（Windows PowerShell 5 讀沒有 BOM 的檔案用系統編碼）。
 15. **截圖**：`docs/shots/<id>.png` 一律 640×400、256 色、用假資料拍（不能有個人資料、真實帳本或量測資料）。
-    高解析度版（v0.9.0）：`<id>-w480／-w800／-w960／-w1280.png`，全彩、16:10，原圖夠寬才做；`docs/shots/sizes.json` 列每個軟體有哪幾種
+    高解析度版（v0.9.0）：`<id>-w480／-w800.png`（桌面和網站）、`<id>-w960／-w1280.webp`（**只給網站**，WebP 小 3～4 倍；Tk 讀不了 WebP，桌面最大用到 800），
+    全彩、16:10，原圖夠寬才做；`shots_from_log.py` 自己轉 WebP（要 Pillow，`WEBP_WIDTHS` 和 `app.js` 的要一樣）；`docs/shots/sizes.json` 列每個軟體有哪幾種
     （`shots_from_log.py` 自動更新，`tests/test_config.py` 檢查）。桌面版 `Images.best` 挑放得下的最大一張原尺寸顯示（tk 的 subsample 只會跳著取點，字會糊），
     網站用 `srcset`。重拍：commit 訊息加 `[shots]` 推到 pending，
     或 Actions → 截圖 → Run workflow（可以只拍幾個）；拍完 `python tools/shots_from_log.py <log>` 放進 docs/shots，**每張都打開看過**才 commit。
@@ -135,6 +136,8 @@
     使用者**自己勾**要收哪幾個（收不了的灰掉、寫原因）；按「開始」就是這一批的確認，之後不再一個一個問。還是**一次只跑一個**收更新視窗，
     跑完 20 秒自己關（`auto_close`，按任意鍵馬上關；單獨按卡片的收更新照舊要按鍵才關，第 19 條），接著收下一個；**有一個沒發佈就整批停下來**，動態島說哪一個。
     收更新 bat 自己要問的（例如 Tallomi 沒跑雲端時按 Y）照舊在那個視窗問。開始前先問一次有沒有網路。不是擁有者沒有這個功能。不要做成同時收好幾個。
+    **直接在各軟體的資料夾雙擊收更新 bat 也一直要能用**（使用者 2026-12-14）：Yeep Hub 只是幫你跑同一個 bat，bat 不能變成要 Yeep Hub 才跑得了
+    （不加 Yeep Hub 才給的參數、環境變數或檔案；`auto_close` 只在 Yeep Hub 的那一行 cmd 加，bat 本身不動）。
 40. **按鈕的 `{名字}` 下拉**：軟體自己說的（即時數據的 context）直接用；沒有就問，下拉是最近填過的 5 個（`ui.ctx_hist`，`Hub.context_history`）。
 41. **Mac 的 .app**：yeep.json 可以放在 `X.app/Contents/Resources/yeep.json`（路徑相對於 .app），`localapps.install_folder` 把「裝在哪」換成 .app 所在的資料夾。
 

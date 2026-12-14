@@ -98,19 +98,22 @@ class ConfigTest(unittest.TestCase):
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as f:
                 sizes = json.load(f)
-        limits = {480: 250_000, 800: 600_000, 960: 800_000, 1280: 1_200_000}
+        from tools import shots_from_log
+        limits = {480: 250_000, 800: 600_000, 960: 250_000, 1280: 400_000}   # 960、1280 是 WebP（v0.9.0）
         listed = set()
         for aid, widths in sizes.items():
             for w in widths:
                 self.assertIn(w, limits)
-                name = f"{aid}-w{w}.png"
+                webp = w in shots_from_log.WEBP_WIDTHS
+                name = f"{aid}-w{w}" + (".webp" if webp else ".png")
                 listed.add(name)
                 p = os.path.join(shots, name)
                 self.assertTrue(os.path.isfile(p), name)
                 self.assertLessEqual(os.path.getsize(p), limits[w], name)
                 with open(p, "rb") as f:
-                    head = f.read(24)
-                self.assertEqual(struct.unpack(">II", head[16:24]), (w, w * 400 // 640), name)
+                    head = f.read(32)
+                size = shots_from_log.webp_size(head) if webp else struct.unpack(">II", head[16:24])
+                self.assertEqual(size, (w, w * 400 // 640), name)
         extra = [n for n in os.listdir(shots) if "-w" in n and n not in listed]
         self.assertEqual(extra, [], "有高解析度截圖沒列在 sizes.json（用 tools/shots_from_log.py 放，會自動更新）")
 

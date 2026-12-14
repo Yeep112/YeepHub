@@ -32,6 +32,10 @@
 - **一個一個收改成先勾好再收**（使用者 12:01 清單第 1 項）：`gui.ReceiveBatchDialog`（勾選、預計時間 `estimate.fmt_range`、雲端狀態、收不了的灰掉寫原因、點整列都能勾）
   → `HubWindow.start_batch`（先問一次網路）→ `_batch_next`／`_batch_done`；`hub.receive(auto_close=True)` → `owner.receive_command` 的 `timeout /t 20`，視窗自己關才接得下去；
   沒發佈就整批停。舊的 `receive_next`（每個都問）留著，指令面板和動態的按鈕改開勾選視窗。第 39 條。測試：`tests/test_v080.py::ReceiveChainTest`（5 項）、`tests/test_launch.py`。
+- 使用者 12:29：「從各個資料夾收更新的功能也保留」→ 沒拿掉（Yeep Hub 跑的就是同一個 bat），寫進 CLAUDE.md 第 39 條和 `發佈與更新.md`，以後不能讓 bat 依賴 Yeep Hub。
+- **網站的大張截圖改 WebP**（12:01 第 2 項）：`shots_from_log.py` 的 `WEBP_WIDTHS`（960、1280）、`ext_for`、`to_webp`（Pillow，q86）、`webp_size`；
+  換格式時把舊的 PNG 拿掉；`write_sizes` 認 .webp。`app.js` 的 `shotSrcset` 用一樣的 `WEBP_WIDTHS`；`sw.js` CACHE v4。桌面版 `Images.variants` 只認 PNG（最大 800）。
+  現有的 12 張轉好：docs/shots 3.7 MB → 2.2 MB（960／1280 那 12 張 2.2 MB → 0.6 MB），打開看過字還是清楚。測試：`tests/test_shots.py`、`tests/test_config.py`、`tests/site.test.js`。
 - **體檢查收更新**（12:01 第 5 項）：`sources.main_relation`（compare：ahead／behind／identical／diverged），`pending()` 多 `main_relation`；
   `owner.can_receive` 看到 diverged 就擋（收更新會停在那一步）；`Hub._receive_health`。第 42 條。測試：`tests/test_sources.py`、`tests/test_v080.py::ReceiveHealthTest`。
 - 第一次推上去雲端 Windows（兩台）`test_moved_to_other_monitor` 失敗：測試假設查不到 DPI，真的 Windows 查到 96（反而證明 `window_dpi` 在 Windows 上能用）。測試改成先記下真的值、再換成假的查法。

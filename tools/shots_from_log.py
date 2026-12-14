@@ -5,7 +5,8 @@
 log 取得方式：Actions → 截圖 → 點那一次 → 拍截圖 → 右上角齒輪 → Download log；
 或 gh api repos/Yeep112/YeepHub/actions/jobs/<job id>/logs > log.txt。
 只收 tools/capture_shots.py 印出來、名字是 <id>.png、640×400 的 PNG，
-和高解析度版 <id>-w480／-w800／-w960／-w1280.png（16:10，v0.8.0）；其他一律不寫。
+和高解析度版 <id>-w480／-w800.png、<id>-w960／-w1280.webp（16:10，v0.8.0；960、1280 只給網站，
+v0.9.0 起存成 WebP，要 Pillow）；其他一律不寫。
 寫完會更新 docs/shots/sizes.json（每個軟體有哪幾種寬度，網站用來做 srcset）。
 名字是 preview-… 的是給人看的大張預覽（例如 Yeep Hub 各種風格），尺寸照標頭寫的；
 只有用 --only 指名時才寫出來（平常不會跑進 docs/shots）。
@@ -31,6 +32,39 @@ def png_size(data):
 
 HD = re.compile(r"^([a-z0-9][a-z0-9_\-]*?)-w(\d{3,4})$")
 HD_WIDTHS = (480, 800, 960, 1280)
+WEBP_WIDTHS = (960, 1280)     # 只給網站用的大張存成 WebP（v0.9.0，小 3～4 倍）；桌面版只讀 PNG（Tk 讀不了 WebP），用 640／480／800
+WEBP_QUALITY = 86
+
+
+def ext_for(name):
+    """這張截圖存成什麼副檔名：960、1280 寬的高解析度版 → .webp，其他 → .png。"""
+    m = HD.match(name)
+    return ".webp" if m and int(m.group(2)) in WEBP_WIDTHS else ".png"
+
+
+def to_webp(data):
+    """PNG bytes → WebP bytes（要 Pillow；只有 Claude 放截圖時跑，Yeep Hub 本身不用）。"""
+    import io
+    from PIL import Image
+    with Image.open(io.BytesIO(data)) as img:
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "WEBP", quality=WEBP_QUALITY, method=6)
+    return buf.getvalue()
+
+
+def webp_size(data):
+    """WebP 檔頭裡的寬高（VP8、VP8L、VP8X 三種）；不是 WebP 回傳 None。"""
+    if len(data) < 30 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    kind = data[12:16]
+    if kind == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
+        return (int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF)
+    if kind == b"VP8L" and data[20:21] == b"\x2f":
+        b = int.from_bytes(data[21:25], "little")
+        return ((b & 0x3FFF) + 1, ((b >> 14) & 0x3FFF) + 1)
+    if kind == b"VP8X":
+        return (int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1)
+    return None
 
 
 def ok_size(name, size):
@@ -98,11 +132,24 @@ def main(argv=None):
     if not shots:
         print("log 裡沒有找到截圖")
         return 1
+    if any(ext_for(k) == ".webp" for k in shots):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            print("要 Pillow 才能把 960、1280 寬的截圖轉成 WebP：pip install pillow")
+            return 1
     os.makedirs(out, exist_ok=True)
     for name, data in sorted(shots.items()):
-        with open(os.path.join(out, name + ".png"), "wb") as f:
+        ext = ext_for(name)
+        if ext == ".webp":
+            data = to_webp(data)
+        for old in (".png", ".webp"):                      # 換了格式：舊的那個拿掉，才不會兩個都在
+            p = os.path.join(out, name + old)
+            if old != ext and os.path.isfile(p):
+                os.remove(p)
+        with open(os.path.join(out, name + ext), "wb") as f:
             f.write(data)
-        print(f"✓ {name}.png（{len(data) // 1024} KB）")
+        print(f"✓ {name}{ext}（{len(data) // 1024} KB）")
     write_sizes(out)
     return 0
 
@@ -111,8 +158,9 @@ def write_sizes(out):
     """docs/shots/sizes.json：{軟體 id: [有的高解析度寬度]}（照資料夾裡真的有的檔重算）。"""
     sizes = {}
     for fn in sorted(os.listdir(out)):
-        m = HD.match(fn[:-4]) if fn.endswith(".png") else None
-        if m and int(m.group(2)) in HD_WIDTHS:
+        stem, ext = os.path.splitext(fn)
+        m = HD.match(stem) if ext in (".png", ".webp") else None
+        if m and int(m.group(2)) in HD_WIDTHS and ext == ext_for(stem):
             sizes.setdefault(m.group(1), []).append(int(m.group(2)))
     path = os.path.join(out, "sizes.json")
     with open(path, "w", encoding="utf-8") as f:

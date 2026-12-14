@@ -246,7 +246,8 @@ class Images:
     HD_WIDTHS = (480, 800, 960, 1280)
 
     def variants(self, path):
-        """[(寬, 檔案)]：640 的那張＋旁邊有的高解析度版（<名字>-w480.png…，v0.8.0），小的在前。"""
+        """[(寬, 檔案)]：640 的那張＋旁邊有的高解析度版（<名字>-w480.png…，v0.8.0），小的在前。
+        只認 PNG：960、1280 寬的是網站用的 WebP（v0.9.0），Tk 沒有 Pillow 讀不了，所以桌面版不會拿到。"""
         if not path:
             return []
         stem, ext = os.path.splitext(path)

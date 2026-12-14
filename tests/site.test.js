@@ -154,10 +154,10 @@ test("high-resolution screenshots: srcset only from sizes.json widths", () => {
   const s = S.shotSrcset("shots/magpie.png", [480, 1280, "960"]);
   assert.ok(s.includes("shots/magpie.png 640w"));
   assert.ok(s.includes("shots/magpie-w480.png 480w"));
-  assert.ok(s.includes("shots/magpie-w960.png 960w"));
-  assert.ok(s.includes("shots/magpie-w1280.png 1280w"));
+  assert.ok(s.includes("shots/magpie-w960.webp 960w"));                   // 大張是 WebP（v0.9.0）
+  assert.ok(s.includes("shots/magpie-w1280.webp 1280w"));
   assert.ok(s.includes('sizes="'));
   const card = S.renderCard(Object.assign({}, app("magpie"), { screenshot_hd: [960] }), null);
-  assert.ok(card.includes('srcset="shots/magpie.png 640w, shots/magpie-w960.png 960w"'));
+  assert.ok(card.includes('srcset="shots/magpie.png 640w, shots/magpie-w960.webp 960w"'));
   assert.ok(!S.renderCard(app("magpie"), null).includes("srcset"));       // 沒有高解析度版：照舊一張
 });

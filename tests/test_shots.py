@@ -71,10 +71,17 @@ class ShotsTest(unittest.TestCase):
         log = os.path.join(self.dir, "log.txt")
         with open(log, "w", encoding="utf-8") as f:
             f.writelines(stamp(buf.getvalue().splitlines()))
+        os.makedirs(docs)
+        with open(os.path.join(docs, "inspectr-w960.png"), "wb") as f:     # 以前的 PNG 版：換成 WebP 後要拿掉
+            f.write(b"old")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(shots_from_log.main([log, "--out", docs]), 0)
             self.assertEqual(shots_from_log.main([log, "--out", docs, "--only", "magpie"]), 1)
-        self.assertEqual(sorted(os.listdir(docs)), sorted(["inspectr.png", "sizes.json"] + [h + ".png" for h in hd]))
+        self.assertEqual(sorted(os.listdir(docs)), sorted(["inspectr.png", "sizes.json", "inspectr-w480.png",
+                                                           "inspectr-w800.png", "inspectr-w960.webp",
+                                                           "inspectr-w1280.webp"]))       # 大張只給網站：WebP（v0.9.0）
+        with open(os.path.join(docs, "inspectr-w1280.webp"), "rb") as f:
+            self.assertEqual(shots_from_log.webp_size(f.read(32)), (1280, 800))
         with open(os.path.join(docs, "sizes.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f), {"inspectr": [480, 800, 960, 1280]})
 
@@ -83,6 +90,17 @@ class ShotsTest(unittest.TestCase):
         self.assertEqual(capture_shots.hd_sizes(self.img("t.png", (390, 844))), [])
         im = capture_shots.docs_image(self.img("u.png", (1366, 768)), (960, 600), colors=None)
         self.assertEqual((im.size, im.mode), ((960, 600), "RGB"))
+
+    def test_webp_size_reads_all_three_kinds(self):
+        im = Image.new("RGB", (960, 600), (30, 90, 200))
+        for kw in ({"quality": 80}, {"lossless": True}, {"quality": 80, "exif": b"Exif\x00\x00"}):
+            buf = io.BytesIO()
+            im.save(buf, "WEBP", **kw)
+            self.assertEqual(shots_from_log.webp_size(buf.getvalue()[:32]), (960, 600), kw)
+        self.assertIsNone(shots_from_log.webp_size(b"\x89PNG\r\n\x1a\n" + bytes(40)))
+        self.assertEqual(shots_from_log.ext_for("magpie-w1280"), ".webp")
+        self.assertEqual(shots_from_log.ext_for("magpie-w800"), ".png")
+        self.assertEqual(shots_from_log.ext_for("magpie"), ".png")
 
     def test_hd_names_and_sizes_checked(self):
         ok = shots_from_log.ok_size

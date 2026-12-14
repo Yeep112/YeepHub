@@ -110,12 +110,14 @@
   // ---- 畫卡片（回傳 HTML 字串；所有文字都先 esc） ----
   // 高解析度截圖（v0.8.0）：shots/sizes.json 說有哪幾種寬度（shots/x-w960.png…），瀏覽器依卡片寬度和螢幕縮放挑
   var HD_WIDTHS = [480, 800, 960, 1280];
+  var WEBP_WIDTHS = [960, 1280];      // 大張存成 WebP（v0.9.0；tools/shots_from_log.py 的 WEBP_WIDTHS）
   function shotSrcset(shot, widths) {
     if (!widths || !widths.length || !/\.png$/.test(shot)) return "";
     var stem = shot.slice(0, -4), parts = [shot + " 640w"];
     widths.forEach(function (w) {
       w = Number(w);
-      if (HD_WIDTHS.indexOf(w) >= 0) parts.push(stem + "-w" + w + ".png " + w + "w");
+      if (HD_WIDTHS.indexOf(w) >= 0)
+        parts.push(stem + "-w" + w + (WEBP_WIDTHS.indexOf(w) >= 0 ? ".webp " : ".png ") + w + "w");
     });
     if (parts.length < 2) return "";
     return ' srcset="' + esc(parts.join(", ")) + '" sizes="(max-width: 420px) 94vw, (max-width: 760px) 46vw, 360px"';
