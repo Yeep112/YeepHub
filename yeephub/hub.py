@@ -421,6 +421,12 @@ class Hub:
             aid, own = app["id"], app.get("owner") or {}
             clone = config.expand(own.get("clone", "")) if own else ""
             if not owner.dev_folder_ok(app, clone, self.exists):
+                # 收更新按鈕檢查（v0.9.1）：資料夾在、但不是 git 副本 → 卡片上沒有收更新（只在擁有者的電腦上說：
+                # 同事把軟體裝在同一個位置是正常的）
+                if clone and self.owner_mode and owner.needs_git(app) and self.exists(clone):
+                    out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                                "text": f"{clone} 在，但不是用 GitHub Desktop Clone 的（沒有 .git），所以卡片上沒有收更新："
+                                        f"用 GitHub Desktop 把 {app.get('repo', '這個 repo')} Clone 到這裡"})
                 continue
             info = self.owners.get(aid)
             if not info:

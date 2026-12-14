@@ -14,6 +14,12 @@
 
 使用者 16:00 截圖；v0.9.0 在這之前已經收了（main c7e6795），所以另開 v0.9.1。
 
+- **16:22 使用者貼回清單（第 1～3 項；第 4 項是 Tallomi 的，記到 tallomi-dev 的長期待辦，1.81.25 收完再做）**：
+  - 收更新按鈕檢查：`Hub._receive_health` 多一項「資料夾在、但不是 git 副本」（只在擁有者電腦；`owner.needs_git` 的才算，Tallomi 不算）。測試 `ReceiveHealthTest`。
+  - 推送前檢查：新工具 `tools/prepush.py`（`git fetch` 後檢查 release.json 比 origin/main 新、HEAD 接在 origin/pending 後面），`tests/test_prepush.py`；CLAUDE.md「發佈流程」寫上推之前先跑。
+  - Tallomi 卡片版本：`這台電腦 v…`；`sources.newer(installed, 網站版本)` → 狀態標籤「比網站新・還沒發佈」，說明那行提醒 Tallomi 開著要重開。
+    （原因：Yeep Hub 讀 `D:\pennyworth\app\config.py`＝硬碟上的檔案 1.81.24；Tallomi 畫面顯示的是開啟時載入的 1.81.23；網站上 1.81.23。三個都對，只是說的不一樣。）測試 `ReceiveChainTest.test_tallomi_card_says_files_newer_than_website`。
+
 - **Tallomi 卡片沒有收更新**（使用者 16:00 截圖）：`owner.detect` 要求開發資料夾有 `.git`，但 Tallomi 的開發資料夾是程式資料夾 `D:\pennyworth`（收更新套用更新包，不是 git 副本）→ 認不出擁有者。
   新增 `owner.needs_git`／`dev_folder_ok`（pending 是 `tallomi_update_json` 的不用 .git），`Hub._receive_health` 一起用；Mac 的一次性標記只放在有 .git 的資料夾。CLAUDE.md 第 6 條。測試 `tests/test_misc.py::OwnerTest`。
   （`tools/check_receive.py` 在雲端跑、不看這台電腦的資料夾，所以之前說「Tallomi 可以收」沒發現這個。）

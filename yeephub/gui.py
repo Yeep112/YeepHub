@@ -31,7 +31,7 @@ import tkinter.font as tkfont
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import ROOT, __version__, config, estimate, procs, textfix
+from . import ROOT, __version__, config, estimate, procs, sources, textfix
 from . import hotkey as HK
 from . import jumplist, looks, media, shortcuts
 from .taskbar import set_app_id, set_dpi_aware, window_dpi
@@ -710,13 +710,19 @@ class Card(tk.Frame):
         elif self.extra_lbl.cget("text"):
             self.extra_lbl.grid()
         # 小標籤
+        # 在網站更新的（Tallomi）：Yeep Hub 讀的是這台電腦硬碟上的檔案；比網站上新 = 收更新套用了但還沒發佈（v0.9.1，
+        # 使用者看到卡片 v1.81.24、Tallomi 裡 1.81.23、網站 1.81.23 以為互相矛盾）
+        ahead = bool(v["website_only"] and v["installed"] and pub.get("version")
+                     and sources.newer(v["installed"], pub["version"]))
         if v["installed"]:
-            self.chip(f"v{v['installed']}")
+            self.chip(f"這台電腦 v{v['installed']}" if v["website_only"] else f"v{v['installed']}")
         tone, text = {"update": ("warn", f"有新版 v{pub.get('version')}"), "latest": ("good", "最新"),
                       "missing": ("muted", "還沒裝"), "skipped": ("muted", f"已略過 v{pub.get('version')}"),
                       "paused": ("muted", f"暫停到 {_day(v.get('paused_until'))}"),
                       "dev": ("info", "開發資料夾"), "website": ("info", "在網站更新"),
                       "unknown": ("muted", "還沒檢查"), "local": ("info", "自己加的")}[status]
+        if ahead:
+            tone, text = "warn", "比網站新・還沒發佈"
         self.chip(text, tone)
         if has_pending(v):
             self.chip(f"待收 v{v['pending']['version']}", "owner")
@@ -764,6 +770,9 @@ class Card(tk.Frame):
         elif v["website_only"]:
             cur = "下載和更新在 Tallomi 的網站" + (f"　·　網站上最新 v{pub['version']}（{pub.get('date', '')}）"
                                                if pub.get("version") else "")
+            if ahead:
+                cur += (f"\n這台電腦的檔案（v{v['installed']}）比網站上新：收更新套用了、還沒發佈完成。"
+                        f"Tallomi 開著的話，裡面顯示的是打開那時候的版本，重開才會換。")
             self.label(self.body, cur, "muted").grid(row=r, column=0, sticky="ew")
             r += 1
             if loc and v["is_installed"]:

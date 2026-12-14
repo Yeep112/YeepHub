@@ -153,6 +153,24 @@ class ReceiveHealthTest(unittest.TestCase):
         self.assertTrue(bad)                                   # 示範資料裡有雲端沒過的
         self.assertTrue(all(i["fix"] == "card" for i in items))
 
+    def test_folder_that_is_not_a_clone_is_reported(self):
+        """收更新按鈕檢查（v0.9.1）：開發資料夾在、但不是 git 副本 → 卡片上沒有收更新，體檢要說；Tallomi 本來就不是 git 副本，不算。"""
+        hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        orig = hub.exists
+
+        def exists(p):
+            q = str(p).replace("\\", "/")
+            if q.endswith("MagicTool/.git") or q.endswith("pennyworth/.git"):
+                return False
+            return orig(p)
+        hub.exists = exists
+        hub.owners = {a["id"]: owner.detect(a, exists) for a in hub.apps(include_hub=True)}
+        items = [i for i in hub.health() if "沒有 .git" in i["text"]]
+        self.assertEqual([i["app"] for i in items], ["magictool"])
+        self.assertIn("GitHub Desktop", items[0]["text"])
+        self.assertTrue(hub.owners.get("tallomi"))                         # Tallomi 照樣認得
+
     def test_not_owner_sees_nothing(self):
         hub, d = demo.make(owner_mode=False)
         self.addCleanup(demo.cleanup, d)
@@ -625,6 +643,27 @@ class ReceiveChainTest(unittest.TestCase):
         OW.run_receive({"clone": clone, "receive": os.path.join(clone, "收更新.command")}, popen=popen, platform="darwin")
         self.assertEqual(seen, ["yeephub"])
         self.assertEqual(RM.by_now({}, folder=clone), "folder")              # 收完就清掉
+
+    def test_tallomi_card_says_files_newer_than_website(self):
+        """v0.9.1：Tallomi 卡片寫「這台電腦 v…」；比網站上新時說「還沒發佈」並提醒重開（使用者以為 1.81.24／1.81.23 互相矛盾）。"""
+        win, hub = self.win, self.hub
+        app = hub.app("tallomi")
+        v = hub.view(app)
+        v = dict(v, installed="1.81.24", is_installed=True, website_only=True,
+                 published=dict(v.get("published") or {}, version="1.81.23", date="2026-12-13"))
+        card = win.cards["tallomi"]
+        card.refresh(v)
+        texts = [w.cget("text") for w in card.chips.items] + [w.cget("text") for w in self.gui._descendants(card.body)
+                                                                if isinstance(w, tk.Label)]
+        joined = "\n".join(texts)
+        self.assertIn("這台電腦 v1.81.24", joined)
+        self.assertIn("比網站新・還沒發佈", joined)
+        self.assertIn("重開才會換", joined)
+        v2 = dict(v, installed="1.81.23")
+        card.refresh(v2)
+        joined = "\n".join(w.cget("text") for w in card.chips.items)
+        self.assertNotIn("還沒發佈", joined)
+        self.assertIn("在網站更新", joined)
 
     def test_batch_not_owner(self):
         from yeephub.hub import Hub
