@@ -153,7 +153,7 @@ test("high-resolution screenshots: srcset only from sizes.json widths", () => {
   assert.strictEqual(S.shotSrcset("shots/magpie.png", [123]), "");          // 不認得的寬度不放
   const s = S.shotSrcset("shots/magpie.png", [480, 1280, "960"]);
   assert.ok(s.includes("shots/magpie.png 640w"));
-  assert.ok(s.includes("shots/magpie-w480.png 480w"));
+  assert.ok(s.includes("shots/magpie-w480.webp 480w"));                  // 手機也用 WebP
   assert.ok(s.includes("shots/magpie-w960.webp 960w"));                   // 大張是 WebP（v0.9.0）
   assert.ok(s.includes("shots/magpie-w1280.webp 1280w"));
   assert.ok(s.includes('sizes="'));

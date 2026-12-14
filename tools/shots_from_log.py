@@ -32,14 +32,23 @@ def png_size(data):
 
 HD = re.compile(r"^([a-z0-9][a-z0-9_\-]*?)-w(\d{3,4})$")
 HD_WIDTHS = (480, 800, 960, 1280)
-WEBP_WIDTHS = (960, 1280)     # 只給網站用的大張存成 WebP（v0.9.0，小 3～4 倍）；桌面版只讀 PNG（Tk 讀不了 WebP），用 640／480／800
+WEBP_WIDTHS = (480, 800, 960, 1280)   # 網站一律用 WebP（v0.9.0，小 3～4 倍；手機也省流量）
+DESKTOP_PNG = (480, 800)              # 桌面版只讀 PNG（Tk 讀不了 WebP）：這兩種另外留 PNG，最大用到 800
 WEBP_QUALITY = 86
 
 
-def ext_for(name):
-    """這張截圖存成什麼副檔名：960、1280 寬的高解析度版 → .webp，其他 → .png。"""
+def exts_for(name):
+    """這張截圖要存成哪幾種檔：<id> → .png；480、800 → .png（桌面）＋ .webp（網站）；960、1280 → 只有 .webp。"""
     m = HD.match(name)
-    return ".webp" if m and int(m.group(2)) in WEBP_WIDTHS else ".png"
+    if not m:
+        return [".png"]
+    w = int(m.group(2))
+    return ([".png"] if w in DESKTOP_PNG else []) + ([".webp"] if w in WEBP_WIDTHS else [])
+
+
+def ext_for(name):
+    """網站用的那一張的副檔名（舊的介面，給測試和工具用）。"""
+    return exts_for(name)[-1]
 
 
 def to_webp(data):
@@ -132,24 +141,24 @@ def main(argv=None):
     if not shots:
         print("log 裡沒有找到截圖")
         return 1
-    if any(ext_for(k) == ".webp" for k in shots):
+    if any(".webp" in exts_for(k) for k in shots):
         try:
             import PIL  # noqa: F401
         except ImportError:
-            print("要 Pillow 才能把 960、1280 寬的截圖轉成 WebP：pip install pillow")
+            print("要 Pillow 才能把高解析度截圖轉成 WebP：pip install pillow")
             return 1
     os.makedirs(out, exist_ok=True)
-    for name, data in sorted(shots.items()):
-        ext = ext_for(name)
-        if ext == ".webp":
-            data = to_webp(data)
-        for old in (".png", ".webp"):                      # 換了格式：舊的那個拿掉，才不會兩個都在
+    for name, png in sorted(shots.items()):
+        exts = exts_for(name)
+        for old in (".png", ".webp"):                      # 不該有的格式拿掉（例如以前 960 是 PNG）
             p = os.path.join(out, name + old)
-            if old != ext and os.path.isfile(p):
+            if old not in exts and os.path.isfile(p):
                 os.remove(p)
-        with open(os.path.join(out, name + ext), "wb") as f:
-            f.write(data)
-        print(f"✓ {name}{ext}（{len(data) // 1024} KB）")
+        for ext in exts:
+            data = to_webp(png) if ext == ".webp" else png
+            with open(os.path.join(out, name + ext), "wb") as f:
+                f.write(data)
+            print(f"✓ {name}{ext}（{len(data) // 1024} KB）")
     write_sizes(out)
     return 0
 
@@ -160,8 +169,9 @@ def write_sizes(out):
     for fn in sorted(os.listdir(out)):
         stem, ext = os.path.splitext(fn)
         m = HD.match(stem) if ext in (".png", ".webp") else None
-        if m and int(m.group(2)) in HD_WIDTHS and ext == ext_for(stem):
-            sizes.setdefault(m.group(1), []).append(int(m.group(2)))
+        if m and int(m.group(2)) in HD_WIDTHS and ext == ".webp" and \
+                all(os.path.isfile(os.path.join(out, stem + e)) for e in exts_for(stem)):
+            sizes.setdefault(m.group(1), []).append(int(m.group(2)))     # 該有的檔都在才列
     path = os.path.join(out, "sizes.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump({k: sorted(v) for k, v in sorted(sizes.items())}, f, ensure_ascii=False, indent=1)

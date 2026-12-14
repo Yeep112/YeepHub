@@ -1342,6 +1342,7 @@ class HubWindow:
         self._batch, self._batch_total = [], 0     # 一次選好要收的（v0.9.0）
         self.receive_dlg = None
         self._dpi_job = None                       # 換螢幕查縮放（v0.8.0）
+        self._mark_job = None                      # 另一邊正在收更新時，每 10 秒看一次紀錄檔（收完就停，v0.9.0）
         self.dpi_finder = window_dpi
         self._receive_chain = False
         self.sleeping = False
@@ -2038,9 +2039,10 @@ class HubWindow:
             self._data_job = None
         changed = 0
         news = self.hub.receive_news() if self.hub.owner_mode else []   # 資料夾那邊剛收完（v0.9.0）
+        marks = set(self.hub.receive_marks_changed()) if self.hub.owner_mode else set()   # 開始收／收完：卡片跟著變
         for aid, card in list(self.cards.items()):
             try:
-                if self.hub.card_data_changed(card.app) or any(a == aid for a, _t in news):
+                if self.hub.card_data_changed(card.app) or aid in marks or any(a == aid for a, _t in news):
                     card.refresh(self.hub.view(card.app))
                     changed += 1
             except tk.TclError:
@@ -2050,7 +2052,22 @@ class HubWindow:
             ids = {a for a, _t in news}
             # 背景重新看那幾個的 pending（已經發佈就不再顯示待收）；離線模式時 refresh 自己不連網，沒網路就只是查不到
             self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
+        self.watch_receiving()
         return changed
+
+    MARK_WATCH_MS = 10000
+
+    def watch_receiving(self):
+        """另一邊正在收更新：10 秒後再看一次紀錄檔（只讀這台電腦的一個小檔，不連網）；收完那次會重畫卡片、說一聲，然後就不再看。
+        沒有人在收就什麼都不排（不常駐、不輪詢）。"""
+        if self._mark_job or self._closed or not self.hub.owner_mode:
+            return
+        if self.hub.receiving_now():
+            self._mark_job = self.root.after(self.MARK_WATCH_MS, self._mark_tick)
+
+    def _mark_tick(self):
+        self._mark_job = None
+        self.refresh_data()
 
     def on_settings(self):
         m = tk.Menu(self.root, tearoff=0)
@@ -3012,14 +3029,14 @@ class HubWindow:
                 dlg.close()
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
-                    self._idle_job, self._data_job, self._job_chain, self._dpi_job):
+                    self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job):
             if job:
                 try:
                     self.root.after_cancel(job)
                 except Exception:  # noqa: BLE001
                     pass
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
-        self._idle_job = self._data_job = self._job_chain = self._dpi_job = None
+        self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
 
     def show_status(self, errors=None):
         self.errors = errors
@@ -3103,6 +3120,7 @@ class HubWindow:
         self.draw_dock()
         self.island_changed()
         self.layout()
+        self.watch_receiving()
 
     def start_refresh(self, auto=True):
         self.check_btn.state(["disabled"])

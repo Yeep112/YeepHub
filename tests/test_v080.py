@@ -581,6 +581,51 @@ class ReceiveChainTest(unittest.TestCase):
         self.assertEqual(got, [])
         self.assertFalse(self.win._receive_chain)
 
+    def test_card_follows_the_other_side_receiving(self):
+        """另一邊（資料夾雙擊）正在收：卡片寫出來、不能按；收完不用等視窗回到前面，10 秒內重畫、說一聲，然後不再看（v0.9.0）。"""
+        import subprocess
+        import sys
+        win, hub = self.win, self.hub
+        aid = next(c.app["id"] for c in win.receive_cards() if c.v.get("can_receive"))
+        clone = os.path.join(self.d, "clone")
+        os.makedirs(os.path.join(clone, ".git"))
+        hub.owners[aid] = dict(hub.owners[aid], clone=clone)
+        win.refresh_data()                                                   # 先記下現在的樣子
+        self.assertIsNone(win._mark_job)                                     # 沒人在收：什麼都不排
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(lambda: (other.kill(), other.wait()))
+        RM.start(clone, "1.2.3", by="folder", pid=other.pid)
+        win.refresh_data()
+        card = win.cards[aid]
+        self.assertFalse(card.v["can_receive"])
+        self.assertIn("資料夾的收更新正在收 v1.2.3", card.v["receive_note"])
+        self.assertIsNotNone(win._mark_job)
+        self.root.after_cancel(win._mark_job)
+        win._mark_job = None
+        RM.finish(clone, "published", "1.2.3")
+        with mock.patch.object(win, "show_flash") as flash, mock.patch.object(win, "run_bg") as bg:
+            win._mark_tick()
+        self.assertIn("已發佈", flash.call_args[0][0])
+        bg.assert_called_once()                                              # 背景重新查那個軟體
+        self.assertIn("從資料夾的收更新收了 v1.2.3", win.cards[aid].v.get("receive_last", ""))
+        self.assertIsNone(win._mark_job)                                     # 收完了：不再看
+
+    def test_hub_receive_leaves_one_time_mark_for_mac(self):
+        from yeephub import owner as OW
+        clone = os.path.join(self.d, "mac")
+        os.makedirs(os.path.join(clone, ".git"))
+        seen = []
+
+        def popen(cmd, cwd=None, env=None, **kw):
+            seen.append(RM.by_now({}, folder=cwd))                           # Terminal 傳不了環境變數也認得
+
+            class P:
+                def wait(self): return 0
+            return P()
+        OW.run_receive({"clone": clone, "receive": os.path.join(clone, "收更新.command")}, popen=popen, platform="darwin")
+        self.assertEqual(seen, ["yeephub"])
+        self.assertEqual(RM.by_now({}, folder=clone), "folder")              # 收完就清掉
+
     def test_batch_not_owner(self):
         from yeephub.hub import Hub
         with mock.patch.object(Hub, "owner_mode", new_callable=mock.PropertyMock, return_value=False):

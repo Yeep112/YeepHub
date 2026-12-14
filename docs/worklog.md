@@ -41,6 +41,12 @@
   它的 job 還沒建出來，check-runs 只看得到兩項 → 「全部通過（2 項）」。收更新照這個判斷會沒測就發佈。修：check-runs 都跑完時再查
   `actions/runs?head_sha=`，有 workflow 沒跑完就是 running（`net.queued_workflows`、`tools/receive.py::ci_status`），沒跑完也不記進 `net_done`。
   Magic Tool（測試＋AI 程式審查兩個 workflow）一樣修；LTA、Magpie、兩個 launcher 只有一個 workflow，沒有 job 時是 none，本來就安全。
+- **13:11 清單（第 3、4、6、7 項）**：
+  - Mac：yeep-core receivemark 加一次性標記（`mark_hub`／`clear_hub_mark`，`by_now(folder=)`），重新 vendor；`owner.run_receive` 先留標記、跑完清掉。
+  - 卡片跟著另一邊的收更新：`Hub.receive_marks_changed`（mtime）、`Hub.receiving_now`；`HubWindow.watch_receiving`／`_mark_tick`（有人在收才每 10 秒看一次，收完就停）、`refresh_cards` 後也看一次；`close()` 取消。
+  - 網站截圖一律 WebP（480、800 也是；桌面的 480／800 另留 PNG）：`shots_from_log.exts_for`、`DESKTOP_PNG`；`app.js` `WEBP_WIDTHS` 四種；現有 14 張轉好。
+  - Launcher 的收更新也看排隊中的 workflow（那兩個 repo 自己做）。
+  - 測試：`tests/test_v080.py::ReceiveChainTest`（卡片跟著另一邊、Mac 標記）、`tests/test_shots.py`、`tests/test_config.py`、`tests/site.test.js`。
 - 使用者 12:29：「從各個資料夾收更新的功能也保留」→ 沒拿掉（Yeep Hub 跑的就是同一個 bat），寫進 CLAUDE.md 第 39 條和 `發佈與更新.md`，以後不能讓 bat 依賴 Yeep Hub。
 - **網站的大張截圖改 WebP**（12:01 第 2 項）：`shots_from_log.py` 的 `WEBP_WIDTHS`（960、1280）、`ext_for`、`to_webp`（Pillow，q86）、`webp_size`；
   換格式時把舊的 PNG 拿掉；`write_sizes` 認 .webp。`app.js` 的 `shotSrcset` 用一樣的 `WEBP_WIDTHS`；`sw.js` CACHE v4。桌面版 `Images.variants` 只認 PNG（最大 800）。

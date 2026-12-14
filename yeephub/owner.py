@@ -108,6 +108,11 @@ def run_receive(info, popen=None, platform=None, auto_close=False):
     # 讓收更新知道是 Yeep Hub 叫它跑的（yeep-core receivemark：資料夾那邊之後看得到「上次從 Yeep Hub 收了 …」）。
     # 只多一個環境變數，bat 本身不帶參數；直接雙擊沒有這個變數，就記成「資料夾的收更新」。
     extra = dict(extra, env=dict(os.environ, YEEP_RECEIVE_BY="yeephub"))
-    proc = popen(cmd, cwd=info["clone"], **extra)
-    code = proc.wait()
+    from .yeep_core import receivemark as RM
+    RM.mark_hub(info["clone"])           # Mac 的 Terminal 傳不了環境變數：留一次性標記（收更新開始時讀到就刪）
+    try:
+        proc = popen(cmd, cwd=info["clone"], **extra)
+        code = proc.wait()
+    finally:
+        RM.clear_hub_mark(info["clone"])     # 舊版的收更新不會刪：這裡收尾，之後在資料夾雙擊不會被誤記成 Yeep Hub
     return code, time.monotonic() - t0

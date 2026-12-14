@@ -78,8 +78,9 @@ class ShotsTest(unittest.TestCase):
             self.assertEqual(shots_from_log.main([log, "--out", docs]), 0)
             self.assertEqual(shots_from_log.main([log, "--out", docs, "--only", "magpie"]), 1)
         self.assertEqual(sorted(os.listdir(docs)), sorted(["inspectr.png", "sizes.json", "inspectr-w480.png",
-                                                           "inspectr-w800.png", "inspectr-w960.webp",
-                                                           "inspectr-w1280.webp"]))       # 大張只給網站：WebP（v0.9.0）
+                                                           "inspectr-w480.webp", "inspectr-w800.png",
+                                                           "inspectr-w800.webp", "inspectr-w960.webp",
+                                                           "inspectr-w1280.webp"]))   # 網站用 WebP、桌面 480／800 另有 PNG
         with open(os.path.join(docs, "inspectr-w1280.webp"), "rb") as f:
             self.assertEqual(shots_from_log.webp_size(f.read(32)), (1280, 800))
         with open(os.path.join(docs, "sizes.json"), encoding="utf-8") as f:
@@ -99,7 +100,8 @@ class ShotsTest(unittest.TestCase):
             self.assertEqual(shots_from_log.webp_size(buf.getvalue()[:32]), (960, 600), kw)
         self.assertIsNone(shots_from_log.webp_size(b"\x89PNG\r\n\x1a\n" + bytes(40)))
         self.assertEqual(shots_from_log.ext_for("magpie-w1280"), ".webp")
-        self.assertEqual(shots_from_log.ext_for("magpie-w800"), ".png")
+        self.assertEqual(shots_from_log.exts_for("magpie-w800"), [".png", ".webp"])
+        self.assertEqual(shots_from_log.exts_for("magpie-w960"), [".webp"])
         self.assertEqual(shots_from_log.ext_for("magpie"), ".png")
 
     def test_hd_names_and_sizes_checked(self):

@@ -45,6 +45,7 @@ class Hub:
         self.reload_plugins()
         self.owners = {a["id"]: owner.detect(a, self.exists) for a in self.apps()}
         self._ai_owner = None
+        self._mark_mtimes = None                          # 收更新紀錄檔的 mtime（有變才重畫卡片，v0.9.0）
 
     # ---- 清單 ----
     @property
@@ -1060,6 +1061,24 @@ class Hub:
         self.store.save()
 
     # ---- 收更新（擁有者） ----
+    def receive_marks_changed(self):
+        """哪幾個軟體的收更新紀錄（.git/yeep-receive.json）自上次問之後變了 → [id]。第一次問只記下來、不算變。只看檔案的 mtime。"""
+        now = {}
+        for aid, info in self.owners.items():
+            if info:
+                try:
+                    now[aid] = os.path.getmtime(RM.path(info["clone"]))
+                except OSError:
+                    now[aid] = None
+        before, self._mark_mtimes = self._mark_mtimes, now
+        if before is None:
+            return []
+        return [aid for aid, m in now.items() if before.get(aid) != m]
+
+    def receiving_now(self):
+        """另一邊（資料夾雙擊的收更新、別的視窗）正在收的軟體 → [id]。"""
+        return [aid for aid, info in self.owners.items() if info and RM.busy(info["clone"])]
+
     NEWS_MAX_AGE = 24 * 3600
 
     def receive_news(self, now=None):

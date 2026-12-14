@@ -99,21 +99,22 @@ class ConfigTest(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 sizes = json.load(f)
         from tools import shots_from_log
-        limits = {480: 250_000, 800: 600_000, 960: 250_000, 1280: 400_000}   # 960、1280 是 WebP（v0.9.0）
+        limits = {(480, ".png"): 250_000, (800, ".png"): 600_000, (480, ".webp"): 80_000, (800, ".webp"): 160_000,
+                  (960, ".webp"): 250_000, (1280, ".webp"): 400_000}   # 網站用 WebP、桌面 480／800 另有 PNG（v0.9.0）
         listed = set()
         for aid, widths in sizes.items():
             for w in widths:
-                self.assertIn(w, limits)
-                webp = w in shots_from_log.WEBP_WIDTHS
-                name = f"{aid}-w{w}" + (".webp" if webp else ".png")
-                listed.add(name)
-                p = os.path.join(shots, name)
-                self.assertTrue(os.path.isfile(p), name)
-                self.assertLessEqual(os.path.getsize(p), limits[w], name)
-                with open(p, "rb") as f:
-                    head = f.read(32)
-                size = shots_from_log.webp_size(head) if webp else struct.unpack(">II", head[16:24])
-                self.assertEqual(size, (w, w * 400 // 640), name)
+                self.assertIn(w, shots_from_log.HD_WIDTHS)
+                for ext in shots_from_log.exts_for(f"{aid}-w{w}"):
+                    name = f"{aid}-w{w}{ext}"
+                    listed.add(name)
+                    p = os.path.join(shots, name)
+                    self.assertTrue(os.path.isfile(p), name)
+                    self.assertLessEqual(os.path.getsize(p), limits[(w, ext)], name)
+                    with open(p, "rb") as f:
+                        head = f.read(32)
+                    size = shots_from_log.webp_size(head) if ext == ".webp" else struct.unpack(">II", head[16:24])
+                    self.assertEqual(size, (w, w * 400 // 640), name)
         extra = [n for n in os.listdir(shots) if "-w" in n and n not in listed]
         self.assertEqual(extra, [], "有高解析度截圖沒列在 sizes.json（用 tools/shots_from_log.py 放，會自動更新）")
 

@@ -69,8 +69,8 @@
     捷徑（`tools/shortcut.py` → `tools/set_app_id.ps1`）也寫同一個 ID，釘選的捷徑和開著的視窗才是同一格。不要改這個 ID（改了大家的釘選會變兩格）。
     `set_app_id.ps1` 只放 ASCII（Windows PowerShell 5 讀沒有 BOM 的檔案用系統編碼）。
 15. **截圖**：`docs/shots/<id>.png` 一律 640×400、256 色、用假資料拍（不能有個人資料、真實帳本或量測資料）。
-    高解析度版（v0.9.0）：`<id>-w480／-w800.png`（桌面和網站）、`<id>-w960／-w1280.webp`（**只給網站**，WebP 小 3～4 倍；Tk 讀不了 WebP，桌面最大用到 800），
-    全彩、16:10，原圖夠寬才做；`shots_from_log.py` 自己轉 WebP（要 Pillow，`WEBP_WIDTHS` 和 `app.js` 的要一樣）；`docs/shots/sizes.json` 列每個軟體有哪幾種
+    高解析度版（v0.9.0）：網站一律用 WebP（`<id>-w480／800／960／1280.webp`，小 3～4 倍）；桌面版另外有 `<id>-w480／-w800.png`（Tk 讀不了 WebP，桌面最大用到 800），
+    全彩、16:10，原圖夠寬才做；`shots_from_log.py` 自己轉 WebP（要 Pillow，`WEBP_WIDTHS`、`DESKTOP_PNG`；`WEBP_WIDTHS` 和 `app.js` 的要一樣）；`docs/shots/sizes.json` 列每個軟體有哪幾種
     （`shots_from_log.py` 自動更新，`tests/test_config.py` 檢查）。桌面版 `Images.best` 挑放得下的最大一張原尺寸顯示（tk 的 subsample 只會跳著取點，字會糊），
     網站用 `srcset`。重拍：commit 訊息加 `[shots]` 推到 pending，
     或 Actions → 截圖 → Run workflow（可以只拍幾個）；拍完 `python tools/shots_from_log.py <log>` 放進 docs/shots，**每張都打開看過**才 commit。
@@ -143,6 +143,9 @@
     另一邊正在收（pid 還在、三小時內）→ 收更新不開始、Yeep Hub 的收更新按鈕灰掉寫原因（`Hub.view` 的 `receive_busy`、`Hub.receive` 丟 HubError）。
     Yeep Hub 跑收更新時加環境變數 `YEEP_RECEIVE_BY=yeephub`（`owner.run_receive`）；資料夾雙擊的記成 folder。
     資料夾那邊收完：Yeep Hub 打開／視窗回到前面時 `Hub.receive_news` 說一次（動態島、動態），並在背景重新查那個軟體；卡片寫「上次收更新：…」。
+    另一邊正在收時 `HubWindow.watch_receiving` 每 10 秒讀一次紀錄檔的 mtime（`Hub.receive_marks_changed`，只讀這台電腦的小檔、不連網），
+    收完那次重畫、說一聲就停；沒人在收什麼都不排（第 2、29 條的例外只有這個）。`_mark_job` 在 `close()` 取消。
+    Mac 的 Yeep Hub 用 Terminal 開 .command 傳不了環境變數：`owner.run_receive` 先 `RM.mark_hub`（一次性標記，三分鐘內、收更新開始時刪），跑完 `clear_hub_mark`。
     資料夾那邊開始收時也會印「上次收更新：幾點從 Yeep Hub 收了 vX（已發佈）」。新的軟體加收更新時一定要接上（各 repo 的 CLAUDE.md 都有寫）。
 40. **按鈕的 `{名字}` 下拉**：軟體自己說的（即時數據的 context）直接用；沒有就問，下拉是最近填過的 5 個（`ui.ctx_hist`，`Hub.context_history`）。
 41. **Mac 的 .app**：yeep.json 可以放在 `X.app/Contents/Resources/yeep.json`（路徑相對於 .app），`localapps.install_folder` 把「裝在哪」換成 .app 所在的資料夾。
