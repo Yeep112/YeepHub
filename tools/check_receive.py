@@ -11,62 +11,23 @@
   4. pending 上有收更新的 bat（Yeep Hub 按收更新就是跑這個）
 Tallomi 的 pending 是更新包（update.json），只看 1、2。
 結果：每個軟體一行；有任何一個「不能收」→ 結束碼 1。只讀 GitHub，不改任何東西。
+這裡只看 GitHub（Claude 在雲端跑）；使用者在 Yeep Hub「⋯」→「收更新前檢查」另外看這台電腦（v0.9.1）。
 """
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from yeephub import config, owner, sources  # noqa: E402
-from yeephub.net import Net, NetError  # noqa: E402
-
-
-def check(app, net):
-    """→ (狀態, 說明)。狀態：ready（可以收）/ wait（雲端還在跑，等一下）/ none（沒有待收）/ bad（不能收）。"""
-    try:
-        pend = sources.pending(app, net)
-    except NetError as e:
-        return "bad", f"讀不到 GitHub：{e}"
-    if not pend:
-        return "none", "沒有待收的版本"
-    ver = pend.get("version") or "?"
-    if pend.get("same_as_main"):
-        return "none", f"v{ver} 已經發佈過了"
-    ok, why = owner.can_receive(pend)
-    if not ok:
-        return "bad", f"v{ver}：{why}"
-    spec = (app.get("owner") or {}).get("pending") or {}
-    if spec.get("kind") == "branch":
-        repo = app["repo"]
-        try:
-            rel = net.compare(repo, "main", pend["sha"])
-        except NetError as e:
-            return "bad", f"v{ver}：問不到 pending 和 main 的關係（{e}）"
-        if rel not in ("ahead", "identical"):
-            return "bad", f"v{ver}：pending 沒有接在 main 後面（{rel}），收更新會停下來；要先接到最新的 main"
-        bat = (app.get("owner") or {}).get("receive")
-        if bat:
-            try:
-                net.raw(repo, pend["sha"], bat)
-            except NetError:
-                return "bad", f"v{ver}：pending 上找不到 {bat}"
-    state = pend.get("ci_state")
-    text = pend.get("ci_text") or ""
-    if state == "success":
-        return "ready", f"v{ver}：雲端測試 {text}"
-    if state == "no_cloud":
-        return "ready", f"v{ver}：{text}"
-    return "wait", f"v{ver}：{text or why}"
-
-
-MARK = {"ready": "✓ 可以收", "wait": "… 等雲端", "none": "－ 不用收", "bad": "✗ 不能收"}
+from yeephub import config  # noqa: E402
+from yeephub.net import Net  # noqa: E402
+from yeephub.receivecheck import MARK, apps_with_pending, check  # noqa: E402,F401  （判斷在 yeephub/receivecheck.py，Yeep Hub 的「收更新前檢查」用同一套）
 
 
 def main(argv=None, net=None, out=print):
     argv = sys.argv[1:] if argv is None else argv
     net = net or Net()
     cfg = config.load()
-    apps = [a for a in cfg["apps"] if (a.get("owner") or {}).get("pending")]
+    apps = apps_with_pending(cfg["apps"])
     if argv:
         apps = [a for a in apps if a["id"] in argv]
     worst = 0

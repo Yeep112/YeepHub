@@ -145,6 +145,10 @@ class StatusTest(unittest.TestCase):
         self.assertTrue(d["stale"])
         self.assertIsNone(status.parse({"items": []}))
         self.assertIsNone(status.parse([1, 2]))
+        run = status.parse({"running": {"version": "1.81.23", "pid": 1234}})          # v0.9.1：只有正在跑的版本也算
+        self.assertEqual(run["running"], {"version": "1.81.23", "pid": 1234})
+        for bad in ({"version": "1", "pid": True}, {"version": "1", "pid": 0}, {"version": 1, "pid": 5}, "x"):
+            self.assertIsNone(status.parse({"running": bad}))
 
     def test_reader_cache_and_changed(self):
         with tempdir() as d:

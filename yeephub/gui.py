@@ -763,6 +763,11 @@ class Card(tk.Frame):
         data = v.get("data")
         if data:
             r = self.draw_data(r, data, compact)
+        # 開著的還是舊的（v0.9.1）：軟體在即時數據寫了正在跑的版本（pid 還活著）、又和硬碟上的檔案不一樣
+        if v.get("running_old") and not compact:
+            self.label(self.body, f"{app['name']} 開著的是 v{v['running_old']}，這台電腦的檔案已經是 v{v['installed']}："
+                                  f"關掉 {app['name']} 再打開才會用新的", "warn").grid(row=r, column=0, sticky="ew", pady=(0, 4))
+            r += 1
         # 位置
         loc = self.win.hub.display_folder(v["folder"]) or ""
         if compact:
@@ -771,8 +776,9 @@ class Card(tk.Frame):
             cur = "下載和更新在 Tallomi 的網站" + (f"　·　網站上最新 v{pub['version']}（{pub.get('date', '')}）"
                                                if pub.get("version") else "")
             if ahead:
-                cur += (f"\n這台電腦的檔案（v{v['installed']}）比網站上新：收更新套用了、還沒發佈完成。"
-                        f"Tallomi 開著的話，裡面顯示的是打開那時候的版本，重開才會換。")
+                cur += f"\n這台電腦的檔案（v{v['installed']}）比網站上新：收更新套用了、還沒發佈完成。"
+                if not v.get("running_old"):
+                    cur += f"{app['name']} 開著的話，裡面顯示的是打開那時候的版本，重開才會換。"
             self.label(self.body, cur, "muted").grid(row=r, column=0, sticky="ew")
             r += 1
             if loc and v["is_installed"]:
@@ -1356,6 +1362,7 @@ class HubWindow:
         self._receive_chain = False
         self.sleeping = False
         self.minibar = self.plugins_dlg = self.activity_dlg = self.health_dlg = None
+        self.check_dlg = None                      # 收更新前檢查（v0.9.1）
         self.build()
         root.bind("<FocusIn>", self.on_focus_in, add="+")
         root.bind("<FocusOut>", self.on_focus_out, add="+")
@@ -1848,6 +1855,7 @@ class HubWindow:
                 None,
                 ("動態（所有軟體發生過的事）", self.open_activity),
                 ("體檢", self.open_health),
+            ] + ([("收更新前檢查（GitHub ＋ 這台電腦）", self.open_receive_check)] if self.hub.owner_mode else []) + [
                 ("整理空間（清掉更新用完的暫存）", self.do_housekeep),
                 None,
                 ("sub", "整包搬家、設定備份", move),
@@ -1944,6 +1952,15 @@ class HubWindow:
             self.health_dlg.close()
         self.health_dlg = HealthDialog(self)
         return self.health_dlg
+
+    def open_receive_check(self):
+        """收更新前檢查（v0.9.1，擁有者）：GitHub ＋ 這台電腦，和 Claude 跑的 tools/check_receive.py 同一套判斷。"""
+        if not self.hub.owner_mode:
+            return None
+        if getattr(self, "check_dlg", None) is not None:
+            self.check_dlg.close()
+        self.check_dlg = ReceiveCheckDialog(self)
+        return self.check_dlg
 
     def open_minibar(self):
         if getattr(self, "minibar", None) is not None:
@@ -2988,6 +3005,8 @@ class HubWindow:
             {"text": "動態", "keys": "activity history timeline 動態 紀錄 發生", "hint": "", "run": self.open_activity},
             {"text": "本週回顧", "keys": "weekly review week 週 回顧 統計", "hint": "", "run": self.open_activity},
             {"text": "體檢", "keys": "health doctor check 體檢 問題 健康", "hint": "", "run": self.open_health},
+        ] + ([{"text": "收更新前檢查", "keys": "receive check 收更新 檢查 能不能收", "hint": "擁有者",
+               "run": self.open_receive_check}] if self.hub.owner_mode else []) + [
             {"text": "迷你列", "keys": "mini dock bar 迷你 邊緣 小工具列", "hint": "", "run": self.open_minibar},
             {"text": "外掛…", "keys": "plugin extension 外掛 擴充", "hint": "", "run": self.open_plugins},
             {"text": "匯出設定…", "keys": "export backup 匯出 備份 設定", "hint": "", "run": self.on_export},
@@ -3033,10 +3052,11 @@ class HubWindow:
             if card._anim is not None:
                 card._anim.stop()
         for dlg in list(self.log_dlgs) + [self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
-                                           self.receive_dlg]:
+                                           self.receive_dlg, self.check_dlg]:
             if dlg is not None:
                 dlg.close()
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None
+        self.check_dlg = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job):
             if job:
@@ -3963,6 +3983,70 @@ class ReceiveBatchDialog(_Dialog):
         return self.win.start_batch(ids, probe=probe)
 
 
+class ReceiveCheckDialog(_Dialog):
+    """收更新前檢查（v0.9.1）：每個軟體現在收不收得了——GitHub（版本、雲端測試、pending 接在 main 後面、pending 上有收更新 bat）
+    ＋ 這台電腦（卡片上有沒有收更新按鈕、缺什麼、另一邊是不是正在收）。在背景查，不卡畫面；只讀，不改任何東西。"""
+
+    TONE = {"ready": "good", "wait": "warn", "none": "muted", "bad": "bad", "offline": "warn"}
+    MARK = {"ready": "✓ 可以收", "wait": "… 等雲端", "none": "－ 不用收", "bad": "✗ 不能收", "offline": "？ 沒網路"}
+
+    def __init__(self, win, run=True):
+        super().__init__(win, "收更新前檢查", "640x480", attr="check_dlg")
+        self.sub.configure(text="和 Claude 在雲端跑的檢查同一套判斷，另外看這台電腦：卡片上有沒有收更新、另一邊是不是正在收。只讀，不改任何東西。")
+        self.rows = []
+        self.again_btn = Btn(self.foot, win, "重新檢查", command=self.run, kind="primary")
+        self.foot.add(self.again_btn)
+        self.batch_btn = Btn(self.foot, win, "一個一個收…", command=self.to_batch, kind="owner")
+        self.foot.add(self.batch_btn)
+        self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
+        self.batch_btn.state(["disabled"])
+        if run:
+            self.run()
+
+    def run(self):
+        self.clear()
+        tk.Label(self.inner, text="檢查中…（查 GitHub，大約 10～30 秒）", font=self.f.body, fg=self.t["muted"],
+                 bg=self.t["surface"]).grid(row=0, column=0, sticky="w", padx=8, pady=12)
+        self.again_btn.state(["disabled"])
+        self.win.run_bg(None, self.win.hub.receive_check, self._done)
+
+    def _done(self, _card, rows, err):
+        try:
+            if self.top is None or not self.top.winfo_exists():
+                return
+        except tk.TclError:                      # 檢查還沒回來就關掉了 Yeep Hub
+            return
+        self.again_btn.state(["!disabled"])
+        self.show(rows or [], err)
+
+    def show(self, rows, err=None):
+        t, f = self.t, self.f
+        self.clear()
+        self.rows = rows
+        if err:
+            tk.Label(self.inner, text=f"檢查失敗：{err}", font=f.body, fg=t["bad"], bg=t["surface"]).grid(
+                row=0, column=0, sticky="w", padx=8, pady=12)
+            return
+        for i, r in enumerate(rows):
+            tone = self.TONE.get(r["state"], "muted")
+            fr = self.row_frame(i, t["surface2"])
+            tk.Label(fr, text=self.MARK.get(r["state"], r["state"]), font=f.bold, fg=t[tone], bg=fr.cget("bg"),
+                     width=9, anchor="w").grid(row=0, column=0, rowspan=2, sticky="nw")
+            tk.Label(fr, text=r["name"], font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
+                row=0, column=1, sticky="w")
+            tk.Label(fr, text=r["text"], font=f.small, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
+                     wraplength=int(440 * self.win.ui_scale())).grid(row=1, column=1, sticky="w")
+        ready = [r for r in rows if r["state"] == "ready"]
+        bad = [r for r in rows if r["state"] == "bad"]
+        self.sub.configure(text=(f"{len(ready)} 個可以收" + (f"、{len(bad)} 個不能收（看原因）" if bad else "")
+                                 + "。和 Claude 在雲端跑的檢查同一套判斷，另外看這台電腦。"))
+        self.batch_btn.state(["!disabled"] if ready else ["disabled"])
+
+    def to_batch(self):
+        self.close()
+        self.win.open_receive_batch()
+
+
 class ActivityDialog(_Dialog):
     """動態（v0.7.0）：所有軟體發生過的事（打開、更新、還原、收更新、整理空間、加軟體），依日子分組；可以只看一個軟體。"""
 
@@ -4073,12 +4157,28 @@ class HealthDialog(_Dialog):
         n_apps = len([a for a in win.hub.apps(include_hub=False)])
         self.sub.configure(text=f"看了 {n_apps} 個軟體：" + ("都沒問題。" if not issues else f"{len(issues)} 個地方要注意。")
                            + "只看這台電腦上的檔案，不連網。")
+        try:
+            oks = win.hub.health_ok()
+        except Exception:  # noqa: BLE001 — 體檢壞掉不能讓畫面壞掉
+            oks = []
+        self.ok_rows = []
+        top = 0
         if not issues:
             tk.Label(self.inner, text="♥ 全部正常", font=f.h2, fg=t["good"], bg=t["surface"]).grid(
                 row=0, column=0, sticky="w", padx=8, pady=16)
+            top = 1
+        for j, ok in enumerate(oks):                # 正常的那幾行（v0.9.1）：例如「收更新按鈕：7 個軟體都有 ✓」
+            fr = self.row_frame(top + j, t["good_bg"] if ok.get("all") else t["warn_bg"])
+            tk.Label(fr, text="✓" if ok.get("all") else "…", font=f.h3, fg=t["good"] if ok.get("all") else t["warn"],
+                     bg=fr.cget("bg"), width=2).grid(row=0, column=0, sticky="n")
+            lbl = tk.Label(fr, text=ok["text"], font=f.body, fg=t["text"], bg=fr.cget("bg"), anchor="w", justify="left",
+                           wraplength=int(480 * win.ui_scale()))
+            lbl.grid(row=0, column=1, sticky="w")
+            self.ok_rows.append(lbl)
+        top += len(oks)
         for i, it in enumerate(issues):
             bad = it["level"] == "bad"
-            fr = self.row_frame(i, t["bad_bg"] if bad else t["warn_bg"])
+            fr = self.row_frame(top + i, t["bad_bg"] if bad else t["warn_bg"])
             tk.Label(fr, text="✗" if bad else "!", font=f.h3, fg=t["bad"] if bad else t["warn"],
                      bg=fr.cget("bg"), width=2).grid(row=0, column=0, rowspan=2, sticky="n")
             tk.Label(fr, text=it["name"], font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
@@ -4625,6 +4725,19 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                                             or b.winfo_rooty() + b.winfo_height() > d3.top.winfo_rooty() + d3.top.winfo_height() + 1):
                                         problems.append(f"{theme}：「一個一個收」的開始按鈕被切掉")
                                     d3.close()
+                                d4 = ReceiveCheckDialog(win, run=False)        # v0.9.1：收更新前檢查（不連網：給它假的結果）
+                                d4.show([{"id": a["id"], "name": a["name"], "state": st,
+                                          "text": "v1.2.3：雲端測試 全部通過（6 項）" if st == "ready" else
+                                          "v1.2.3：雲端測試 全部通過\n但是這台電腦：D:\\很長很長的資料夾名稱\\收更新.bat 找不到"}
+                                         for a, st in zip(hub.apps(include_hub=True)[:7],
+                                                          ["ready", "bad", "wait", "none", "ready", "offline", "ready"])])
+                                _pump(root)
+                                if shot_dir:
+                                    _shot(root, os.path.join(shot_dir, f"owner-{theme}-receive_check.png"), d4.top)
+                                b = d4.batch_btn
+                                if b.winfo_rootx() + b.winfo_width() > d4.top.winfo_rootx() + d4.top.winfo_width() + 1:
+                                    problems.append(f"{theme}：「收更新前檢查」的按鈕被切掉")
+                                d4.close()
                             mb = win.open_minibar()
                             _pump(root)
                             if not mb.tiles and hub.pins():

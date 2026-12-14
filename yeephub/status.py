@@ -9,7 +9,9 @@ Yeep Hub 打開時、視窗回到前面時讀一次（不連網、不輪詢；�
     "items": [{"label": "本月支出", "value": "NT$12,340"},
               {"label": "預算剩", "value": "32%", "tone": "warn"}],     tone：good / warn / bad / info（可省略）
     "line": "最近一次分析：P038_RT.db（1D）",    一行說明（可省略）
-    "context": {"sample": "P038"}               外掛按鈕的 {sample} 會換成這個（v0.8.0；可省略）
+    "context": {"sample": "P038"},              外掛按鈕的 {sample} 會換成這個（v0.8.0；可省略）
+    "running": {"version": "1.81.23", "pid": 1234}   正在跑的那一份（v0.9.1；可省略）：pid 還活著、又和硬碟上的版本不一樣時，
+                                                卡片寫「開著的是 v1.81.23，重開才會用新的」（收更新改了檔案，但開著的還是舊的）
   }
 
 最多 6 個 items；label 12 字、value 24 字、line 80 字，超過截掉。7 天沒更新的會標「舊資料」。
@@ -71,11 +73,16 @@ def parse(data, mtime=None, now=None):
             ctx[k] = str(v).strip()[:80]
         if len(ctx) >= 8:
             break
-    if not items and not line and not ctx:
+    running = None
+    r = data.get("running")
+    if isinstance(r, dict) and isinstance(r.get("version"), str) and isinstance(r.get("pid"), int) \
+            and not isinstance(r.get("pid"), bool) and r["pid"] > 0:
+        running = {"version": r["version"].strip()[:20], "pid": r["pid"]}
+    if not items and not line and not ctx and not running:
         return None
     updated = _ts(data.get("updated")) or mtime
     now = now or time.time()
-    return {"updated": updated, "items": items, "line": line.strip()[:80], "context": ctx,
+    return {"updated": updated, "items": items, "line": line.strip()[:80], "context": ctx, "running": running,
             "stale": bool(updated and now - updated > STALE_DAYS * 86400)}
 
 

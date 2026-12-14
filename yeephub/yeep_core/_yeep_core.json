@@ -3,10 +3,11 @@
   "version": "1.3.0",
   "source": "https://github.com/Yeep112/yeep-core",
   "files": {
-    "__init__.py": "fb89edf4fc35",
+    "__init__.py": "490da482109b",
     "ghauth.py": "00d3fdc28c2b",
     "layoutcheck.py": "d5f7d79210c8",
     "netstate.py": "850db0a98372",
+    "prepush.py": "e66a3d515537",
     "receivemark.py": "d03eadc303ed",
     "tmpfiles.py": "9bc65e8fd69c",
     "updater_base.py": "ae9f90346662",

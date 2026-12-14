@@ -14,6 +14,13 @@
 
 使用者 16:00 截圖；v0.9.0 在這之前已經收了（main c7e6795），所以另開 v0.9.1。
 
+- **16:44 使用者貼回清單（4 項）**：
+  - 推送前檢查搬進 yeep-core（1.3.0 `prepush`，重新 vendor）；`tools/prepush.py` 改成呼叫它。各軟體的 `tools/prepush.py` 在它們自己的 repo。
+  - 體檢「正常」那一行：`Hub.health_ok`（擁有者：收更新按鈕 N 個都有／哪幾個沒有），`HealthDialog` 最上面綠色一行；不放進 `health()`（篩選列數的是要注意的）。
+  - 正在跑的版本：即時數據 `running: {version, pid}`（`status.parse`）→ `Hub.running_old`（pid 活著、版本不同）→ 卡片黃色一行「開著的是 v…，關掉再打開」；`docs/integration.md` 說明。Tallomi 那邊之後接（1.81.25 收完）。
+  - 收更新前檢查：判斷搬到 `yeephub/receivecheck.py`（`check` GitHub、`local_reason` 這台電腦、`combine`），`tools/check_receive.py` 改用它；
+    `Hub.receive_check`、`ReceiveCheckDialog`（背景查、可以直接接「一個一個收」），「⋯」選單和 Ctrl+K 都有（擁有者才有）。中文沒空格：說明用換行分開（Tk 只在空格斷行）。
+  - 測試：`tests/test_v080.py`（ReceiveHealthTest、ReceiveChainTest 多 4 項）、自我測試加「收更新前檢查」視窗（每種外觀都拍、量按鈕沒被切掉）。
 - **16:22 使用者貼回清單（第 1～3 項；第 4 項是 Tallomi 的，記到 tallomi-dev 的長期待辦，1.81.25 收完再做）**：
   - 收更新按鈕檢查：`Hub._receive_health` 多一項「資料夾在、但不是 git 副本」（只在擁有者電腦；`owner.needs_git` 的才算，Tallomi 不算）。測試 `ReceiveHealthTest`。
   - 推送前檢查：新工具 `tools/prepush.py`（`git fetch` 後檢查 release.json 比 origin/main 新、HEAD 接在 origin/pending 後面），`tests/test_prepush.py`；CLAUDE.md「發佈流程」寫上推之前先跑。

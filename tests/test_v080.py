@@ -171,6 +171,42 @@ class ReceiveHealthTest(unittest.TestCase):
         self.assertIn("GitHub Desktop", items[0]["text"])
         self.assertTrue(hub.owners.get("tallomi"))                         # Tallomi 照樣認得
 
+    def test_ok_line_for_receive_buttons(self):
+        """v0.9.1：體檢有一行「收更新按鈕：N 個軟體都有 ✓」；少了的寫名字；不是擁有者沒有這行；不算進要注意的地方。"""
+        hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        hub.exists = lambda p: True
+        hub.owners = {a["id"]: owner.detect(a, hub.exists) for a in hub.apps(include_hub=True)}
+        ok = hub.health_ok()
+        self.assertEqual(len(ok), 1)
+        self.assertTrue(ok[0]["all"])
+        self.assertIn("7 個軟體都有 ✓", ok[0]["text"])
+        hub.owners["magpie"] = None
+        ok = hub.health_ok()[0]
+        self.assertFalse(ok["all"])
+        self.assertIn("6 個有；Magpie 沒有", ok["text"])
+        self.assertFalse([i for i in hub.health() if "收更新按鈕" in i["text"]])
+        mate, d2 = demo.make(owner_mode=False)
+        self.addCleanup(demo.cleanup, d2)
+        self.assertEqual(mate.health_ok(), [])
+
+    def test_receive_check_github_and_this_computer(self):
+        """v0.9.1：收更新前檢查——GitHub 說可以收、這台電腦卡片上卻沒有收更新 → 不能收（2026-12-14 Tallomi 就是這樣）。"""
+        from yeephub import receivecheck
+        hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        hub.exists = lambda p: True
+        with mock.patch.object(receivecheck, "check", return_value=("ready", "v9.9.9：雲端測試 全部通過")):
+            rows = {r["id"]: r for r in hub.receive_check(online=True)}
+            self.assertEqual(rows["magictool"]["state"], "ready")
+            hub.exists = lambda p: not str(p).replace("\\", "/").endswith("pennyworth")   # Tallomi 的資料夾不在
+            rows = {r["id"]: r for r in hub.receive_check(online=True)}
+            self.assertEqual(rows["tallomi"]["state"], "bad")
+            self.assertIn("但是這台電腦", rows["tallomi"]["text"])
+        rows = {r["id"]: r for r in hub.receive_check(online=False)}             # 沒網路：只看這台電腦
+        self.assertEqual(rows["magictool"]["state"], "offline")
+        self.assertEqual(rows["tallomi"]["state"], "bad")
+
     def test_not_owner_sees_nothing(self):
         hub, d = demo.make(owner_mode=False)
         self.addCleanup(demo.cleanup, d)
@@ -664,6 +700,60 @@ class ReceiveChainTest(unittest.TestCase):
         joined = "\n".join(w.cget("text") for w in card.chips.items)
         self.assertNotIn("還沒發佈", joined)
         self.assertIn("在網站更新", joined)
+
+    def test_health_dialog_shows_ok_line(self):
+        dlg = self.win.open_health()
+        self.assertTrue(dlg.ok_rows)
+        self.assertIn("收更新按鈕", dlg.ok_rows[0].cget("text"))
+        dlg.close()
+
+    def test_receive_check_dialog(self):
+        win = self.win
+        rows = [{"id": "magictool", "name": "Magic Tool", "state": "ready", "text": "v0.64.0：雲端測試 全部通過"},
+                {"id": "tallomi", "name": "Tallomi", "state": "bad", "text": "但是這台電腦：找不到收更新"}]
+        with mock.patch.object(self.hub, "receive_check", return_value=rows):
+            dlg = win.open_receive_check()
+            self._wait(1.0)
+        self.assertEqual(dlg.rows, rows)
+        self.assertIn("1 個可以收、1 個不能收", dlg.sub.cget("text"))
+        self.assertNotIn("disabled", dlg.batch_btn.state())
+        self.assertTrue(any(i["text"] == "收更新前檢查" for i in win.palette_items()))
+        dlg.to_batch()
+        self.assertIsNone(win.check_dlg)
+        self.assertIsNotNone(win.receive_dlg)
+        win.receive_dlg.close()
+
+    def test_card_says_running_copy_is_old(self):
+        """v0.9.1：軟體在即時數據寫 running：{version, pid}；pid 還活著、又和硬碟上的不一樣 → 卡片寫「開著的是 v…，關掉再打開」。"""
+        import json
+        import subprocess
+        import sys
+        win, hub = self.win, self.hub
+        path = os.path.join(self.d, "status", "tallomi.json")
+        installed = hub.view(hub.app("tallomi"))["installed"]
+        self.assertTrue(installed)
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(lambda: (other.kill(), other.wait()))
+        data["running"] = {"version": "0.0.1", "pid": other.pid}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.utime(path, (time.time() + 7, time.time() + 7))
+        v = hub.view(hub.app("tallomi"))
+        self.assertEqual(v["running_old"], "0.0.1")
+        win.cards["tallomi"].refresh(v)
+        text = " ".join(x.cget("text") for x in self.gui._descendants(win.cards["tallomi"]) if x.winfo_class() == "Label")
+        self.assertIn("開著的是 v0.0.1", text)
+        self.assertIn("關掉 Tallomi 再打開", text)
+        other.kill()
+        other.wait()
+        self.assertIsNone(hub.view(hub.app("tallomi"))["running_old"])          # 關掉了：不再說
+        data["running"] = {"version": installed, "pid": os.getpid()}             # 一樣的版本：不用說
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.utime(path, (time.time() + 9, time.time() + 9))
+        self.assertIsNone(hub.view(hub.app("tallomi"))["running_old"])
 
     def test_batch_not_owner(self):
         from yeephub.hub import Hub

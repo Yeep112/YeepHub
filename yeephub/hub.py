@@ -12,7 +12,7 @@ import os
 import tempfile
 import time
 
-from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, sources, status
+from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
 from .net import Net, NetError
 from .store import Store
 from .yeep_core import netstate
@@ -336,6 +336,18 @@ class Hub:
             app = dict(app, status_file=override)
         return self.status.read(app)
 
+    def running_old(self, app, installed):
+        """正在跑的那一份比硬碟上的舊 → 正在跑的版本；不然 None（v0.9.1）。軟體在即時數據檔寫 running：{version, pid}，
+        pid 還活著才算（關掉以後檔案還在也不會誤報）。卡片上「隱藏即時數據」不影響這個。"""
+        try:
+            data = self.status.read(dict(app, status_file=self._status_override(app) or app.get("status_file")))
+        except Exception:  # noqa: BLE001 — 讀不到就當沒有
+            return None
+        run = (data or {}).get("running")
+        if not run or not installed or run["version"] == installed or not RM.pid_alive(run["pid"]):
+            return None
+        return run["version"]
+
     def card_data_changed(self, app):
         _acts, override = plugins.for_app(self.plugins, app["id"])
         if override and not app.get("status_file"):
@@ -411,6 +423,41 @@ class Hub:
             out.append({"app": None, "name": os.path.basename(folder) or folder, "level": "bad", "fix": "yeepjson",
                         "text": f"{folder}：{why}"})
         out += self._receive_health()
+        return out
+
+    def receive_check(self, online=None):
+        """收更新前檢查（v0.9.1）：每個有收更新的軟體 → [{id, name, state, text}]，state 是 ready／wait／none／bad／offline。
+        GitHub 的部分和 tools/check_receive.py 同一套（receivecheck.check），再加這台電腦的部分（卡片上有沒有收更新、
+        另一邊是不是正在收）。沒有網路就只看這台電腦。只讀，不改任何東西；會連網，要在背景執行緒呼叫。"""
+        net_ok = self.online() if online is None else online
+        rows = []
+        for app in receivecheck.apps_with_pending(self.apps(include_hub=True)):
+            reason = receivecheck.local_reason(app, self.exists)
+            if net_ok:
+                state, text = receivecheck.combine(receivecheck.check(app, self.net), reason)
+            elif reason:
+                state, text = "bad", f"這台電腦：{reason}（沒有網路，GitHub 的部分沒查）"
+            else:
+                state, text = "offline", "這台電腦的收更新按鈕沒問題；沒有網路，GitHub 的部分沒查"
+            if state == "none" and reason and "沒有開發資料夾" in reason:
+                text += f"（{reason}）"
+            rows.append({"id": app["id"], "name": app["name"], "state": state, "text": text})
+        return rows
+
+    def health_ok(self):
+        """體檢裡「正常」的那幾行（v0.9.1，使用者：體檢只列問題，加一行「收更新按鈕：6 個軟體都有 ✓」一眼就知道）。
+        只在擁有者的電腦說收更新按鈕；不算進 health()（篩選列、AI 數的是要注意的地方）。"""
+        out = []
+        if self.owner_mode:
+            apps = [a for a in self.apps(include_hub=True) if (a.get("owner") or {}).get("clone")]
+            have = [a["name"] for a in apps if self.owners.get(a["id"])]
+            missing = [a["name"] for a in apps if not self.owners.get(a["id"])]
+            if not missing:
+                text = f"收更新按鈕：{len(have)} 個軟體都有 ✓（{'、'.join(have)}）"
+            else:
+                text = (f"收更新按鈕：{len(have)} 個有；{'、'.join(missing)} 沒有\n"
+                        f"（這台電腦沒有它的開發資料夾，或看下面的原因）")
+            out.append({"name": "收更新", "text": text, "all": not missing})
         return out
 
     def _receive_health(self):
@@ -752,6 +799,7 @@ class Hub:
         v["queued"] = self.queued(aid) if self.owners.get(aid) else None
         v["local"] = bool(app.get("local"))
         v["data"] = self.card_data(app)
+        v["running_old"] = self.running_old(app, cur)
         v["hidden"] = (v["skipped"] == latest) or aid in self.later or bool(v["paused_until"])
         size = dl.get("size") or dl.get("size_estimate")
         v["download_size"] = size

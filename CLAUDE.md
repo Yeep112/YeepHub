@@ -115,6 +115,7 @@
     yeep.json 的路徑一律相對、不能 `..`；id 跟 apps.json 一樣就只是「選資料夾」。自己加的軟體（`published.kind = local`）不檢查更新、不從 Yeep Hub 更新。
     自動找新軟體只看已知資料夾旁邊一層（`Hub.discover`），使用者拿掉的不再加回來（`local_ignored`）。
 29. **即時數據**：只在打開、視窗回到前面（`<FocusIn>`，有變的卡片才重畫）時讀檔，不輪詢；有 mtime 快取。測試的位置用 `YEEPHUB_STATUS_DIR`（`tests/__init__.py` 指到暫存）。
+    v0.9.1 起可以有 `running: {version, pid}`（`Hub.running_old`）：pid 還活著（`receivemark.pid_alive`）又和硬碟上的版本不一樣，卡片寫「開著的是 v…，關掉再打開」。
 30. **動態**（`Hub.log_event`／`events`，最多 400 筆）：打開、更新、還原、收更新、整理空間、加／拿掉軟體都記；加新的動作時一起記。
     **體檢**（`Hub.health`）只看這台電腦的檔案、不連網，每一項要給修的方法（`fix`）。
 31. **整包搬家**（`portable.py`、`config.data_dir`）：程式資料夾有 `YeepHubData\` 就用它；開發資料夾（有 .git）不能用，`.gitignore` 也擋 `/YeepHubData*/`。
@@ -154,7 +155,9 @@
 42. **體檢也查收更新**（`Hub._receive_health`）：有開發資料夾卻沒有收更新 bat／簽章金鑰、資料夾在但不是 git 副本（v0.9.1，只在擁有者的電腦說；Tallomi 不用 git）、或待收的版本收不了（例如 pending 沒接在最新 main 後面，`sources.main_relation` = diverged）都列出來。
     **叫使用者收之前一定先跑 `python tools/check_receive.py`**（使用者 2026-12-14：「記得每次都幫我確認收更新是可以運作的」）：
     和 Yeep Hub 卡片的收更新按鈕同一套判斷（版本比 main 新、雲端測試過了、pending 接在 main 後面、pending 上有收更新 bat）。
-    全部「✓ 可以收」才請使用者收；「… 等雲端」就等跑完再跑一次；「✗」要先修。使用者從 Yeep Hub 收（卡片的「收更新」或 v0.9.0 的「一個一個收」）。
+    全部「✓ 可以收」才請使用者收；「… 等雲端」就等跑完再跑一次；「✗」要先修。
+    判斷寫在 `yeephub/receivecheck.py`：`tools/check_receive.py`（Claude 在雲端，只看 GitHub）和 Yeep Hub「⋯」→「收更新前檢查」（`Hub.receive_check`、`ReceiveCheckDialog`，
+    擁有者才有；GitHub ＋ 這台電腦：卡片上有沒有收更新、缺什麼、另一邊是不是正在收；沒網路只看這台電腦）共用。體檢多一行「收更新按鈕：N 個軟體都有 ✓」（`Hub.health_ok`，不算進要注意的地方）。使用者從 Yeep Hub 收（卡片的「收更新」或 v0.9.0 的「一個一個收」）。
 
 43. **查 GitHub API 借用這台電腦已登入的帳號**（使用者 2026-12-14 同意；yeep-core `ghauth`）：`Net` 和 `tools/receive.py` 只在 https://api.github.com/ 加
     Authorization（token 來自 GITHUB_TOKEN／GH_TOKEN 或 `git credential fill`，不跳登入視窗）；**只放記憶體，不寫檔、不印、不放進紀錄、不給別的網址**。
