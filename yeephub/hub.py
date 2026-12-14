@@ -34,6 +34,8 @@ class Hub:
         self.net = net or Net(user_agent="YeepHub", done=self.store.section("net_done"))   # 跑完的雲端測試結果記住（v0.9.0）
         self.inst = inst or installer.Installer(config.data_dir())
         self.data_dir = self.inst.data_dir          # 暫存下載、備份都放這裡（測試時是暫存資料夾）
+        if getattr(self.inst, "keep", None) is None:  # 留幾版備份（v0.16.0，「⋯」→「設定」選 1～3）
+            self.inst.keep = lambda: self.ui_get("rollback_keep", installer.KEEP_DEFAULT)
         self.platform = platform or config.platform_key()
         self.exists = exists or os.path.exists
         self.proc_runner = proc_runner
@@ -479,6 +481,9 @@ class Hub:
         err = self.error_issue()
         if err:
             out.append(err)
+        slow = self._startup_issue()
+        if slow:
+            out.append(slow)
         return out
 
     # ---- 錯誤紀錄（v0.13.0 寫，v0.14.0 放進體檢）----
@@ -560,6 +565,34 @@ class Hub:
             rows.append({"id": app["id"], "name": app["name"], "state": state, "text": text})
         return rows
 
+    # ---- 打開花多久（v0.16.0）----
+    SLOW_START_S = 3.0
+
+    def note_startup(self, secs, background=False):
+        """記下這次打開花幾秒（畫好第一個畫面為止；最近 8 次）。開機那次另外記（那時電腦本來就忙）。"""
+        self.store.add_timing("_hub", "startup_bg_s" if background else "startup_s", round(float(secs), 2))
+        self.store.save()
+
+    def startup_stats(self):
+        """(這次, 之前幾次的中位數, 次數)；沒有紀錄 → None。"""
+        hist = self.store.timings("_hub", "startup_s")
+        if not hist:
+            return None
+        before = sorted(hist[:-1])
+        mid = before[len(before) // 2] if before else None
+        return hist[-1], mid, len(hist)
+
+    def _startup_issue(self):
+        st = self.startup_stats()
+        if not st or st[1] is None:
+            return None
+        last, mid, _n = st
+        if last >= self.SLOW_START_S and last >= mid * 2:
+            return {"app": None, "name": self.name, "level": "warn", "fix": "housekeep",
+                    "text": f"上次打開花了 {last:.1f} 秒，比平常（{mid:.1f} 秒）慢很多；可能是電腦正忙、或暫存太多"
+                            "（可以按「整理空間」；一直這樣請把動態「複製全部」貼給 Claude）"}
+        return None
+
     def health_ok(self):
         """體檢裡「正常」的那幾行（v0.9.1，使用者：體檢只列問題，加一行「收更新按鈕：6 個軟體都有 ✓」一眼就知道）。
         只在擁有者的電腦說收更新按鈕；不算進 health()（篩選列、AI 數的是要注意的地方）。"""
@@ -574,6 +607,11 @@ class Hub:
                 text = (f"收更新按鈕：{len(have)} 個有；{'、'.join(missing)} 沒有\n"
                         f"（這台電腦沒有它的開發資料夾，或看下面的原因）")
             out.append({"name": "收更新", "text": text, "all": not missing})
+        st = self.startup_stats()
+        if st:
+            last, mid, n = st
+            text = f"打開 Yeep Hub 花 {last:.1f} 秒" + (f"（之前 {n - 1} 次的中位數 {mid:.1f} 秒）" if mid is not None else "")
+            out.append({"name": "打開速度", "text": text, "all": not self._startup_issue()})
         return out
 
     def _receive_health(self):
@@ -807,6 +845,46 @@ class Hub:
         """最近的收更新紀錄（新的在後面）：[{app, version, at, done, secs}]。"""
         return list(self.store.section("receive_log").get("items", []))
 
+    def report_text(self, now=None, events=100):
+        """匯出動態（v0.16.0）：這週小結、體檢、各軟體版本、最近的收更新紀錄（沒發佈的原因）、動態，一個純文字檔，
+        方便貼給 Claude 看。只有這台電腦存的資料；不放金鑰、token、帳目（本來就沒有存這些）。"""
+        from . import __version__
+        now = now or time.time()
+        when = lambda ts: time.strftime("%Y-%m-%d %H:%M", time.localtime(float(ts))) if ts else "?"
+        lines = [f"{self.name} v{__version__}　匯出時間 {when(now)}", ""]
+        wk = self.weekly_lines(now)
+        if wk:
+            lines += ["== 這週小結"] + [f"- {a}：{b}" for a, b in wk] + [""]
+        lines.append("== 各軟體")
+        for app in self.apps():
+            v = self.view(app)
+            pub = v.get("published") or {}
+            row = f"- {app['name']}：這台電腦 {('v' + v['installed']) if v.get('installed') else '沒裝'}"
+            if pub.get("version"):
+                row += f"，已發佈 v{pub['version']}"
+            pend = v.get("pending") or {}
+            if v.get("owner") and pend.get("version") and not pend.get("same_as_main"):
+                row += f"，待收 v{pend['version']}（雲端測試：{pend.get('ci_text') or pend.get('ci_state')}）"
+            lines.append(row)
+        lines.append("")
+        issues = self.health()
+        lines += ["== 體檢"] + ([f"- [{'要修' if i['level'] == 'bad' else '要注意'}] {i['name']}：{i['text']}"
+                                 for i in issues] or ["- 全部正常"]) + [""]
+        rows = self.receive_log()[-20:]
+        if rows:
+            lines.append("== 最近收更新")
+            for r in reversed(rows):
+                why = r.get("why") or {}
+                lines.append(f"- {when(r.get('at'))} {self._name(r.get('app'))} v{r.get('version')}："
+                             + ("已發佈" if r.get("done") else f"沒有發佈（{why.get('title') or '原因不明'}）")
+                             + (f"，下一步：{why['next']}" if not r.get("done") and why.get("next") else ""))
+            lines.append("")
+        evs = self.events()[:events]
+        if evs:
+            lines += ["== 動態（新的在前）"] + [f"- {when(e.get('t'))} {self._name(e.get('app')) if e.get('app') else ''}"
+                                             f"{'：' if e.get('app') else ''}{e.get('text', '')}" for e in evs]
+        return "\n".join(lines).rstrip() + "\n"
+
     def offline_mode(self):
         if self._offline_mode is not None:
             return self._offline_mode
@@ -906,7 +984,7 @@ class Hub:
              "is_installed": installer.looks_installed(app, folder), "dev_folder": dev,
              "published": pub, "checked_at": pub_at, "owner": self.owners.get(aid),
              "pending": pend if self.owners.get(aid) else None, "pending_at": pend_at,
-             "rollback": self.inst.rollback_info(aid), "staged": self.store.section("staged").get(aid),
+             "rollback": self.inst.rollback_info(aid), "backups": self.inst.backups(aid), "staged": self.store.section("staged").get(aid),
              "skipped": self.store.section("skip").get(aid), "website_only": False}
         latest = (pub or {}).get("version")
         dl = (pub or {}).get("download") or {}
@@ -1112,8 +1190,7 @@ class Hub:
         fd, zpath = tempfile.mkstemp(prefix=app["id"] + "-", suffix=".zip", dir=tmpdir)
         os.close(fd)
         try:
-            nbytes, secs = self.net.download(dl["url"], zpath, progress=progress, expected_sha256=dl.get("sha256"),
-                                             expected_size=dl.get("size"), timeout=60, cancel=cancel)
+            nbytes, secs = self._download_retry(dl, zpath, progress, cancel)
             if nbytes > 200_000:          # 太小的檔案量不準，不記
                 self.store.add_timing(app["id"], "download_bps", nbytes / secs)
             installer.verify(app, zpath, folder, expected_version=pub.get("version"))
@@ -1121,6 +1198,37 @@ class Hub:
             _remove(zpath)
             raise
         return zpath, pub.get("version"), dl.get("sha")
+
+    RETRY_WAIT_S = 10
+
+    def _download_retry(self, dl, zpath, progress=None, cancel=None, sleep=None):
+        """下載；中途斷線就等 10 秒再試一次（v0.16.0），能接著下載就接著下載、不行就從頭。
+        取消、指紋或大小對不上、GitHub 回錯誤（404…）都不重試。回傳 (位元組, 秒)。"""
+        sleep = sleep or time.sleep
+        kw = dict(progress=progress, expected_sha256=dl.get("sha256"), expected_size=dl.get("size"), timeout=60,
+                  cancel=cancel)
+        try:
+            return self.net.download(dl["url"], zpath, **kw)
+        except NetError as e:
+            if str(e) == "已取消" or getattr(e, "status", None) or not str(e).startswith("下載中斷"):
+                raise
+            first = e
+        waited = 0.0
+        while waited < self.RETRY_WAIT_S:                 # 等的時候也能取消
+            if cancel and cancel():
+                _remove(zpath)
+                raise NetError("已取消")
+            sleep(0.5)
+            waited += 0.5
+        self.retries = getattr(self, "retries", 0) + 1
+        try:
+            return self.net.download(dl["url"], zpath, resume=bool(getattr(first, "partial", False)), **kw)
+        except NetError as e:
+            if str(e).startswith("下載中斷"):
+                _remove(zpath)
+                raise NetError(f"下載中斷，等 10 秒再試一次還是斷（{e}）：網路穩定一點再按一次更新",
+                               offline=getattr(e, "offline", False))
+            raise
 
     # ---- 更新 ----
     def update(self, app_id, folder=None, progress=None, cancel=None):
@@ -1235,16 +1343,33 @@ class Hub:
         return st.get("version")
 
     # ---- 還原 ----
-    def rollback(self, app_id):
+    def rollback(self, app_id, steps=1):
+        """還原 steps 版（1 = 上一版；v0.16.0 起最多留 3 版）。"""
         app = self.app(app_id)
         folder = self.folder(app)
-        version = self.inst.rollback(app, folder)
+        version = self.inst.rollback(app, folder, steps=steps)
         rec = self.store.section("installed").get(app_id)
         if rec:
             rec["version"] = version
-        self.log_event("rollback", app_id, f"還原到上一版{(' v' + version) if version else ''}", save=False)
+        what = "上一版" if steps <= 1 else f"{steps} 版前"
+        self.log_event("rollback", app_id, f"還原到{what}{(' v' + version) if version else ''}", save=False)
         self.store.save()
         return version
+
+    def set_rollback_keep(self, n):
+        """留幾版備份（1～3）。改小了馬上丟掉多的。回傳空出多少位元組。"""
+        n = max(installer.KEEP_MIN, min(installer.KEEP_MAX, int(n)))
+        self.ui_set("rollback_keep", n)
+        return sum(self.inst.trim(a["id"], n) for a in self.apps(include_hub=True))
+
+    def backup_summary(self):
+        """每個軟體留著的備份：[(名字, 幾版, 位元組, [版本…])]，佔最多的在前（整理空間、設定視窗看）。"""
+        out = []
+        for app in self.apps(include_hub=True):
+            b = self.inst.backups(app["id"])
+            if b:
+                out.append((app["name"], len(b), sum(x["bytes"] for x in b), [x.get("version") for x in b]))
+        return sorted(out, key=lambda r: -r[2])
 
     # ---- 打開 ----
     def open(self, app_id, opener=None, popen=None):
@@ -1332,6 +1457,47 @@ class Hub:
 
     def pins(self):
         return list(self.store.section("ui").get("pins", []))
+
+    # ---- 一鍵打開一組軟體（v0.16.0）：ui.app_sets = [{"name": "量測", "apps": [id…]}] ----
+    SET_NAME_MAX = 20
+
+    def app_sets(self):
+        """[{name, apps}]，apps 只留現在清單裡還有的軟體。"""
+        ids = {a["id"] for a in self.apps()}
+        out = []
+        for s_ in self.store.section("ui").get("app_sets", []) or []:
+            if isinstance(s_, dict) and s_.get("name"):
+                out.append({"name": str(s_["name"]), "apps": [a for a in s_.get("apps", []) if a in ids]})
+        return out
+
+    def _save_sets(self, sets):
+        self.ui_set("app_sets", [{"name": x["name"], "apps": list(x["apps"])} for x in sets if x["apps"]])
+
+    def add_to_set(self, name, app_id):
+        name = str(name or "").strip()[:self.SET_NAME_MAX]
+        if not name:
+            raise HubError("組合要有名字")
+        self.app(app_id)                                   # 不存在 → KeyError
+        sets = self.app_sets()
+        hit = next((x for x in sets if x["name"] == name), None)
+        if hit is None:
+            hit = {"name": name, "apps": []}
+            sets.append(hit)
+        if app_id not in hit["apps"]:
+            hit["apps"].append(app_id)
+        self._save_sets(sets)
+        return hit
+
+    def remove_from_set(self, name, app_id=None):
+        """app_id=None：整個組合拿掉（只拿掉組合，軟體不動）。"""
+        sets = self.app_sets()
+        for x in sets:
+            if x["name"] == name:
+                x["apps"] = [] if app_id is None else [a for a in x["apps"] if a != app_id]
+        self._save_sets(sets)
+
+    def sets_of(self, app_id):
+        return [x["name"] for x in self.app_sets() if app_id in x["apps"]]
 
     def toggle_pin(self, app_id):
         ui = self.store.section("ui")

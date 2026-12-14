@@ -35,6 +35,24 @@ def newer(a, b):
     return UB.parse_version(a) > UB.parse_version(b)
 
 
+def notes_between(pub, installed):
+    """這台電腦的版本 → 最新版之間每一版改了什麼（v0.16.0，「更新前先看改了什麼」）：[(版本, 日期, [說明…])]，新的在前。
+    只有最新一版、或不知道這台電腦是哪一版 → 只有最新那一版。history 是 [[版本, 日期, [說明]]]。"""
+    pub = pub or {}
+    out = [(str(pub.get("version") or ""), pub.get("date") or "", list(pub.get("notes") or []))]
+    if not installed:
+        return out
+    for row in pub.get("history") or []:
+        try:
+            ver, date, notes = row[0], row[1], row[2]
+        except (TypeError, IndexError, KeyError):
+            continue
+        if not ver or not newer(ver, installed):
+            break
+        out.append((str(ver), date or "", list(notes or [])))
+    return out
+
+
 def _clean_notes(lines, limit=20):
     out = []
     for line in lines:

@@ -237,3 +237,13 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
 59. **AI 連線連不上時**（v0.15.0）：`mcp_server.hub_status` 用 `instance.json` 分「off／no_ai」；`offline_call`：`tools.OFFLINE_OK` 裡只看的工具用 `_offline_hub()`（`store.save` 換成空的、`marks=False`，**不存檔、不連網**）
     讀上次存的資料回答，前面一定註明不是即時的；會改東西的、要連網的不做。`instance` 的 `ai_ask` 只叫 `HubWindow.ai_asked`（上面一行提醒＋通知，十分鐘最多一次）：
     **AI 不能自己把 AI 連線打開**，一定是使用者按。`get_connection` 只看（含 `ai_auto`、開機啟動等設定），不要加能改設定的工具（第 18 條）。
+60. **備份留好幾版**（v0.16.0，`installer.Installer`）：最新的一份在 `rollback/<id>/`（和以前一樣），更早的在 `rollback/<id>/older/1、2…`；
+    每份只存那次蓋掉的檔＋新加的檔名，所以還原兩版是「一份一份往回」（`rollback(steps=)`、`_drop_newest`）。留幾版＝`ui.rollback_keep`（1～3，預設 2；`keep_count`、`trim`、`Hub.set_rollback_keep`），
+    換了資料夾舊的接不上就丟。更新失敗時只丟這次的、舊的照舊。整理空間照設定 `trim`；**每個軟體至少留最新一份**。畫面 `RollbackDialog`（只有一份照舊問一次就還原）。
+61. **下載斷線自動再試一次**（v0.16.0，`Hub._download_retry`、`Net.download(resume=)`）：只有「下載中斷」才等 `RETRY_WAIT_S`（10 秒，等的時候能取消）再試一次，
+    伺服器肯就用 Range 接著下載（206，前面那段也算進 SHA-256），不肯就從頭；取消、指紋或大小不對、GitHub 回錯誤碼都不重試。只試一次。
+62. **其他 v0.16.0**：`sources.notes_between`（跳過好幾版時每一版的說明）；`estimate.expected`／`remaining_text`（收更新用最近 5 次的中位數，`Card.receive_left`）；
+    收更新排時間（`ui.receive_remind_at`、`schedule_receive_remind` 一次 `after`、錯過 12 小時內打開還提醒；**到時間只提醒、打開收更新視窗，不會自己收**）；
+    打開速度（`Hub.note_startup`／`startup_stats`／`_startup_issue`，開機那次另外記；體檢 `fix: housekeep`）；Ctrl+K `palette_deep_items`（只讀存著的更新說明和動態，打兩個字以上才找）；
+    一鍵組合（`ui.app_sets`、`Hub.add_to_set`／`remove_from_set`／`sets_of`、`HubWindow.open_app_set` 間隔 `SET_GAP_MS` 一個一個開，不同時開）；
+    動態匯出（`Hub.report_text`：只有這台電腦存的版本、體檢、收更新紀錄、動態）；網站 `pendingSource`／`pendingVersion`／`summarizeRuns`／`pendingLine`（只讀公開資料，**Tallomi 不顯示**）。

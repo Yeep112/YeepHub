@@ -101,6 +101,52 @@
     return null;
   }
 
+  // ---- 待收的版本（v0.16.0）：Claude 推到 pending、還沒收的版本，手機上看得到回去要收什麼 ----
+  // 只看公開的 GitHub 資料（pending 分支上的版本檔、雲端測試結果）；Tallomi 不顯示（它的 pending 是更新包，帳本的事不放網站）
+  function pendingSource(app) {
+    var p = (app.owner || {}).pending || {};
+    if (p.kind !== "branch" || !p.version_from || !p.version_from.file || !app.repo) return null;
+    return { url: "https://raw.githubusercontent.com/" + app.repo + "/pending/" + p.version_from.file,
+             runs: "https://api.github.com/repos/" + app.repo + "/commits/pending/check-runs?per_page=100",
+             from: p.version_from };
+  }
+
+  function pendingVersion(app, text) {
+    var src = pendingSource(app);
+    if (!src || text == null) return "";
+    var from = src.from;
+    if (from.json) {
+      try { return String(JSON.parse(text)[from.json] || ""); } catch (e) { return ""; }
+    }
+    if (from.regex) {
+      var m;
+      try { m = new RegExp(from.regex, "m").exec(String(text)); } catch (e) { return ""; }
+      return m && m[1] ? String(m[1]) : "";
+    }
+    return "";
+  }
+
+  // GitHub check-runs → {state: success／running／failure／none, text}（和 Yeep Hub 的 net.summarize_runs 同一套）
+  function summarizeRuns(data) {
+    var runs = (data && data.check_runs) || [];
+    if (!runs.length) return { state: "none", text: "還沒有雲端測試紀錄" };
+    var bad = runs.filter(function (r) {
+      return r.status === "completed" && ["success", "skipped", "neutral"].indexOf(r.conclusion) < 0;
+    });
+    if (bad.length) return { state: "failure", text: "雲端測試沒有通過" };
+    if (runs.some(function (r) { return r.status !== "completed"; })) return { state: "running", text: "雲端測試還在跑" };
+    return { state: "success", text: "雲端測試通過" };
+  }
+
+  // 卡片上那一行；沒有待收（沒有、或和已發佈的一樣）→ ""
+  function pendingLine(pending, info) {
+    if (!pending || !pending.version) return "";
+    if (info && info.version && !newer(pending.version, info.version)) return "";
+    var ci = pending.ci || {};
+    var tail = ci.state === "success" ? "，可以收" : ci.text ? "，" + ci.text : "";
+    return "待收：pending 有 v" + pending.version + tail;
+  }
+
   function fmtBytes(n) {
     if (!n) return "";
     if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
@@ -140,6 +186,8 @@
     if (app.requires) h.push('<p class="warn">需要：' + esc(app.requires) + "</p>");
     if (info) {
       h.push('<p class="version">最新版 v' + esc(info.version) + (info.date ? "（" + esc(info.date) + "）" : "") + "</p>");
+      var pl = pendingLine(opts.pending, info);
+      if (pl) h.push('<p class="pending ' + esc((opts.pending.ci || {}).state || "none") + '">' + esc(pl) + "</p>");
     } else {
       h.push('<p class="note">' + esc(opts.error || "還沒讀到版本資料") + "</p>");
     }
@@ -203,7 +251,9 @@
       shown += apps.length;
       h.push('<section class="group"><h2 class="group-title">' + esc(g.label) + '<span class="count">' + apps.length +
         "</span></h2><div class=\"grid\">");
-      apps.forEach(function (a) { h.push(renderCard(a, infoOf(a), { error: opts.error && opts.error(a) })); });
+      apps.forEach(function (a) {
+        h.push(renderCard(a, infoOf(a), { error: opts.error && opts.error(a), pending: opts.pendingOf && opts.pendingOf(a) }));
+      });
       h.push("</div></section>");
     });
     if (!shown) h.push('<p class="empty">沒有符合的軟體</p>');
@@ -243,6 +293,26 @@
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     });
+  }
+
+  function getText(url) {
+    return root.fetch(url, { cache: "no-cache" }).then(function (r) {
+      if (r.status === 404) return null;              // 沒有 pending 分支：沒有待收的
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.text();
+    });
+  }
+
+  // 待收的版本：讀 pending 上的版本檔；比已發佈的新才去問雲端測試（GitHub API 一小時 60 次，能省就省）
+  function loadPending(app, info) {
+    var src = pendingSource(app);
+    if (!src) return Promise.resolve(null);
+    return getText(src.url).then(function (text) {
+      var v = pendingVersion(app, text);
+      if (!v || (info && info.version && !newer(v, info.version))) return null;
+      return getJson(src.runs).then(summarizeRuns, function () { return { state: "none", text: "" }; })
+        .then(function (ci) { return { version: v, ci: ci }; });
+    }).catch(function () { return null; });
   }
 
   // ---- 「接上 Yeep Hub」說明頁（v0.8.0；connect.html）----
@@ -330,7 +400,8 @@
       }
       function draw() {
         appsBox.innerHTML = renderAll(cfg, function (a) { return cache[a.id] && cache[a.id].info; },
-          { query: state.query, group: state.group, error: errorText });
+          { query: state.query, group: state.group, error: errorText,
+            pendingOf: function (a) { return cache[a.id] && cache[a.id].pending; } });
         var chips = doc.getElementById("chips");
         if (chips) {
           var gs = [{ id: "", label: "全部", apps: apps }].concat(groupsOf(cfg));
@@ -364,6 +435,7 @@
           var info = src.fn(a, data);
           cache[a.id] = { at: Date.now(), info: info };
           meta.oldest = meta.oldest ? Math.min(meta.oldest, Date.now()) : Date.now();
+          return loadPending(a, info).then(function (p) { if (p) cache[a.id].pending = p; });
         }).catch(function (e) {
           if (root.navigator && root.navigator.onLine === false) meta.offline = true;
           if (c) meta.oldest = meta.oldest ? Math.min(meta.oldest, c.at) : c.at;
@@ -384,7 +456,8 @@
               normalizeReleaseJson: normalizeReleaseJson, normalizeReleases: normalizeReleases,
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
-              startConnect: startConnect, shotSrcset: shotSrcset };
+              startConnect: startConnect, shotSrcset: shotSrcset, pendingSource: pendingSource,
+              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

@@ -8,7 +8,7 @@
   downloads/   下載用的暫存 zip：沒有被「下次開啟時更新」用到、超過 1 小時沒動的（正在下載的不會被清）。
   staged       「下次開啟時更新」排了 30 天還沒裝、或版本已經不比裝好的新：連 zip 一起刪。
   logs/        開啟紀錄超過 30 天的；被佔用時另開的舊紀錄（<軟體>-<時間>.log）超過 1 天的。
-  rollback/    已經不在清單裡的軟體的備份、壞掉的備份（沒有 rollback.json）。**每個軟體的「上一版」一定留著**（還原要用）。
+  rollback/    已經不在清單裡的軟體的備份、壞掉的備份（沒有 rollback.json）。**每個軟體的「上一版」一定留著**（還原要用；v0.16.0 起照設定留 1～3 版，多的才丟）。
   media/       換掉之後沒人用的圖片（標題列、卡片、自訂圖示都沒有指到它），超過 1 天的。
   軟體資料夾   更新當掉時留下的「*.yeephub-new」半成品（只看 Yeep Hub 裝的資料夾，開發資料夾不碰）。
   %TEMP%       Yeep Hub 留下的 yeephub-* 暫存資料夾（自我測試、示範資料），超過 2 天的。
@@ -150,6 +150,14 @@ def sweep(hub, now=None, temp_root=None):
         broken = not os.path.isfile(os.path.join(p, "rollback.json"))
         if name not in ids or (broken and _age(p, now) > DAY):
             res.add("rollback", _rm(p))
+    # 留幾版（v0.16.0，設定改小了）：多的丟掉
+    inst = getattr(hub, "inst", None)
+    if inst is not None and hasattr(inst, "trim"):
+        for name in _ls(rb):
+            if name in ids:
+                freed = inst.trim(name)
+                if freed:
+                    res.add("rollback", freed)
     # 圖片
     used = set()
     ui = store.section("ui")

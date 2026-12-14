@@ -161,3 +161,33 @@ test("high-resolution screenshots: srcset only from sizes.json widths", () => {
   assert.ok(card.includes('srcset="shots/magpie.png 640w, shots/magpie-w960.webp 960w"'));
   assert.ok(!S.renderCard(app("magpie"), null).includes("srcset"));       // 沒有高解析度版：照舊一張
 });
+
+test("pending versions show on the card (not Tallomi), from public GitHub data", () => {
+  const byId = Object.fromEntries(cfg.apps.map((a) => [a.id, a]));
+  const site = S;
+  assert.equal(site.pendingSource(byId.tallomi), null);
+  for (const a of cfg.apps.filter((x) => x.id !== "tallomi")) {
+    const src = site.pendingSource(a);
+    assert.ok(src.url.startsWith("https://raw.githubusercontent.com/" + a.repo + "/pending/"), a.id);
+    assert.ok(src.runs.startsWith("https://api.github.com/repos/" + a.repo + "/commits/pending/check-runs"), a.id);
+  }
+  assert.equal(site.pendingVersion(byId.yeephub, '{"version": "0.16.0"}'), "0.16.0");
+  assert.equal(site.pendingVersion(byId.yeephub, "not json"), "");
+  assert.equal(site.pendingVersion(byId.magpie, '__version__ = "0.5.4"\n'), "0.5.4");
+  assert.equal(site.pendingVersion(byId.inspectr, 'x = 1\nVERSION = "1.5.7"\n'), "1.5.7");
+  assert.equal(site.pendingVersion(byId.inspectr, null), "");
+  const run = (status, conclusion) => ({ status, conclusion });
+  assert.equal(site.summarizeRuns({ check_runs: [run("completed", "success"), run("completed", "skipped")] }).state, "success");
+  assert.equal(site.summarizeRuns({ check_runs: [run("completed", "success"), run("in_progress", null)] }).state, "running");
+  assert.equal(site.summarizeRuns({ check_runs: [run("completed", "failure"), run("in_progress", null)] }).state, "failure");
+  assert.equal(site.summarizeRuns({ check_runs: [] }).state, "none");
+  const info = { version: "0.15.0", date: "", notes: [], history: [], downloads: [] };
+  assert.equal(site.pendingLine({ version: "0.16.0", ci: { state: "success" } }, info), "待收：pending 有 v0.16.0，可以收");
+  assert.equal(site.pendingLine({ version: "0.16.0", ci: { state: "running", text: "雲端測試還在跑" } }, info),
+    "待收：pending 有 v0.16.0，雲端測試還在跑");
+  assert.equal(site.pendingLine({ version: "0.15.0", ci: { state: "success" } }, info), "");     // 已經發佈了
+  assert.equal(site.pendingLine(null, info), "");
+  const html = site.renderCard(byId.yeephub, info, { pending: { version: "0.16.0<b>", ci: { state: "x\"y" } } });
+  assert.ok(!html.includes("<b>") && !html.includes('x"y'));
+  assert.ok(html.includes("待收：pending 有 v0.16.0&lt;b&gt;"));
+});

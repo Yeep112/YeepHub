@@ -52,10 +52,12 @@ class Net:
         self.done = done if done is not None else {}
         self.use_token = not os.environ.get("YEEPHUB_TEST_NO_NETWORK")    # 測試不借用（也不會去問 git）
 
-    def _open(self, url, timeout=15, accept=None):
+    def _open(self, url, timeout=15, accept=None, extra=None):
         headers = {"User-Agent": self.user_agent, "Cache-Control": "no-cache"}
         if accept:
             headers["Accept"] = accept
+        if extra:
+            headers.update(extra)
         if url.startswith(API):
             self.api_calls += 1
             if self.use_token:
@@ -67,7 +69,7 @@ class Net:
             if e.code == 401 and "Authorization" in headers:
                 ghauth.forget()                                # 登入過期：這次不借用，再問一次
                 self.use_token = False
-                return self._open(url, timeout, accept)
+                return self._open(url, timeout, accept, extra)
             reset = ghauth.rate_limited(e)
             if reset:
                 err = NetError(f"GitHub 每小時的查詢次數用完了，{ghauth.reset_text(reset)} 恢復", offline=False, status=e.code)
@@ -159,15 +161,32 @@ class Net:
         return sum(int(t.get("size") or 0) for t in data.get("tree", []) if t.get("type") == "blob")
 
     def download(self, url, path, progress=None, expected_sha256=None, expected_size=None, timeout=60,
-                 cancel=None):
-        """下載到 path。expected_sha256 / expected_size 對不上 → NetError（檔案刪掉）。回傳 (位元組, 秒)。"""
+                 cancel=None, resume=False):
+        """下載到 path。expected_sha256 / expected_size 對不上 → NetError（檔案刪掉）。回傳 (位元組, 秒)。
+        resume（v0.16.0）：path 已經有下載到一半的 → 先問伺服器能不能從那裡接著下載（Range）；
+        伺服器不肯（回 200 而不是 206）就從頭來。中途斷線時檔案留著（NetError.partial = True），給下一次接著用。"""
         t0 = time.monotonic()
-        r = self._open(url, timeout)
-        total = expected_size or _content_length(r)
         h = hashlib.sha256()
-        done = 0
+        have = 0
+        if resume:
+            try:
+                have = os.path.getsize(path)
+            except OSError:
+                have = 0
+            if expected_size and have >= int(expected_size):
+                have = 0                                         # 比應該的還大：一定是壞的，從頭來
+        r = self._open(url, timeout, extra={"Range": f"bytes={have}-"} if have else None)
+        resumed = bool(have) and getattr(r, "status", getattr(r, "code", 200)) == 206
+        if resumed:
+            with open(path, "rb") as old:                        # 前面那段也要算進指紋
+                for chunk in iter(lambda: old.read(1024 * 1024), b""):
+                    h.update(chunk)
+        else:
+            have = 0
+        total = expected_size or ((_content_length(r) or 0) + have) or None
+        done = have
         try:
-            with open(path, "wb") as f:
+            with open(path, "ab" if resumed else "wb") as f:
                 while True:
                     if cancel and cancel():
                         raise NetError("已取消")
@@ -183,8 +202,12 @@ class Net:
             _silent_remove(path)
             raise
         except Exception as e:  # noqa: BLE001
-            _silent_remove(path)
-            raise NetError(f"下載中斷（{e}）", offline=netstate.is_offline_error(e))
+            err = NetError(f"下載中斷（{e}）", offline=netstate.is_offline_error(e))
+            err.partial = done > 0                    # 檔案留著：再試一次時可以接著下載
+            err.done = done
+            if not err.partial:
+                _silent_remove(path)
+            raise err
         finally:
             close = getattr(r, "close", None)
             if close:

@@ -10,6 +10,24 @@
 
 ---
 
+## v0.16.0（2026-12-15）— 更新處理和功能：好幾版備份、下載斷線再試、跳過的版本說明、收更新排時間、一鍵組合、動態匯出、網站待收｜狀態：已推 pending
+
+使用者 22:58 貼回的清單「二、更新處理」6～10、「四、功能優化」16～20；00:54「繼續更新吧」。
+
+- **6 更新前看改了什麼**：`sources.notes_between`；卡片的更新區塊跳過好幾版時列出每一版（收起只放前 3 條，點「這版改了什麼」展開）。
+- **7 下載再試一次＋續傳**：`Net.download(resume=)`（Range、206、前段算進 SHA-256；斷線時檔案留著、`NetError.partial`）、`Net._open(extra=)`；`Hub._download_retry`、`RETRY_WAIT_S`。
+- **8 留好幾版**：`installer.Installer(keep=)`、`backups`／`trim`／`_shift_older`／`_drop_newest`／`rollback(steps=)`、`KEEP_*`；`Hub.set_rollback_keep`／`backup_summary`／`rollback(steps=)`、`view["backups"]`；
+  `housekeep` 照設定 trim；`gui.RollbackDialog`、`start_rollback(steps=, ask=)`、`backup_text`、設定視窗「留幾版」；`prefs.UI_KEYS` 加 rollback_keep。
+- **9 收更新排時間**：`next_time`、`receive_remind_at`／`set_receive_remind`／`ask_receive_remind`／`schedule_receive_remind`／`receive_remind`、`ReceiveBatchDialog.schedule`；close 取消 `_remind_job`。
+- **10 估時間**：`estimate.RECENT`／`expected`／`remaining_text`、`Card.receive_left`、`recv_t0`。
+- **16 打開更快**：本來就是先畫上次存的、300 ms 後才在背景連網；這版記下打開花幾秒（`Hub.note_startup`、`startup_stats`、`_startup_issue`；`main` 的 `t_start`），體檢看得到、變慢提醒。
+- **17 Ctrl+K**：`HubWindow.palette_deep_items`、`Palette.matches` 打兩個字以上才找。
+- **18 一鍵組合**：`Hub.app_sets`／`add_to_set`／`remove_from_set`／`sets_of`；`draw_dock` 的「組合」列、`open_app_set`、`set_menu`、`ask_add_to_set`、卡片「⋯」、指令面板；自我測試的 40 個假軟體也放兩個組合。
+- **19 動態匯出**：`Hub.report_text`；`ActivityDialog.copy`／`export`。
+- **20 網站待收**：`docs/app.js` `pendingSource`／`pendingVersion`／`summarizeRuns`／`pendingLine`／`loadPending`、`style.css` `.pending`、`sw.js` CACHE v5；`tests/site.test.js`。
+- 順手：`_Dialog` 的說明跟著視窗寬度換行（以前固定 560，右邊會被切掉）。測試：`tests/test_v0160.py`。CLAUDE.md 第 60～62 條。
+- **還沒做**：軟體間溝通 21～30（v0.17.0＋yeep-core；要一起改 LowTempAnalysis、Magic Tool、Magpie、兩個 launcher，Tallomi 的部分等 Tallomi 的對話）。
+
 ## v0.15.0（2026-12-14）— 收更新的固定入口、排法三段、分組收合、互動式按鈕、設定開關、AI 連線分清楚沒開的原因｜狀態：已推 pending
 
 使用者 22:58 貼回的清單（排版 1～5、介面 11～15、按鈕 32、36～40），23:10「Yeep Hub 除了幫各個軟體更新外，也要有地方可以收更新」，

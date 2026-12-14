@@ -44,6 +44,9 @@ h2 { margin: 0; font-size: 1.15rem; }
 .shot { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 10px;
         border: 1px solid var(--line); background: var(--line); }
 .version { font-weight: 600; }
+.pending { margin-top: 2px; font-size: .92em; color: #7c3aed; }
+.pending.failure { color: #b91c1c; }
+.pending.running, .pending.none { color: #92400e; }
 .note { font-size: .9rem; color: var(--muted); margin: 0; }
 .warn { font-size: .9rem; color: var(--warn); margin: 0; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }

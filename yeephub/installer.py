@@ -166,19 +166,95 @@ def verify(app, zpath, folder, expected_version=None):
 # ---------------------------------------------------------------------------
 # 安裝與還原
 # ---------------------------------------------------------------------------
+KEEP_MIN, KEEP_MAX, KEEP_DEFAULT = 1, 3, 2
+
+
 class Installer:
-    def __init__(self, data_dir):
+    """備份（v0.16.0 起可以留好幾版）：最新的一份在 rollback/<id>/（rollback.json＋files/，和以前一樣），
+    更早的在 rollback/<id>/older/1、older/2…（1 是第二新的）。每一份只存「那次更新蓋掉的檔＋新加的檔名」，
+    所以要還原到兩版前，就是先還原最新的一份、再還原 older/1，一份一份往回。"""
+
+    def __init__(self, data_dir, keep=None):
         self.data_dir = data_dir
+        self.keep = keep            # 留幾版：None → 預設 2；可以是函式（Hub 傳 lambda 讀設定）
+
+    def keep_count(self):
+        k = self.keep() if callable(self.keep) else self.keep
+        try:
+            return max(KEEP_MIN, min(KEEP_MAX, int(k if k is not None else KEEP_DEFAULT)))
+        except (TypeError, ValueError):
+            return KEEP_DEFAULT
 
     def rollback_dir(self, app_id):
         return os.path.join(self.data_dir, "rollback", app_id)
 
-    def rollback_info(self, app_id):
+    def _slot(self, app_id, i):
+        """第 i 份（0 = 最新的）放在哪裡。"""
+        return self.rollback_dir(app_id) if i == 0 else os.path.join(self.rollback_dir(app_id), "older", str(i))
+
+    @staticmethod
+    def _read_info(slot):
         try:
-            with open(os.path.join(self.rollback_dir(app_id), "rollback.json"), encoding="utf-8") as f:
-                return json.load(f)
+            with open(os.path.join(slot, "rollback.json"), encoding="utf-8") as f:
+                info = json.load(f)
+            return info if isinstance(info, dict) else None
         except (OSError, ValueError):
             return None
+
+    def rollback_info(self, app_id):
+        return self._read_info(self._slot(app_id, 0))
+
+    def backups(self, app_id):
+        """留著的備份，新的在前：[{version（還原後是哪一版）, from_version, bytes, at, steps}]。中間斷掉（某一份壞了）就只算到那裡。"""
+        out = []
+        for i in range(KEEP_MAX + 2):
+            info = self._read_info(self._slot(app_id, i))
+            if not info:
+                break
+            out.append(dict(info, steps=i + 1, bytes=int(info.get("bytes") or 0)))
+        return out
+
+    def _move_slot(self, app_id, src_i, dst_i):
+        src, dst = self._slot(app_id, src_i), self._slot(app_id, dst_i)
+        fsutil.rmtree(os.path.join(dst, "files"))
+        for name in ("rollback.json",):
+            try:
+                os.remove(os.path.join(dst, name))
+            except OSError:
+                pass
+        os.makedirs(dst, exist_ok=True)
+        if os.path.isdir(os.path.join(src, "files")):
+            os.replace(os.path.join(src, "files"), os.path.join(dst, "files"))
+        if os.path.isfile(os.path.join(src, "rollback.json")):
+            os.replace(os.path.join(src, "rollback.json"), os.path.join(dst, "rollback.json"))
+        if src_i > 0:
+            fsutil.rmtree(src)
+
+    def _shift_older(self, app_id, keep):
+        """要放新的一份之前：最舊的超過 keep 就丟，其他往後挪一格（最新的那份變成 older/1）。"""
+        older = os.path.join(self.rollback_dir(app_id), "older")
+        if keep <= 1 or not self.rollback_info(app_id):
+            fsutil.rmtree(older)
+            fsutil.rmtree(self.rollback_dir(app_id))
+            return
+        for i in range(KEEP_MAX + 2, keep - 1, -1):          # 超過的丟掉
+            fsutil.rmtree(self._slot(app_id, i))
+        for i in range(keep - 2, -1, -1):                     # older/(keep-2) → older/(keep-1)，…，最新 → older/1
+            if self._read_info(self._slot(app_id, i)):
+                self._move_slot(app_id, i, i + 1)
+
+    def trim(self, app_id, keep=None):
+        """只留 keep 份（設定改小了、整理空間時）。回傳丟掉的位元組。"""
+        keep = keep or self.keep_count()
+        freed = 0
+        for i in range(keep, KEEP_MAX + 3):
+            slot = self._slot(app_id, i)
+            info = self._read_info(slot)
+            if info:
+                freed += int(info.get("bytes") or 0)
+            if i > 0:
+                fsutil.rmtree(slot)
+        return freed
 
     def apply(self, app, zpath, folder, version=None, sha=None, progress=None):
         """把 zip 蓋到 folder。回傳 {files, added, rollback_bytes, seconds}。"""
@@ -193,7 +269,10 @@ class Installer:
         os.makedirs(folder, exist_ok=True)
 
         rb = self.rollback_dir(app["id"])
-        fsutil.rmtree(rb)
+        cur = self.rollback_info(app["id"])
+        same_folder = bool(cur and os.path.normcase(cur.get("folder") or "") == os.path.normcase(os.path.abspath(folder)))
+        self._shift_older(app["id"], self.keep_count() if same_folder else 1)   # 換了資料夾：舊的備份接不上，丟掉
+        fsutil.rmtree(os.path.join(rb, "files"))
         os.makedirs(os.path.join(rb, "files"), exist_ok=True)
         prev_marker = None
         if marker:
@@ -237,15 +316,29 @@ class Installer:
                     f.write(sha)
         except Exception as e:  # noqa: BLE001 — 任何錯誤都要先恢復原狀
             self._restore(app, folder, info)
-            fsutil.rmtree(rb)
+            self._drop_newest(app["id"])
             if isinstance(e, PermissionError):
                 raise InstallError("有檔案正在使用中，寫不進去（軟體是不是還開著？）已經恢復原狀")
             raise InstallError(f"安裝到一半失敗，已經恢復原狀：{e}")
         return {"files": len(members), "added": len(added), "rollback_bytes": backed,
                 "seconds": time.monotonic() - t0}
 
-    def _restore(self, app, folder, info):
-        rb = self.rollback_dir(app["id"])
+    def _drop_newest(self, app_id):
+        """最新的一份用掉了（或這次更新失敗、它沒用了）：丟掉，older/1 變成最新的，其他往前挪。"""
+        fsutil.rmtree(os.path.join(self.rollback_dir(app_id), "files"))
+        try:
+            os.remove(os.path.join(self.rollback_dir(app_id), "rollback.json"))
+        except OSError:
+            pass
+        i = 1
+        while self._read_info(self._slot(app_id, i)):
+            self._move_slot(app_id, i, i - 1)
+            i += 1
+        if not self.rollback_info(app_id):
+            fsutil.rmtree(self.rollback_dir(app_id))
+
+    def _restore(self, app, folder, info, slot=None):
+        rb = slot or self.rollback_dir(app["id"])
         files = os.path.join(rb, "files")
         for base, _dirs, names in os.walk(files):
             for name in names:
@@ -273,16 +366,22 @@ class Installer:
                 except OSError:
                     pass
 
-    def rollback(self, app, folder):
-        """還原上一版。回傳還原後的版本號（不知道就是 None）。"""
-        info = self.rollback_info(app["id"])
-        if not info:
+    def rollback(self, app, folder, steps=1):
+        """還原 steps 版（1 = 上一版）。一份一份往回還原；中間出錯就停在那一版、說清楚。回傳還原後的版本號（不知道就是 None）。"""
+        have = self.backups(app["id"])
+        if not have:
             raise InstallError("沒有上一版的備份")
-        if info.get("folder") and os.path.normcase(os.path.abspath(folder)) != os.path.normcase(info["folder"]):
-            raise InstallError(f"備份是 {info['folder']} 的，不是這個資料夾")
-        try:
-            self._restore(app, folder, info)
-        except PermissionError:
-            raise InstallError("有檔案正在使用中（軟體是不是還開著？）先關掉再還原")
-        fsutil.rmtree(self.rollback_dir(app["id"]))
-        return info.get("version")
+        steps = max(1, min(int(steps or 1), len(have)))
+        version = None
+        for n in range(steps):
+            info = self.rollback_info(app["id"])
+            if info.get("folder") and os.path.normcase(os.path.abspath(folder)) != os.path.normcase(info["folder"]):
+                raise InstallError(f"備份是 {info['folder']} 的，不是這個資料夾")
+            try:
+                self._restore(app, folder, info)
+            except PermissionError:
+                done = f"（已經還原到 v{version}）" if version else ""
+                raise InstallError("有檔案正在使用中（軟體是不是還開著？）先關掉再還原" + done)
+            version = info.get("version")
+            self._drop_newest(app["id"])
+        return version

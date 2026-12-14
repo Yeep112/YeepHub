@@ -128,6 +128,18 @@ def batch_note_app(results):
     return None
 
 
+def next_time(hhmm, now=None):
+    """"23:00" → 下一個 23:00 的時間戳（今天已經過了就是明天）。"""
+    now = now or time.time()
+    t = time.localtime(now)
+    hh, mm = (int(x) for x in hhmm.split(":"))
+    at = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, hh, mm, 0, 0, 0, -1))
+    if at <= now:
+        t2 = time.localtime(at + 86400 + 3600)        # 跨過夏令時間也不會差一天
+        at = time.mktime((t2.tm_year, t2.tm_mon, t2.tm_mday, hh, mm, 0, 0, 0, -1))
+    return at
+
+
 def parse_hhmm(text):
     """「12:00」「8:30」「1230」「12」「12：00」「12.00」→ "HH:MM"；看不懂 → None（v0.14.0，每天檢查的時間）。"""
     t = str(text or "").strip().replace("：", ":").replace(".", ":").replace(" ", "")
@@ -1206,16 +1218,33 @@ class Card(tk.Frame):
             r += 1
             self.label(p, f"有新版　v{v['installed'] or '?'} → v{pub['version']}　{pub.get('date', '')}", "accent",
                        font=self.f.h3).grid(row=0, column=0, sticky="ew")
-            notes = [] if compact else (pub.get("notes") or [])
-            shown = notes if self.notes_open else notes[:3]
+            # 更新前先看改了什麼（v0.16.0）：跳過好幾版時，中間每一版的說明都列出來（不只最新那一版）
+            vers = [] if compact else sources.notes_between(pub, v["installed"])
+            lines = []
+            for ver, _date, ns in vers:
+                if len(vers) > 1:
+                    lines.append(("head", f"v{ver}"))
+                lines += [("item", n) for n in ns]
+            n_items = sum(1 for k, _t in lines if k == "item")
+            shown, count = [], 0
+            for kind, text in lines:          # 收起時只放前 3 條（標題不算）
+                if kind == "item":
+                    count += 1
+                    if count > 3 and not self.notes_open:
+                        break
+                shown.append((kind, text))
             rr = 1
+            if len(vers) > 1:
+                self.label(p, f"這次會跳過 {len(vers) - 1} 版，一起更新到 v{pub['version']}：", "sub").grid(
+                    row=rr, column=0, sticky="ew", pady=(4, 0))
+                rr += 1
             # 項目符號後面不放空白：tk 只在空白斷行，中文長句會讓符號自己留在一行
             if shown:
-                self.label(p, "\n".join("・" + n for n in shown), "body").grid(row=rr, column=0, sticky="ew",
-                                                                            pady=(4, 0))
+                text = "\n".join(("　" + t if k == "head" else "・" + t) for k, t in shown)
+                self.label(p, text, "body").grid(row=rr, column=0, sticky="ew", pady=(4, 0))
                 rr += 1
-                if len(notes) > 3:
-                    self.link(p, "▴ 收起" if self.notes_open else f"▾ 還有 {len(notes) - 3} 條",
+                if n_items > 3:
+                    self.link(p, "▴ 收起" if self.notes_open else f"▾ 這版改了什麼：還有 {n_items - 3} 條",
                               self.toggle_notes).grid(row=rr, column=0, sticky="w")
                     rr += 1
             size = estimate.fmt_bytes(v["download_size"]) if v["download_size"] else "?"
@@ -1254,10 +1283,16 @@ class Card(tk.Frame):
                 self.link(row, "恢復更新", self.on_unpause).grid(row=0, column=1, sticky="w", padx=(8, 0))
             r += 1
         rb = v.get("rollback")
-        if rb and not v["dev_folder"]:
-            self.link(self.body, f"↶ 還原上一版{(' v' + rb['version']) if rb.get('version') else ''}"
-                                 f"（保留上一版多佔 {estimate.fmt_bytes(rb.get('bytes', 0))}）",
-                      self.on_rollback).grid(row=r, column=0, sticky="ew", pady=(4, 0))
+        if rb and not v["dev_folder"] and not compact:
+            backs = v.get("backups") or [rb]
+            if len(backs) > 1:         # 留了好幾版（v0.16.0）：選要回到哪一版
+                vers = "、".join("v" + b["version"] for b in backs if b.get("version"))
+                text = (f"↶ 還原到以前的版本（留了 {len(backs)} 版{('：' + vers) if vers else ''}，"
+                        f"多佔 {estimate.fmt_bytes(sum(b.get('bytes', 0) for b in backs))}）")
+            else:
+                text = (f"↶ 還原上一版{(' v' + rb['version']) if rb.get('version') else ''}"
+                        f"（保留上一版多佔 {estimate.fmt_bytes(rb.get('bytes', 0))}）")
+            self.link(self.body, text, self.on_rollback).grid(row=r, column=0, sticky="ew", pady=(4, 0))
             r += 1
         # 擁有者
         self.receive_btn = None
@@ -1431,6 +1466,16 @@ class Card(tk.Frame):
                 or ("雲端測試還在跑，跑完就能收" if pend.get("ci_state") == "running" else "")
                 or ("雲端測試沒有通過：" + (pend.get("ci_text") or "") if pend.get("ci_state") == "failure" else "")
                 or "現在收不了：按「⋯」→「收更新前檢查」看原因")
+
+    def receive_left(self, now=None):
+        """收更新大約還要多久（v0.16.0）：用這台電腦最近 5 次的中位數，沒有紀錄就用雲端測試的時間估。"""
+        t0 = getattr(self, "recv_t0", None)
+        if not t0:
+            return ""
+        hist = self.win.hub.store.timings(self.app["id"], "receive_s")
+        lo, hi, _basis = (self.v or {}).get("receive_time") or (None, None, "")
+        exp = estimate.expected(hist, ((lo + hi) / 2) if lo and hi else None)
+        return estimate.remaining_text(exp, (now or time.time()) - t0)
 
     def update_btn_progress(self):
         """按鈕自己顯示進度（v0.15.0）：下載、安裝時是「開啟」那顆，背景收更新時是「收更新」那顆。"""
@@ -1723,6 +1768,11 @@ class Card(tk.Frame):
         if self.app.get("repo"):
             items += [None, ("在 GitHub 上看", lambda: webbrowser.open(f"https://github.com/{self.app['repo']}"))]
         items.append(("這個軟體的動態", lambda: self.win.open_activity(self.app["id"])))
+        if self.app.get("role") != "hub":               # 一鍵打開一組軟體（v0.16.0）
+            items += [None, ("加入一鍵組合…", lambda: self.win.ask_add_to_set(self.app["id"]))]
+            for name in self.win.hub.sets_of(self.app["id"]):
+                items.append((f"從組合「{name}」拿掉", lambda n=name: (self.win.hub.remove_from_set(n, self.app["id"]),
+                                                               self.win.draw_dock())))
         items += [None, ("往前移一格（自訂順序）", lambda: self.win.nudge_card(self.app["id"], -1)),
                   ("往後移一格（自訂順序）", lambda: self.win.nudge_card(self.app["id"], 1))]
         if self.app.get("local"):
@@ -1884,6 +1934,7 @@ class HubWindow:
         self.dark_probe = system_dark             # 測試可以換掉
         self._tip = None
         self.settings_dlg = None
+        self.rollback_dlg = None
         self._shown = None
         self._load_view_prefs()
         self.sort = hub.ui_get("sort", "used")
@@ -2283,6 +2334,73 @@ class HubWindow:
     def _hdr_btn_width(self):
         kids = self.hdr_btns.winfo_children()
         return sum(b.winfo_reqwidth() for b in kids) + 6 * max(0, len(kids) - 1)
+
+    # ---- 收更新排時間（v0.16.0，「今晚 23:00 開始一個一個收」）：到時間只提醒，等你按開始 ----
+    REMIND_LATE_S = 12 * 3600          # Yeep Hub 那時候沒開：12 小時內打開還會提醒，太久就算了
+
+    def receive_remind_at(self):
+        try:
+            return float(self.hub.ui_get("receive_remind_at") or 0) or None
+        except (TypeError, ValueError):
+            return None
+
+    def set_receive_remind(self, at):
+        self.hub.ui_set("receive_remind_at", at)
+        self.schedule_receive_remind()
+        if at:
+            self.show_flash(time.strftime("%m/%d %H:%M", time.localtime(at)) + " 提醒你收更新（到時間只提醒，按開始才收）",
+                            force=True)
+        else:
+            self.show_flash("收更新的提醒取消了", force=True)
+
+    def ask_receive_remind(self, answer=None, now=None):
+        text = ask_text(self, "幾點提醒你收更新？", "例如 23:00（今天已經過了就是明天）。到時間 Yeep Hub 只會提醒你、"
+                                               "打開「收更新」讓你勾，按「開始」才收；不會自己收、不會自己發佈。",
+                        "23:00", max_len=8, answer=answer)
+        hhmm = parse_hhmm(text) if text else None
+        if not hhmm:
+            if text and answer is None:          # 測試直接給答案時不跳視窗
+                messagebox.showinfo(self.hub.name, f"看不懂「{text}」：請寫成 23:00 這樣", parent=self.root)
+            return None
+        at = next_time(hhmm, now)
+        self.set_receive_remind(at)
+        return at
+
+    def schedule_receive_remind(self, now=None):
+        """排一次 after 到提醒的時間（不輪詢）。已經過了：12 小時內就馬上提醒，太久就清掉。"""
+        job = getattr(self, "_remind_job", None)
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+            self._remind_job = None
+        at = self.receive_remind_at()
+        if not at or self._closed or not self.hub.owner_mode:
+            return None
+        left = at - (now or time.time())
+        if left <= -self.REMIND_LATE_S:
+            self.hub.ui_set("receive_remind_at", None)
+            return None
+        self._remind_job = self.root.after(int(max(0, left) * 1000), self.receive_remind)
+        return max(0, left)
+
+    def receive_remind(self):
+        self._remind_job = None
+        self.hub.ui_set("receive_remind_at", None)
+        n = self.pending_count()
+        if not n:
+            self.show_flash("到了排好的收更新時間，但現在沒有等你收的版本", force=True)
+            return False
+        text = f"到了排好的收更新時間：{n} 個等你收。"
+        self.set_notice(text, [("開始收…", lambda: (self.set_notice(None), self.show_window(),
+                                                 self.open_receive_batch()), "owner"),
+                               ("晚 1 小時", lambda: (self.set_notice(None),
+                                                    self.set_receive_remind(time.time() + 3600)), "secondary"),
+                               ("不用", lambda: self.set_notice(None), "ghost")])
+        if self.hidden():
+            self.notify("收更新", text + "點這裡打開 Yeep Hub")
+        return True
 
     def pending_count(self):
         """等你收的有幾個（看卡片上現成的資料，不另外查）。"""
@@ -3042,10 +3160,30 @@ class HubWindow:
             else:
                 total = self.hub.store.section("housekeep").get("total", 0)
                 self.set_notice(text + (f"。到現在一共幫你空出 {estimate.fmt_bytes(total)}" if total else "")
-                                + "。每個軟體的「上一版」備份都留著，還原照常能用。",
-                                [("知道了", lambda: self.set_notice(None), "secondary")])
+                                + "。" + self.backup_text(),
+                                [("知道了", lambda: self.set_notice(None), "secondary"),
+                                 ("留幾版…", self.open_settings, "ghost")])
 
         self.run_bg(None, self.hub.housekeep, done)
+
+    def backup_text(self):
+        """整理空間、設定視窗用：留著的備份各佔多少（v0.16.0）。"""
+        rows = self.hub.backup_summary()
+        keep = self.hub.inst.keep_count()
+        if not rows:
+            return f"還沒有備份（更新後會留最近 {keep} 版，還原用）。"
+        parts = [f"{name} {n} 版 {estimate.fmt_bytes(b)}" for name, n, b, _v in rows[:6]]
+        total = sum(r[2] for r in rows)
+        return (f"留著的備份（最多 {keep} 版，還原用）：" + "、".join(parts) + ("…" if len(rows) > 6 else "")
+                + f"，一共 {estimate.fmt_bytes(total)}。")
+
+    def set_rollback_keep(self, n):
+        freed = self.hub.set_rollback_keep(n)
+        self.show_flash(f"更新後留最近 {self.hub.inst.keep_count()} 版"
+                        + (f"，丟掉多的備份空出 {estimate.fmt_bytes(freed)}" if freed else ""), force=True)
+        for card in self.cards.values():
+            card.refresh(self.hub.view(card.app))
+        return freed
 
     # ---- 設定備份（v0.6.0）----
     def on_export(self):
@@ -3455,7 +3593,75 @@ class HubWindow:
                 hint.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 4, 0))
                 d.bind("<Configure>", lambda e, h=hint: _wrap(h, e.width - (title_w if side else 0) - 12))
             r += 1
+        self.set_btns = {}
+        sets = [x for x in self.hub.app_sets() if x["apps"]]
+        if sets:                              # 一鍵打開一組軟體（v0.16.0）
+            gap = 10 if side else 12
+            tk.Label(d, text=f"組合　{len(sets)}", font=self.f.h3, fg=t["sub"], bg=t["bg"], anchor="w").grid(
+                row=r, column=0, sticky="nw", pady=(gap + (6 if side else 0), 0))
+            if not side:
+                r += 1
+            fl = Flow(d, t["bg"], hgap=8, vgap=8)
+            fl.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 8, 0))
+            for x in sets:
+                names = "＋".join(self.hub.app(a)["name"] for a in x["apps"])
+                b = Btn(fl, self, looks.clip_text(self.f.chip, f"▶ {x['name']}（{names}）", max(160, avail - 80)),
+                        kind="chip", command=lambda n=x["name"]: self.open_app_set(n))
+                b.configure(pady=8)
+                b.bind("<Button-3>", lambda e, n=x["name"]: self.set_menu(n, e))
+                b.bind("<Button-2>", lambda e, n=x["name"]: self.set_menu(n, e))
+                fl.add(b)
+                self.set_btns[x["name"]] = b
+            r += 1
         d.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(14, 0))
+
+    SET_GAP_MS = 1500
+
+    def open_app_set(self, name, later=None):
+        """依序打開組合裡的軟體（一個一個、間隔 1.5 秒，不會同時搶）；打不開的（沒裝、正在忙）跳過並說是哪個。"""
+        later = later or self._later
+        hit = next((x for x in self.hub.app_sets() if x["name"] == name), None)
+        if not hit:
+            return []
+        ok, skip = [], []
+        for aid in hit["apps"]:
+            card = self.cards.get(aid)
+            if card is not None and card.open_btn is not None and not card.open_btn.instate(["disabled"]):
+                ok.append(card)
+            else:
+                skip.append(self.hub.app(aid)["name"])
+        for i, card in enumerate(ok):
+            later(i * self.SET_GAP_MS, lambda c=card: self.open_app(c))
+        msg = f"打開「{name}」：" + ("、".join(c.app["name"] for c in ok) if ok else "沒有可以打開的")
+        if skip:
+            msg += f"（{'、'.join(skip)} 現在打不開，跳過）"
+        self.show_flash(msg, force=True)
+        self.hub.log_event("set", None, msg, save=True)
+        return [c.app["id"] for c in ok]
+
+    def set_menu(self, name, e=None):
+        m = tk.Menu(self.root, tearoff=0)
+        m.add_command(label=f"打開「{name}」", command=lambda: self.open_app_set(name))
+        m.add_separator()
+        m.add_command(label=f"拿掉組合「{name}」（軟體不動）", command=lambda: (self.hub.remove_from_set(name),
+                                                                         self.draw_dock()))
+        try:
+            m.tk_popup(e.x_root if e else self.root.winfo_pointerx(), e.y_root if e else self.root.winfo_pointery())
+        finally:
+            m.grab_release()
+
+    def ask_add_to_set(self, aid, answer=None):
+        """卡片「⋯」→「加入一鍵組合…」：打一個名字（已經有的組合在下拉裡）。"""
+        names = [x["name"] for x in self.hub.app_sets()]
+        name = ask_text(self, "加入哪個組合？", "同一組的軟體可以從上面的「組合」一鍵依序打開，例如「量測」＝LowTempAnalysis＋Inspectr。"
+                                           "打新的名字就是新的組合。", names[0] if names else "", max_len=self.hub.SET_NAME_MAX,
+                        answer=answer, choices=names or None)
+        if not name or not name.strip():
+            return None
+        hit = self.hub.add_to_set(name.strip(), aid)
+        self.draw_dock()
+        self.show_flash(f"已加入「{hit['name']}」：" + "＋".join(self.hub.app(a)["name"] for a in hit["apps"]), force=True)
+        return hit
 
     def jump_to(self, aid):
         """捲到軟體的卡片（看不到就先清掉搜尋和篩選）。"""
@@ -4481,6 +4687,11 @@ class HubWindow:
             {"text": "AI 連線…", "keys": "ai mcp claude 連線", "hint": "", "run": self.on_ai},
             {"text": "搜尋卡片", "keys": "search find 找", "hint": "Ctrl+F", "run": self.focus_search},
         ]
+        for x in self.hub.app_sets():
+            if x["apps"]:
+                acts.append({"text": f"打開組合：{x['name']}", "keys": "set group 組合 一起 " + x["name"],
+                             "hint": "＋".join(self.hub.app(a)["name"] for a in x["apps"]),
+                             "run": lambda n=x["name"]: self.open_app_set(n)})
         for key, nm in self.FILTERS:
             if key == "receive" and not self.hub.owner_mode:
                 continue
@@ -4490,6 +4701,38 @@ class HubWindow:
         urgent = [x for x in acts if x["hint"] in ("有新版", "擁有者・會先確認")]
         rest = [x for x in acts if x not in urgent]
         return urgent + items + rest
+
+    def palette_deep_items(self):
+        """指令面板找得到的「更新說明」和「動態」（v0.16.0，例如打「背景」找到哪一版加了背景收更新）。只讀這台電腦存的資料。"""
+        out = []
+        for app in self.hub.apps():
+            pub, _ = self.hub.store.get_cache(app["id"], "published")
+            pend, _ = self.hub.store.get_cache(app["id"], "pending")
+            rows = []
+            if pend and self.hub.owner_mode:
+                pts = (pend.get("worklog") or {}).get("points") or []
+                rows.append((pend.get("version"), "待收", pts))
+            if pub:
+                rows.append((pub.get("version"), "", pub.get("notes") or []))
+                rows += [(h[0], "", h[2] if len(h) > 2 else []) for h in (pub.get("history") or []) if h]
+            for ver, tag, notes in rows:
+                for n in notes:
+                    n = one_line(n, 80)
+                    if not n:
+                        continue
+                    out.append({"text": f"{app['name']} v{ver}：{n}", "hint": "待收的重點" if tag else "更新說明",
+                                "keys": f"{app['name']} {ver} {n} 更新說明 版本",
+                                "run": lambda a=app["id"]: self.jump_to(a)})
+        for e in self.hub.events()[:200]:
+            try:
+                name = self.hub.app(e["app"])["name"] if e.get("app") else ""
+            except KeyError:
+                name = e.get("app") or ""
+            when = time.strftime("%m/%d %H:%M", time.localtime(float(e.get("t", 0))))
+            out.append({"text": f"{when} {name}{'：' if name else ''}{e.get('text', '')}"[:90], "hint": "動態",
+                        "keys": f"{name} {e.get('text', '')} {e.get('kind', '')} 動態",
+                        "run": lambda a=e.get("app"): self.open_activity(a)})
+        return out
 
     def visible_cards(self):
         return [c for c in self.cards.values() if c.winfo_ismapped()]
@@ -4517,7 +4760,7 @@ class HubWindow:
             if card._anim is not None:
                 card._anim.stop()
         self.hide_tip()
-        for dlg in list(self.log_dlgs) + [self.settings_dlg, self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
+        for dlg in list(self.log_dlgs) + [self.settings_dlg, self.rollback_dlg, self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
                                            self.receive_dlg, self.check_dlg, self.summary_dlg]:
             if dlg is not None:
                 dlg.close()
@@ -4526,7 +4769,7 @@ class HubWindow:
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
                     self._settle_job, self._live_job, self._desk_job, self._bg_job, self._auto_job,
-                    self._close_job):
+                    self._close_job, getattr(self, "_remind_job", None)):
             if job:
                 try:
                     self.root.after_cancel(job)
@@ -4535,7 +4778,7 @@ class HubWindow:
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
         self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
         self._settle_job = self._live_job = self._desk_job = self._bg_job = None
-        self._auto_job = self._close_job = None
+        self._auto_job = self._close_job = self._remind_job = None
         self._deferred = {}
         if self.tray is not None:
             try:
@@ -4615,7 +4858,8 @@ class HubWindow:
                         card.update_btn_progress()        # 「收更新」那顆自己顯示 3/4（v0.15.0）
                         self.update_tray_tip()            # 滑鼠移到右下角圖示上看得到進度（v0.14.0）
                         card.activity = "收更新：" + text.strip()[:60]
-                        card.say("背景收更新：" + text.strip()[:120])
+                        left = card.receive_left()        # 大約還要多久（v0.16.0，最近 5 次的中位數）
+                        card.say("背景收更新：" + text.strip()[:120] + (f"　·　{left}" if left else ""))
                         self.island_changed()
                     continue
                 if item[0] == "openfail":
@@ -4781,18 +5025,24 @@ class HubWindow:
             raise RuntimeError("它還開著（可能在問要不要存檔）。存好、關掉之後再按一次「更新」")
         return self.hub.update(app["id"], folder, progress=self.progress_cb(self.cards[app["id"]]), cancel=cancel)
 
-    def start_rollback(self, card):
-        rb = card.v.get("rollback") or {}
-        if not messagebox.askokcancel(self.hub.name, f"把 {card.app['name']} 還原成上一版"
-                                      f"{(' v' + rb['version']) if rb.get('version') else ''}？\n請先關掉它。",
-                                      parent=self.root):
-            return
+    def start_rollback(self, card, steps=None, ask=None):
+        """還原。留了好幾版 → 先問要回到哪一版（RollbackDialog）；只有一版 → 照舊問一次就還原。"""
+        backs = card.v.get("backups") or ([card.v["rollback"]] if card.v.get("rollback") else [])
+        if steps is None and len(backs) > 1:
+            return RollbackDialog(self, card, backs)
+        steps = steps or 1
+        target = backs[steps - 1] if 0 < steps <= len(backs) else {}
+        what = "上一版" if steps == 1 else f"{steps} 版前"
+        ask = ask or (lambda text: messagebox.askokcancel(self.hub.name, text, parent=self.root))
+        if not ask(f"把 {card.app['name']} 還原成{what}{(' v' + target['version']) if target.get('version') else ''}？\n請先關掉它。"):
+            return None
 
         def done(card, ver, err):
-            card.say(f"沒有還原：{err}" if err else f"已還原到上一版{(' v' + ver) if ver else ''}", error=bool(err))
+            card.say(f"沒有還原：{err}" if err else f"已還原到{what}{(' v' + ver) if ver else ''}", error=bool(err))
             self.after_change(card)
 
-        self.run_bg(card, lambda: self.hub.rollback(card.app["id"]), done, "還原中…")
+        self.run_bg(card, lambda: self.hub.rollback(card.app["id"], steps=steps), done, "還原中…")
+        return True
 
     def start_receive(self, card, from_queue=False, probe=None, by_ai=False):
         pend = card.v.get("pending") or {}
@@ -4828,6 +5078,7 @@ class HubWindow:
         def done(card, res, err):
             card.bg_receiving = False
             card.recv_line = ""
+            card.recv_t0 = None
             self.update_tray_tip()
             if err:
                 card.say(f"收更新沒有完成：{err}", error=True)
@@ -4865,6 +5116,7 @@ class HubWindow:
         if not by_ai:
             kw["confirmed"] = True          # 你在 Yeep Hub 按了確定（或「一個一個收」的開始）：收更新程式不用再問（v0.13.0）
         card.bg_receiving = bool(bg)
+        card.recv_t0 = time.time()
         self.run_bg(card, lambda: self.hub.receive(aid, **kw), done,
                     "在背景收更新…（不開視窗，跑完跳通知）" if bg else "收更新視窗執行中…（跑完會自動更新這張卡片）")
 
@@ -5146,6 +5398,17 @@ class Palette:
             if all(w in hay for w in words):
                 out.append((0 if it["text"].lower().startswith(words[0]) or
                             (" " + words[0]) in (" " + it["text"].lower()) else 1, it))
+        # 打了字才找更新說明和動態（v0.16.0）：排在軟體和動作後面，最多 20 筆
+        if len(q) >= 2 and getattr(self, "win", None) is not None:
+            if getattr(self, "deep", None) is None:
+                self.deep = self.win.palette_deep_items()
+            n = 0
+            for it in self.deep:
+                if all(w in it["keys"].lower() for w in words):
+                    out.append((2, it))
+                    n += 1
+                    if n >= 20:
+                        break
         return [it for _r, it in sorted(out, key=lambda x: x[0])]
 
     def filter(self):
@@ -5557,6 +5820,9 @@ class _Dialog:
         self.sub = tk.Label(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
                             wraplength=560)
         self.sub.grid(row=1, column=0, sticky="ew", padx=18)
+        # 說明跟著視窗寬度換行（v0.16.0：以前固定 560，視窗窄一點右邊就被切掉）
+        top.bind("<Configure>", lambda e: e.widget is top and self.sub.configure(wraplength=max(200, e.width - 40)),
+                 add="+")
         # 自己的捲動區（不用 ScrollFrame：它的滾輪是 bind_all，會搶走主視窗的滾輪）
         box = tk.Frame(top, bg=t["surface"])
         box.grid(row=2, column=0, sticky="nsew", padx=(12, 4), pady=(8, 0))
@@ -5647,6 +5913,17 @@ class SettingsDialog(_Dialog):
             fl.add(Btn(fl, win, win.check_label(k), kind="chip_on" if win.check_every() == k else "chip",
                        command=lambda k=k: (win.set_check_every(k), self.show())))
         fl.add(Btn(fl, win, "改時間…", kind="chip", command=lambda: (win.ask_check_time(), self.show())))
+        fr = self.row_frame(r + 2, t["surface2"])
+        tk.Label(fr, text="更新後留幾版備份（還原用）", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+            row=0, column=1, sticky="w")
+        self.backup_lbl = tk.Label(fr, text=win.backup_text(), font=f.small, fg=t["muted"], bg=t["surface2"],
+                                   anchor="w", justify="left", wraplength=int(440 * win.ui_scale()))
+        self.backup_lbl.grid(row=1, column=1, sticky="w")
+        fl = Flow(fr, t["surface2"])
+        fl.grid(row=2, column=1, sticky="ew", pady=(6, 0))
+        for n in (1, 2, 3):
+            fl.add(Btn(fl, win, f"{n} 版", kind="chip_on" if win.hub.inst.keep_count() == n else "chip",
+                       command=lambda n=n: (win.set_rollback_keep(n), self.show())))
         fr = self.row_frame(r + 1, t["surface2"])
         tk.Label(fr, text="排法", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
             row=0, column=1, sticky="w")
@@ -5655,6 +5932,37 @@ class SettingsDialog(_Dialog):
         for k, text in win.VIEW_MODES:
             fl.add(Btn(fl, win, text, kind="chip_on" if win.view_mode() == k else "chip",
                        command=lambda k=k: (win.set_view_mode(k), self.show())))
+
+
+class RollbackDialog(_Dialog):
+    """還原到哪一版（v0.16.0）：留著的備份一版一列，越下面越舊；選一版 → 照舊再問一次、請你先關掉軟體。"""
+
+    def __init__(self, win, card, backs):
+        super().__init__(win, f"{card.app['name']}：還原到哪一版", "560x420", attr="rollback_dlg")
+        t, f = self.t, self.f
+        self.card, self.btns = card, []
+        now = card.v.get("installed")
+        self.sub.configure(text=(f"現在是 v{now}。" if now else "") + "越下面越舊；還原到兩版前會先回到上一版、再回到更早那一版。"
+                                "還原後就不能再「往前」回到新的版本，要的話再按一次更新。")
+        for i, b in enumerate(backs):
+            fr = self.row_frame(i, t["surface2"])
+            when = time.strftime("%m/%d %H:%M", time.localtime(b["at"])) if b.get("at") else ""
+            title = ("上一版" if i == 0 else f"{i + 1} 版前") + (f"　v{b['version']}" if b.get("version") else "")
+            tk.Label(fr, text=title, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+                row=0, column=1, sticky="w")
+            tk.Label(fr, text=f"{when} 更新前留下的備份\n{estimate.fmt_bytes(b.get('bytes', 0))}", font=f.small,
+                     fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
+                     wraplength=int(260 * win.ui_scale())).grid(row=1, column=1, sticky="w")
+            btn = Btn(fr, win, "還原到這一版", kind="danger" if i else "secondary",
+                      command=lambda s=i + 1: self.pick(s))
+            btn.grid(row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
+            self.btns.append(btn)
+        self.foot.add(Btn(self.foot, win, "留幾版…", command=lambda: (self.close(), win.open_settings())))
+        self.foot.add(Btn(self.foot, win, "取消", kind="ghost", command=self.close))
+
+    def pick(self, steps, ask=None):
+        self.close()
+        return self.win.start_rollback(self.card, steps=steps, ask=ask)
 
 
 class ReceiveBatchDialog(_Dialog):
@@ -5717,9 +6025,20 @@ class ReceiveBatchDialog(_Dialog):
         self.start_btn = Btn(self.foot, win, "開始", kind="owner", command=self.start)
         self.foot.add(self.start_btn)
         self.foot.add(Btn(self.foot, win, "收更新前檢查", command=lambda: (self.close(), win.open_receive_check())))
+        at = win.receive_remind_at()
+        self.foot.add(Btn(self.foot, win, f"取消 {time.strftime('%H:%M', time.localtime(at))} 的提醒" if at
+                          else "排時間提醒…", command=(lambda: (win.set_receive_remind(None), self.close())) if at
+                          else self.schedule))
         self.foot.add(Btn(self.foot, win, "取消", kind="ghost", command=self.close))
         self.foot.add(self.total)
         self.update_total()
+
+    def schedule(self, answer=None):
+        """排時間提醒（v0.16.0）：到時間只提醒你、等你按開始，不會自己收、不會自己發佈。"""
+        at = self.win.ask_receive_remind(answer=answer)
+        if at:
+            self.close()
+        return at
 
     def only(self, card):
         """只收這一個：和卡片上的「收更新」同一個按鈕（一樣先問你）。"""
@@ -5858,7 +6177,7 @@ class ActivityDialog(_Dialog):
     """動態（v0.7.0）：所有軟體發生過的事（打開、更新、還原、收更新、整理空間、加軟體），依日子分組；可以只看一個軟體。"""
 
     KIND_ICON = {"open": "▶", "update": "↑", "rollback": "↶", "receive": "✦", "clean": "♻", "add": "＋",
-                 "remove": "－", "folder": "▤", "openfail": "!", "portable": "⇄"}
+                 "remove": "－", "folder": "▤", "openfail": "!", "portable": "⇄", "set": "▶"}
 
     def __init__(self, win, aid=None):
         super().__init__(win, "動態", "620x560", attr="activity_dlg")
@@ -5866,8 +6185,38 @@ class ActivityDialog(_Dialog):
         self.chips = Flow(self.top, self.t["surface"])
         self.chips.grid(row=1, column=0, sticky="ew", padx=18, pady=(4, 0))
         self.sub.grid_remove()
+        # 匯出（v0.16.0）：動態、收更新紀錄、體檢一起存成文字檔，或直接複製（貼給 Claude 看）
+        self.foot.add(Btn(self.foot, win, "複製全部（貼給 Claude）", command=self.copy, kind="primary"))
+        self.foot.add(Btn(self.foot, win, "存成文字檔…", command=self.export))
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
         self.show(aid)
+
+    def copy(self):
+        text = self.win.hub.report_text()
+        try:
+            self.top.clipboard_clear()
+            self.top.clipboard_append(text)
+        except tk.TclError:
+            return None
+        self.win.show_flash(f"已複製（{text.count(chr(10))} 行）：動態、收更新紀錄、體檢、各軟體版本", force=True)
+        return text
+
+
+    def export(self, path=None):
+        if path is None:
+            path = filedialog.asksaveasfilename(parent=self.top, title="存成文字檔", defaultextension=".txt",
+                                                initialfile=time.strftime("YeepHub-紀錄-%Y%m%d-%H%M.txt"),
+                                                filetypes=[("文字檔", "*.txt")])
+        if not path:
+            return None
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(self.win.hub.report_text())
+        except OSError as e:
+            messagebox.showerror(self.win.hub.name, f"存不了：{e}", parent=self.top)
+            return None
+        self.win.show_flash(f"已存成 {os.path.basename(path)}", force=True)
+        return path
 
     def show(self, aid=None):
         self.aid = aid
@@ -6017,6 +6366,8 @@ class HealthDialog(_Dialog):
             return "看紀錄", card.on_show_log
         if it["fix"] == "yeepjson":
             return "說明", win.open_dev_help
+        if it["fix"] == "housekeep":              # v0.16.0：打開變慢
+            return "整理空間", win.do_housekeep
         if it["fix"] == "errorlog":               # v0.14.0：看過就不再列
             return "看錯誤紀錄", lambda: (win.open_error_log(), self.show())
         if card is not None:
@@ -6368,6 +6719,7 @@ def main(argv=None, hub=None):
         wait = _AS.parse_delay(argv)
         if wait:
             time.sleep(wait)
+    t_start = time.monotonic()          # 打開花多久（v0.16.0，體檢看得到；開機延後等的那段不算）
     hub = hub or Hub()
     # 一直在背景開著（v0.10.0）：已經有一個 Yeep Hub 開著 → 叫它出來就好，不多開一個（開機那次已經開著就什麼都不做）
     from . import instance, tray as TR
@@ -6403,6 +6755,7 @@ def main(argv=None, hub=None):
     _setup_autostart(win, hub, background)
     root.after(1200, win.restore_ai)       # 上次 AI 連線開著 → 自動開（v0.11.0）
     win.schedule_auto_check()              # 開著的時候每 4 小時檢查一次更新（v0.12.0）
+    root.after(2000, win.schedule_receive_remind)   # 收更新排的提醒（v0.16.0）
     root.after(3000, win.start_close_watch)  # 上次說「關掉時自動更新」的還沒裝（v0.12.0）
     if sys.platform == "darwin":       # Mac：點 Dock 的圖示叫回來
         try:
@@ -6416,6 +6769,8 @@ def main(argv=None, hub=None):
     win.check_shortcuts()
     if not getattr(hub, "demo_root", None):
         jumplist.update_in_background(hub)
+    # 先畫出上次存的畫面（上面都只讀這台電腦的檔），畫好才在背景連網檢查更新
+    root.after_idle(lambda: hub.note_startup(time.monotonic() - t_start, background=background))
     root.after(300, lambda: win.start_refresh(auto=True))
     if hub.housekeep_due():              # 定期整理空間：打開時、離上次超過一天才做（v0.6.0）
         root.after(1500, lambda: win.do_housekeep(auto=True))
@@ -6698,6 +7053,11 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                         for aid in [a["id"] for a in hub.apps()][-9:]:   # 釘很多個：常用列要會換行
                             if aid not in hub.pins():
                                 hub.toggle_pin(aid)
+                        if not hub.app_sets():           # 一鍵組合（v0.16.0）：名字長、軟體多也不能被切掉
+                            for aid in [a["id"] for a in hub.apps()][:6]:
+                                hub.add_to_set("量測和分析用的一整組", aid)
+                            for aid in [a["id"] for a in hub.apps()][6:8]:
+                                hub.add_to_set("記帳", aid)
                         win = HubWindow(root, hub)
                         for w, h in ((560, 420), (1366, 768), (1920, 1040)):
                             root.geometry(f"{w}x{h}")

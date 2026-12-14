@@ -28,9 +28,13 @@ def update_range(download_bytes, unpacked_bytes, bps_history, install_history):
     return max(lo, 1.0), max(hi, 2.0), basis
 
 
+RECENT = 5                # 收更新只看最近 5 次（v0.16.0：電腦、測試變了以後，很久以前的不準）
+
+
 def receive_range(receive_history, ci_seconds):
-    if receive_history:
-        return min(receive_history), max(receive_history) * 1.2, f"依這台電腦前 {len(receive_history)} 次收更新"
+    recent = list(receive_history or [])[-RECENT:]
+    if recent:
+        return min(recent), max(recent) * 1.2, f"依這台電腦最近 {len(recent)} 次收更新"
     if ci_seconds:
         return ci_seconds, ci_seconds * 2 + 60, "這台電腦還沒有紀錄，用雲端測試花的時間估"
     return None, None, "還沒有紀錄"
@@ -64,3 +68,25 @@ def fmt_bytes(n):
             return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
         n /= 1024
     return f"{n:.1f} GB"
+
+
+def expected(history, fallback=None):
+    """這次大概要多久：最近 5 次的中位數（一次特別慢不會把估計拉走）；沒有紀錄 → fallback。"""
+    recent = sorted(list(history or [])[-RECENT:])
+    if not recent:
+        return fallback
+    mid = len(recent) // 2
+    return recent[mid] if len(recent) % 2 else (recent[mid - 1] + recent[mid]) / 2
+
+
+def remaining_text(expected_s, elapsed_s):
+    """「大約還要 4 分鐘」；不知道要多久 → ""；超過預計 → 「比平常久一點」。"""
+    if not expected_s or elapsed_s is None:
+        return ""
+    left = expected_s - elapsed_s
+    if left <= -max(60, expected_s * 0.2):
+        return "比平常久一點"
+    if left < 30:
+        return "快好了"
+    return "大約還要 " + fmt_seconds(left)
+
