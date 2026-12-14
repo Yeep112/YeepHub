@@ -87,7 +87,7 @@ class HubBackgroundTest(unittest.TestCase):
         ok, why = hub.receive_in_background("tallomi", platform="win32")
         self.assertFalse(ok)
         self.assertIn("問你問題", why)                                                # Tallomi 要你按 Y
-        for aid in ("inspectr", "notebook"):
+        for aid in ("inspectr", "notebook", "lowtempanalysis"):
             self.assertFalse(hub.receive_in_background(aid, platform="win32")[0])
         pend, _ = hub.store.get_cache("magpie", "pending")
         hub.store.put_cache("magpie", "pending", dict(pend or {}, version="9.9.9", ci_state="no_cloud"))

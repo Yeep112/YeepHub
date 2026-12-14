@@ -221,6 +221,7 @@
    },
    "owner": {
     "clone": "D:\\LowTempAnalysis",
+    "receive_asks": true,
     "receive": "收更新.bat",
     "signing_key": "%LOCALAPPDATA%\\LowTempAnalysis\\release_signing_key.txt",
     "pending": {

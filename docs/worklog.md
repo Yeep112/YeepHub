@@ -15,7 +15,7 @@
 使用者 20:53「更新移到背景去」，問了之後選：下載安裝在背景做、收更新視窗不跳出來、自動檢查更新。
 
 - **收更新在背景跑**：`owner.background_command`／`run_receive(background=, on_line=)`／`pump_output`／`decode_line`；`Hub.receive_in_background`、`Hub.receive(background=, on_line=)`；
-  卡片顯示每一行進度（佇列 `recvline`）、確認視窗說在背景收或為什麼開視窗。apps.json 的 Tallomi、Inspectr、Notebook Launcher 加 `owner.receive_asks: true`
+  卡片顯示每一行進度（佇列 `recvline`）、確認視窗說在背景收或為什麼開視窗。apps.json 的 Tallomi、LowTempAnalysis、Inspectr、Notebook Launcher 加 `owner.receive_asks: true`
   （它們的收更新會 `input()`／`Read-Host`；launcher 的 Read-Host 在背景會把空的當成「Enter＝是」直接發佈，所以一定開視窗）。CLAUDE.md 第 51 條。
 - **自動檢查更新**：`schedule_auto_check`（每 4 小時，「⋯」可以關，離線模式不查）、`Hub.news_to_tell`（同一版只說一次）、`tell_news`（藏在背景才跳通知）。CLAUDE.md 第 2 條。
 - **你關掉時自動更新**：`ask_running` 第一個選項、`Hub.set_install_on_close`／`install_on_close`／`install_when_closed`、`start_close_watch`／`_close_tick`；

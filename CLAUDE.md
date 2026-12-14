@@ -205,7 +205,7 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     各軟體的收更新程式結束時把印出來的最後幾行傳給 `RM.finish(..., tail=)`（Yeep Hub 自己的 `tools/receive.py` 已接；LowTempAnalysis、Magic Tool 跟著做，Magpie、launcher 之後）。
 51. **收更新在背景跑**（v0.12.0，使用者選「收更新視窗不跳出來」）：`owner.background_command`（`cmd /d /s /c "call "<bat>""`＋`CREATE_NO_WINDOW`，bat 一樣不帶參數）、
     `run_receive(background=True)`：stdin 接 NUL、輸出由 `pump_output` 一行一行存進 `logs/receive-<id>.txt`（UTF-8；不是 UTF-8 的行用這台電腦的編碼讀）、每一行給卡片當進度；
-    加 `PYTHONIOENCODING=utf-8`。**收更新會問你問題的一定開視窗**：apps.json `owner.receive_asks: true`（Tallomi 問要不要套用、launcher 的 Read-Host 問要不要發佈——
+    加 `PYTHONIOENCODING=utf-8`。**收更新會問你問題的一定開視窗**：apps.json `owner.receive_asks: true`（Tallomi 問要不要套用、LowTempAnalysis 和 launcher 問「收下並發佈？」——
     背景跑的話 stdin 是空的，launcher 會當成「Enter＝是」直接發佈，跳過你的確認），pending 是 no_cloud（要按 Y）也開視窗；只有 Windows；「⋯」可以關（`ui.receive_bg`）。
     新的軟體加進 apps.json 時，收更新程式會 `input()`／`Read-Host`／`set /p` 的一定要寫 `receive_asks: true`。
 52. **你關掉時自動更新**（v0.12.0，使用者選「下載、安裝在背景做」）：軟體開著時 `ask_running` 多一個「你關掉時自動更新」→ `Hub.stage` 下載驗證好 → `set_install_on_close`；
