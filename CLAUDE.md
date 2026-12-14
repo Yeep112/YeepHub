@@ -136,6 +136,10 @@
 40. **按鈕的 `{名字}` 下拉**：軟體自己說的（即時數據的 context）直接用；沒有就問，下拉是最近填過的 5 個（`ui.ctx_hist`，`Hub.context_history`）。
 41. **Mac 的 .app**：yeep.json 可以放在 `X.app/Contents/Resources/yeep.json`（路徑相對於 .app），`localapps.install_folder` 把「裝在哪」換成 .app 所在的資料夾。
 
+42. **叫使用者收之前一定先跑 `python tools/check_receive.py`**（使用者 2026-12-14：「記得每次都幫我確認收更新是可以運作的」）：
+    和 Yeep Hub 卡片的收更新按鈕同一套判斷（版本比 main 新、雲端測試過了、pending 接在 main 後面、pending 上有收更新 bat）。
+    全部「✓ 可以收」才請使用者收；「… 等雲端」就等跑完再跑一次；「✗」要先修。使用者從 Yeep Hub 收（卡片的「收更新」或 v0.9.0 的「一個一個收」）。
+
 ## 架構
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
