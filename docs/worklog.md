@@ -21,6 +21,7 @@
 - `{sample}` 下拉：`Hub.live_context`、`context_history`、`remember_context` 記 `ui.ctx_hist`；`ask_text(choices=)` 用 ttk.Combobox；
   以前「記住的值直接用、之後不再問」改成「軟體沒說就問，下拉預設上次的」。第 40 條。
 - Mac .app：`localapps.manifest_path`／`install_folder`、`read` 標 `_bundle`、`to_app` 換成 .app 所在的資料夾；`discover` 已經是它的就不再加。第 41 條。
+- 第一次推上去雲端 Windows（兩台）`test_moved_to_other_monitor` 失敗：測試假設查不到 DPI，真的 Windows 查到 96（反而證明 `window_dpi` 在 Windows 上能用）。測試改成先記下真的值、再換成假的查法。
 - 順便：`textfix` 的 after_idle 排在主視窗上（小視窗馬上關掉時不會印「invalid command name …_to_end」）；`tests/test_shots.py` 沒關的檔。
 - 測試：`tests/test_v080.py`（ContextHistory、下拉、ReceiveChainTest、換螢幕、截圖挑選、MacBundleTest）、`tests/test_shots.py`、`tests/test_config.py`、`tests/test_taskbar.py`、`tests/site.test.js`。
 

@@ -328,8 +328,10 @@ class WindowV080Test(unittest.TestCase):
         win = self.win
         self.root.tk.call("tk", "scaling", 96 / 72)
         self.gui._pump(self.root, 3)
-        self.assertEqual(win.dpi_finder(self.root), None)                 # 不是 Windows：查不到就不動
-        self.assertFalse(win.check_dpi())
+        real = win.dpi_finder(self.root)                                  # Windows 會查到真的（雲端 96），其他系統 None
+        self.assertTrue(real is None or 72 <= real <= 480, real)
+        win.dpi_finder = lambda root: None
+        self.assertFalse(win.check_dpi())                                  # 查不到就不動
         before = win.f.body.metrics("linespace")
         self.assertTrue(win.check_dpi(dpi=144))                            # 拖到 150% 的螢幕
         self.gui._pump(self.root, 4)
