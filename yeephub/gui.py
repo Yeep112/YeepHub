@@ -860,6 +860,8 @@ class Card(tk.Frame):
                 note = v.get("receive_note") or ""
                 if lo is not None:
                     note = (note + "　" if note else "") + f"時間：{estimate.fmt_range(lo, hi)}（{basis}）"
+                if v.get("receive_last") and not v.get("receive_busy"):
+                    note = (note + "\n" if note else "") + "上次收更新：" + v["receive_last"]
                 if note and not compact:
                     self.label(p, note, "muted").grid(row=1, column=0, sticky="ew", pady=(4, 0))
                 # 這一版改了什麼（worklog 那一段）：直接在卡片上看，不用另外開「版本紀錄」（v0.6.0）
@@ -894,8 +896,10 @@ class Card(tk.Frame):
                     self.receive_btn.state(["disabled"])
             elif not compact:
                 when = _when(v.get("pending_at"))
-                self.label(self.body, "擁有者：目前沒有 Claude 準備好、還沒收的版本" + (f"（{when} 查的）" if when else ""),
-                           "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
+                txt = "擁有者：目前沒有 Claude 準備好、還沒收的版本" + (f"（{when} 查的）" if when else "")
+                if v.get("receive_busy") or v.get("receive_last"):       # 兩邊收更新互相提醒（v0.9.0）
+                    txt += "\n" + (v["receive_busy"] or "上次收更新：" + v["receive_last"])
+                self.label(self.body, txt, "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
                 r += 1
         entry_notes = [f"{e['label']}：{e['note']}" for e in app.get("entries", []) if e.get("note")]
         if entry_notes and not compact:
@@ -2033,13 +2037,19 @@ class HubWindow:
                 pass
             self._data_job = None
         changed = 0
+        news = self.hub.receive_news() if self.hub.owner_mode else []   # 資料夾那邊剛收完（v0.9.0）
         for aid, card in list(self.cards.items()):
             try:
-                if self.hub.card_data_changed(card.app):
+                if self.hub.card_data_changed(card.app) or any(a == aid for a, _t in news):
                     card.refresh(self.hub.view(card.app))
                     changed += 1
             except tk.TclError:
                 pass
+        if news:
+            self.show_flash("　".join(t for _a, t in news), secs=8, force=True)
+            ids = {a for a, _t in news}
+            # 背景重新看那幾個的 pending（已經發佈就不再顯示待收）；離線模式時 refresh 自己不連網，沒網路就只是查不到
+            self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
         return changed
 
     def on_settings(self):

@@ -145,6 +145,34 @@ class PendingTest(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertTrue(seen[0].endswith("/repos/Yeep112/X/compare/" + "a" * 40 + "..." + "b" * 40))
 
+    def test_queued_workflow_is_not_success(self):
+        """2026-12-14：「截圖」的 job 都跑完了，「測試」整個 workflow 還在排隊（job 還沒建出來）→ 不能說全部通過，也不能記下來。"""
+        from yeephub import net as netmod
+        seen = []
+        wf = {"body": json.dumps({"workflow_runs": [{"name": "截圖", "status": "completed"},
+                                             {"name": "測試", "status": "queued"}]}).encode()}
+
+        class R:
+            def __init__(self, b): self.b = b
+            def read(self): return self.b
+
+        def opener(req, timeout):
+            seen.append(req.full_url)
+            if "/actions/runs?head_sha=" in req.full_url:
+                return R(wf["body"])
+            return R(json.dumps({"check_runs": [{"name": "要不要拍", "status": "completed", "conclusion": "success"},
+                                                {"name": "拍截圖", "status": "completed", "conclusion": "skipped"}]}).encode())
+        done = {}
+        sha = "9" * 40
+        st, text, _ = netmod.summarize_runs(netmod.Net(opener=opener, done=done).check_runs("Yeep112/X", sha))
+        self.assertEqual(st, "running")
+        self.assertIn("測試（排隊中）", text)
+        self.assertEqual(done, {})
+        wf["body"] = b'{"workflow_runs": [{"name": "t", "status": "completed"}]}'   # 測試開跑、跑完（job 也會出現）
+        st, _, _ = netmod.summarize_runs(netmod.Net(opener=opener, done=done).check_runs("Yeep112/X", sha))
+        self.assertEqual(st, "success")
+        self.assertEqual(len(done), 1)
+
     def test_net_remembers_finished_runs(self):
         """v0.9.0：跑完的雲端測試結果、兩邊都是 sha 的 compare 記在 done（Hub 存在 state.json），下次不再問 GitHub。"""
         from yeephub import net as netmod
@@ -168,14 +196,14 @@ class PendingTest(unittest.TestCase):
         self.assertEqual(n2.check_runs("Yeep112/X", sha)[0]["conclusion"], "success")
         self.assertEqual(n2.compare("Yeep112/X", "a" * 40, sha), "ahead")
         netmod.Net(opener=opener, done=done).compare("Yeep112/X", "a" * 40, sha)
-        self.assertEqual(len(seen), 2)                                    # 測試結果、compare 各問一次
+        self.assertEqual(len(seen), 3)                                    # 測試結果（check-runs＋排隊中的 workflow）、compare 各問一次
         netmod.Net(opener=opener, done=done).compare("Yeep112/X", "main", sha)
-        self.assertEqual(len(seen), 3)                                    # 分支名稱會變：不記
+        self.assertEqual(len(seen), 4)                                    # 分支名稱會變：不記
         body["runs"] = b'{"check_runs": [{"name": "Mac", "status": "in_progress", "conclusion": null}]}'
         n3 = netmod.Net(opener=opener, done=done)
         n3.check_runs("Yeep112/X", "d" * 40)
         n3.check_runs("Yeep112/X", "d" * 40)
-        self.assertEqual(len(seen), 5)                                    # 還在跑的每次都問
+        self.assertEqual(len(seen), 6)                                    # 還在跑的每次都問（沒跑完不用再問 workflow）
         for i in range(100):
             n3._remember(f"k{i}", 1)
         self.assertLessEqual(len(done), netmod.Net.DONE_KEEP)

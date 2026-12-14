@@ -118,6 +118,24 @@ os.replace(tmp, tmp[:-4])
 
 網站上也有這份說明和每個軟體的 yeep.json 範例：`connect.html`。
 
+## 收更新（擁有者，有開發資料夾的軟體）
+
+收更新可以在軟體資料夾雙擊收更新 bat，也可以從 Yeep Hub 按（Yeep Hub 在新視窗跑同一個 bat，不帶參數，只多一個環境變數 `YEEP_RECEIVE_BY=yeephub`）。
+兩邊互相提醒靠開發資料夾的 `.git/yeep-receive.json`（git 不追蹤）。用 Python 的軟體用 yeep-core 的 `receivemark`：
+
+```python
+from yeep_core import receivemark as RM
+try:
+    prev = RM.start(root, version)          # 另一邊正在收 → RM.Busy，印出來就好
+except RM.Busy as e:
+    print(e); return 1
+# … 收更新 … 最後一定要：RM.finish(root, "published" 或 "not_published", version)；沒有東西可收：RM.cancel(root, prev)
+```
+
+不用 yeep-core 的（PowerShell 等）照同一個格式寫：
+`{"state": "running"|"done", "by": "yeephub"|"folder", "pid": 1234, "version": "1.2.3", "started": 秒, "finished": 秒, "result": "published"|"not_published"}`。
+「正在收」只有 pid 還活著、三小時內才算數；寫不了這個檔不能讓收更新失敗。
+
 ## 給 AI
 
 AI 連線（`get_state`、`get_app`）看得到卡片上的即時數據和「自己加的」軟體；另外有 `get_health`（體檢）和 `get_activity`（動態），都只能看。

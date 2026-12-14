@@ -138,6 +138,12 @@
     收更新 bat 自己要問的（例如 Tallomi 沒跑雲端時按 Y）照舊在那個視窗問。開始前先問一次有沒有網路。不是擁有者沒有這個功能。不要做成同時收好幾個。
     **直接在各軟體的資料夾雙擊收更新 bat 也一直要能用**（使用者 2026-12-14）：Yeep Hub 只是幫你跑同一個 bat，bat 不能變成要 Yeep Hub 才跑得了
     （不加 Yeep Hub 才給的參數、環境變數或檔案；`auto_close` 只在 Yeep Hub 的那一行 cmd 加，bat 本身不動）。
+44. **兩邊收更新互相提醒**（使用者 2026-12-14：「以後都有可能從 Yeep Hub 來更新或是各自收更新，當有一邊收更新時互相提醒」；yeep-core `receivemark`）：
+    每個軟體的收更新程式開始時 `RM.start`、結束時 `RM.finish`（沒東西可收 `RM.cancel`），寫在開發資料夾的 `.git/yeep-receive.json`。
+    另一邊正在收（pid 還在、三小時內）→ 收更新不開始、Yeep Hub 的收更新按鈕灰掉寫原因（`Hub.view` 的 `receive_busy`、`Hub.receive` 丟 HubError）。
+    Yeep Hub 跑收更新時加環境變數 `YEEP_RECEIVE_BY=yeephub`（`owner.run_receive`）；資料夾雙擊的記成 folder。
+    資料夾那邊收完：Yeep Hub 打開／視窗回到前面時 `Hub.receive_news` 說一次（動態島、動態），並在背景重新查那個軟體；卡片寫「上次收更新：…」。
+    資料夾那邊開始收時也會印「上次收更新：幾點從 Yeep Hub 收了 vX（已發佈）」。新的軟體加收更新時一定要接上（各 repo 的 CLAUDE.md 都有寫）。
 40. **按鈕的 `{名字}` 下拉**：軟體自己說的（即時數據的 context）直接用；沒有就問，下拉是最近填過的 5 個（`ui.ctx_hist`，`Hub.context_history`）。
 41. **Mac 的 .app**：yeep.json 可以放在 `X.app/Contents/Resources/yeep.json`（路徑相對於 .app），`localapps.install_folder` 把「裝在哪」換成 .app 所在的資料夾。
 

@@ -126,6 +126,11 @@ class Net:
         data = self.get_json(f"{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100")
         runs = data.get("check_runs", [])
         if runs and all(r.get("status") == "completed" for r in runs):
+            # 看起來都跑完了：再問有沒有整個 workflow 還在排隊（它的 job 還沒建出來，check-runs 裡看不到；
+            # 2026-12-14 Yeep Hub 的「截圖」跑完、「測試」還在排隊時，差點當成全部通過）
+            wf = self.get_json(f"{API}/repos/{repo}/actions/runs?head_sha={sha}&per_page=50")
+            runs = runs + queued_workflows(wf)
+        if runs and all(r.get("status") == "completed" for r in runs):
             self._remember(key, [{k: r.get(k) for k in ("name", "status", "conclusion", "started_at", "completed_at")}
                                  for r in runs])
         return runs
@@ -214,6 +219,16 @@ _REF_RE = re.compile(rb"([0-9a-f]{40}) refs/heads/([^\x00\n]+)")
 
 def parse_refs(data):
     return {m.group(2).decode("utf-8", "replace"): m.group(1).decode("ascii") for m in _REF_RE.finditer(data)}
+
+
+def queued_workflows(data):
+    """actions/runs 的結果 → 還沒跑完的 workflow，做成 check-run 的樣子（status 不是 completed），summarize_runs 就會說「還在跑」。"""
+    out = []
+    for w in (data or {}).get("workflow_runs", []) or []:
+        if w.get("status") != "completed":
+            out.append({"name": f"{w.get('name') or 'workflow'}（{'排隊中' if w.get('status') in ('queued', 'waiting', 'pending', 'requested') else '執行中'}）",
+                        "status": w.get("status") or "queued", "conclusion": None})
+    return out
 
 
 def summarize_runs(runs):

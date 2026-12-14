@@ -7,7 +7,8 @@ import unittest
 from unittest import mock
 
 from tests.helpers import tempdir, write
-from yeephub import demo, plugins, shortcuts, status
+from yeephub import demo, owner, plugins, shortcuts, status
+from yeephub.yeep_core import receivemark as RM
 
 try:
     import tkinter as tk
@@ -156,6 +157,64 @@ class ReceiveHealthTest(unittest.TestCase):
         hub, d = demo.make(owner_mode=False)
         self.addCleanup(demo.cleanup, d)
         self.assertFalse([i for i in hub.health() if "收不了" in i["text"] or "收更新" in i["text"]])
+
+
+class ReceiveBothSidesTest(unittest.TestCase):
+    """v0.9.0：資料夾雙擊的收更新和 Yeep Hub 的收更新互相提醒（yeep-core receivemark，開發資料夾的 .git/yeep-receive.json）。"""
+
+    def setUp(self):
+        self.hub, self.d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, self.d)
+        self.aid = next(a for a, info in self.hub.owners.items() if info
+                        and owner.can_receive(self.hub.store.get_cache(a, "pending")[0])[0])
+        self.clone = os.path.join(self.d, "clone")                            # 示範的 D:\ 路徑不存在：換成真的資料夾
+        os.makedirs(os.path.join(self.clone, ".git"))
+        self.hub.owners[self.aid] = dict(self.hub.owners[self.aid], clone=self.clone)
+
+    def test_busy_on_the_other_side_blocks_receive(self):
+        import subprocess
+        import sys
+        from yeephub.hub import HubError
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(lambda: (other.kill(), other.wait()))
+        RM.start(self.clone, "9.9.9", by="folder", pid=other.pid)
+        v = self.hub.view(self.hub.app(self.aid))
+        self.assertFalse(v["can_receive"])
+        self.assertIn("資料夾的收更新正在收 v9.9.9", v["receive_note"])
+        ran = []
+        with self.assertRaises(HubError) as cm:
+            self.hub.receive(self.aid, popen=lambda *a, **k: ran.append(a))
+        self.assertIn("不要同時收", str(cm.exception))
+        self.assertEqual(ran, [])
+
+    def test_folder_receive_is_announced_once(self):
+        RM.start(self.clone, "1.2.3", by="folder", pid=os.getpid())
+        RM.finish(self.clone, "published", "1.2.3")
+        v = self.hub.view(self.hub.app(self.aid))
+        self.assertIn("從資料夾的收更新收了 v1.2.3（已發佈）", v["receive_last"])
+        news = self.hub.receive_news()
+        self.assertEqual([a for a, _t in news], [self.aid])
+        self.assertIn("已發佈", news[0][1])
+        self.assertEqual(self.hub.receive_news(), [])                         # 只說一次
+        self.assertTrue(any("v1.2.3" in e["text"] for e in self.hub.events(self.aid)))
+
+    def test_hub_own_receive_is_not_announced(self):
+        def popen(cmd, cwd=None, env=None, **kw):
+            self.assertEqual(env["YEEP_RECEIVE_BY"], "yeephub")              # 讓收更新知道是 Yeep Hub 叫的
+            RM.start(cwd, "2.0.0", by=RM.by_now(env), pid=os.getpid())
+            RM.finish(cwd, "not_published", "2.0.0")
+
+            class P:
+                def wait(self): return 1
+            return P()
+        self.hub.receive(self.aid, popen=popen)
+        self.assertEqual(RM.read(self.clone)["by"], "yeephub")
+        self.assertEqual(self.hub.receive_news(), [])
+
+    def test_old_record_not_announced(self):
+        RM.start(self.clone, "1.0.0", by="folder", pid=os.getpid(), now=1000)
+        RM.finish(self.clone, "published", "1.0.0", now=1000)
+        self.assertEqual(self.hub.receive_news(), [])
 
 
 class MacBundleTest(unittest.TestCase):

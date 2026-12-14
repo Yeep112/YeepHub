@@ -16,6 +16,7 @@ from . import config, estimate, fsutil, installer, localapps, owner, plugins, pr
 from .net import Net, NetError
 from .store import Store
 from .yeep_core import netstate
+from .yeep_core import receivemark as RM
 
 
 class HubError(Exception):
@@ -752,8 +753,16 @@ class Hub:
         v["time"] = estimate.update_range(size, v["unpacked_size"], self.store.timings(aid, "download_bps")
                                           or self.store.all_timings("download_bps"),
                                           self.store.timings(aid, "install_s"))
+        own = self.owners.get(aid)
+        if own:                              # 兩邊收更新互相提醒（v0.9.0，yeep-core receivemark）
+            mark = RM.read(own["clone"])
+            busy = RM.busy(own["clone"]) if mark else None
+            v["receive_busy"] = RM.describe(busy) if busy else ""
+            v["receive_last"] = RM.describe(mark) if mark and not busy else ""
         if v["pending"]:
             ok, why = owner.can_receive(v["pending"])
+            if ok and v.get("receive_busy"):
+                ok, why = False, f"{v['receive_busy']}：等它跑完再收，不要同時收"
             newer_than_pub = sources.newer(v["pending"].get("version"), latest) or not latest
             v["can_receive"], v["receive_note"] = ok, why
             v["pending_newer"] = newer_than_pub
@@ -1051,13 +1060,52 @@ class Hub:
         self.store.save()
 
     # ---- 收更新（擁有者） ----
+    NEWS_MAX_AGE = 24 * 3600
+
+    def receive_news(self, now=None):
+        """資料夾那邊（直接雙擊收更新 bat）剛收完的 → [(軟體 id, 一句話)]，每一次只說一次（記在 state.json 的 receive_seen）。
+        Yeep Hub 打開、視窗回到前面時問；說了就記進動態，卡片重新檢查那個軟體。"""
+        now = time.time() if now is None else now
+        seen = self.store.section("receive_seen")
+        out, changed = [], False
+        for aid, info in self.owners.items():
+            if not info:
+                continue
+            mark = RM.read(info["clone"])
+            fin = (mark or {}).get("finished")
+            if not mark or mark.get("state") != "done" or not fin:
+                continue
+            try:
+                fin = float(fin)
+            except (TypeError, ValueError):
+                continue
+            if fin <= float(seen.get(aid) or 0):
+                continue
+            seen[aid] = fin
+            changed = True
+            if mark.get("by") == "yeephub" or now - fin > self.NEWS_MAX_AGE:
+                continue                       # Yeep Hub 自己收的、或太久以前的：不用再說
+            app = self.app(aid) or {"name": aid}
+            text = f"{app['name']}：{RM.describe(mark, now=now)}"
+            self.log_event("receive", aid, text, save=False)
+            out.append((aid, text))
+        if changed:
+            self.store.save()
+        return out
+
     def receive(self, app_id, popen=None, auto_close=False):
         """執行收更新 bat，結束後重新看 pending。回傳 (成功了嗎, 秒)。auto_close：一次收好幾個時視窗跑完自己關。"""
         info = self.owners.get(app_id)
         if not info:
             raise HubError("這台電腦沒有這個軟體的開發資料夾")
+        busy = RM.busy(info["clone"])
+        if busy:
+            raise HubError(str(RM.Busy(busy)))
         before, _ = self.store.get_cache(app_id, "pending")
         _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close)
+        mark = RM.read(info["clone"])
+        if mark and mark.get("finished"):    # 這次是 Yeep Hub 自己收的：之後不再當成「資料夾那邊剛收了」提醒
+            self.store.section("receive_seen")[app_id] = mark["finished"]
         self.refresh(auto=False, only={app_id})
         after, _ = self.store.get_cache(app_id, "pending")
         done = bool(before) and (not after or bool(after.get("same_as_main")))

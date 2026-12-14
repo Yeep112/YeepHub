@@ -61,6 +61,52 @@ class ReceiveTest(unittest.TestCase):
             self.assertEqual(heads.split(), ["main"])
             self.assertIn("已發佈 Yeep Hub v0.1.0", "\n".join(logs))
 
+    def test_receive_leaves_a_record_both_sides_see(self):
+        """兩邊收更新互相提醒（v0.9.0）：收完 .git/yeep-receive.json 記下誰收了哪一版；另一邊正在收就不開始；沒東西可收不蓋掉紀錄。"""
+        import sys
+        from unittest import mock
+        from yeephub.yeep_core import receivemark as RM
+        with tempdir() as d:
+            origin, mine = self.make(d)
+            with mock.patch.dict(os.environ, {"YEEP_RECEIVE_BY": "yeephub"}):
+                code = self.r.receive(log=lambda *_: None, wait=False, root=mine,
+                                      ci=lambda sha: ("success", "全部通過"), tests=lambda root: True)
+            self.assertEqual(code, 0)
+            rec = RM.read(mine)
+            self.assertTrue(os.path.isfile(os.path.join(mine, ".git", "yeep-receive.json")))
+            self.assertEqual((rec["state"], rec["by"], rec["version"], rec["result"]),
+                             ("done", "yeephub", "0.1.0", "published"))
+            self.assertEqual(git(mine, "status", "--porcelain"), "")              # git 看不到這個檔
+
+            logs = []                                                             # 資料夾那邊再按一次：沒東西可收
+            self.assertEqual(self.r.receive(log=logs.append, wait=False, root=mine,
+                                            ci=lambda sha: ("success", ""), tests=lambda root: True), 0)
+            self.assertIn("上次收更新：", "\n".join(logs))
+            self.assertIn("從Yeep Hub收了 v0.1.0（已發佈）", "\n".join(logs))
+            self.assertEqual(RM.read(mine), rec)                                  # 沒蓋掉
+
+            other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            try:                                                                  # 另一邊正在收
+                RM.start(mine, "0.2.0", by="folder", pid=other.pid)
+                logs = []
+                self.assertEqual(self.r.receive(log=logs.append, wait=False, root=mine,
+                                                ci=lambda sha: ("success", ""), tests=lambda root: True), 1)
+                self.assertIn("資料夾的收更新正在收", "\n".join(logs))
+                self.assertEqual(RM.read(mine)["pid"], other.pid)                # 對方的紀錄沒被動到
+            finally:
+                other.kill()
+                other.wait()
+
+    def test_ci_failure_recorded_as_not_published(self):
+        from yeephub.yeep_core import receivemark as RM
+        with tempdir() as d:
+            origin, mine = self.make(d)
+            self.r.receive(log=lambda *_: None, wait=False, root=mine,
+                           ci=lambda sha: ("failure", "Windows 沒過"), tests=lambda root: True)
+            rec = RM.read(mine)
+            self.assertEqual((rec["by"], rec["result"], rec["version"]), ("folder", "not_published", "0.1.0"))
+            self.assertIn("沒有發佈", RM.describe(rec))
+
     def test_default_branch_message(self):
         with tempdir() as d:
             origin, mine = self.make(d, pending_is_default=True)
@@ -145,11 +191,32 @@ class ReceiveRateLimitTest(unittest.TestCase):
             if req.get_header("Authorization"):
                 raise self.http_error(401, remaining="4999")
             return Resp()
-        with mock.patch.object(ghauth, "token", return_value="tok"), mock.patch.object(ghauth, "forget") as fg:
+        tok = {"v": "tok"}
+        with mock.patch.object(ghauth, "token", side_effect=lambda **k: tok["v"]), \
+                mock.patch.object(ghauth, "forget", side_effect=lambda: tok.update(v=None)) as fg:
             st, _ = self.r.ci_status("abc", opener=opener)
         self.assertEqual(st, "success")
-        self.assertEqual(seen, ["Bearer tok", None])
+        self.assertEqual(seen, ["Bearer tok", None, None])            # 丟掉以後，接著問 workflow 也不再借用
         fg.assert_called_once()
+
+    def test_queued_workflow_means_wait(self):
+        """check-runs 都跑完了，但還有整個 workflow 在排隊 → running（收更新會等，不能發佈）。"""
+        class Resp:
+            def __init__(self, b): self.b = b
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return self.b
+        state = {"wf": b'{"workflow_runs": [{"name": "t", "status": "queued"}]}'}
+
+        def opener(req, timeout=15):
+            if "/actions/runs?" in req.full_url:
+                return Resp(state["wf"])
+            return Resp(b'{"check_runs": [{"name": "x", "status": "completed", "conclusion": "success"}]}')
+        st, text = self.r.ci_status("abc", opener=opener)
+        self.assertEqual(st, "running")
+        self.assertIn("排隊中", text)
+        state["wf"] = b'{"workflow_runs": [{"name": "t", "status": "completed"}]}'
+        self.assertEqual(self.r.ci_status("abc", opener=opener)[0], "success")
 
     @unittest.skipUnless(GIT, "沒有 git")
     def test_receive_waits_for_reset(self):

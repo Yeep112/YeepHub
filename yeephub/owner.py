@@ -105,6 +105,9 @@ def run_receive(info, popen=None, platform=None, auto_close=False):
     popen = popen or subprocess.Popen
     t0 = time.monotonic()
     cmd, extra = receive_command(info, platform, auto_close)
+    # 讓收更新知道是 Yeep Hub 叫它跑的（yeep-core receivemark：資料夾那邊之後看得到「上次從 Yeep Hub 收了 …」）。
+    # 只多一個環境變數，bat 本身不帶參數；直接雙擊沒有這個變數，就記成「資料夾的收更新」。
+    extra = dict(extra, env=dict(os.environ, YEEP_RECEIVE_BY="yeephub"))
     proc = popen(cmd, cwd=info["clone"], **extra)
     code = proc.wait()
     return code, time.monotonic() - t0

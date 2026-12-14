@@ -32,6 +32,15 @@
 - **一個一個收改成先勾好再收**（使用者 12:01 清單第 1 項）：`gui.ReceiveBatchDialog`（勾選、預計時間 `estimate.fmt_range`、雲端狀態、收不了的灰掉寫原因、點整列都能勾）
   → `HubWindow.start_batch`（先問一次網路）→ `_batch_next`／`_batch_done`；`hub.receive(auto_close=True)` → `owner.receive_command` 的 `timeout /t 20`，視窗自己關才接得下去；
   沒發佈就整批停。舊的 `receive_next`（每個都問）留著，指令面板和動態的按鈕改開勾選視窗。第 39 條。測試：`tests/test_v080.py::ReceiveChainTest`（5 項）、`tests/test_launch.py`。
+- **兩邊收更新互相提醒**（使用者 12:35）：yeep-core 1.3.0 `receivemark` 重新 vendor（多 receivemark）。`tools/receive.py` 包一層：開始 `RM.start`
+  （另一邊正在收 → 不開始）、印「上次收更新」、結束 `finish`／沒東西可收 `cancel`。`owner.run_receive` 加 `YEEP_RECEIVE_BY=yeephub`；
+  `Hub.view` 的 `receive_busy`／`receive_last`（正在收就不能按）、`Hub.receive` 擋、`Hub.receive_news`（`receive_seen`，24 小時內、資料夾收的才說）；
+  `HubWindow.refresh_data` 說一次並在背景重查那幾個。卡片寫「上次收更新：…」。CLAUDE.md 第 44 條。
+  測試：`tests/test_receive.py`（紀錄、Busy、cancel、沒發佈）、`tests/test_v080.py::ReceiveBothSidesTest`。各軟體的收更新也接上（LTA、Magic Tool、Magpie、兩個 launcher；Tallomi 等 1.81.24 收完）。
+- **雲端檢查漏洞**（12:20 跑 `check_receive.py` 發現）：Yeep Hub 推完，「截圖」workflow 的兩個 job 跑完了，「測試」workflow 還在排隊（concurrency 等上一次），
+  它的 job 還沒建出來，check-runs 只看得到兩項 → 「全部通過（2 項）」。收更新照這個判斷會沒測就發佈。修：check-runs 都跑完時再查
+  `actions/runs?head_sha=`，有 workflow 沒跑完就是 running（`net.queued_workflows`、`tools/receive.py::ci_status`），沒跑完也不記進 `net_done`。
+  Magic Tool（測試＋AI 程式審查兩個 workflow）一樣修；LTA、Magpie、兩個 launcher 只有一個 workflow，沒有 job 時是 none，本來就安全。
 - 使用者 12:29：「從各個資料夾收更新的功能也保留」→ 沒拿掉（Yeep Hub 跑的就是同一個 bat），寫進 CLAUDE.md 第 39 條和 `發佈與更新.md`，以後不能讓 bat 依賴 Yeep Hub。
 - **網站的大張截圖改 WebP**（12:01 第 2 項）：`shots_from_log.py` 的 `WEBP_WIDTHS`（960、1280）、`ext_for`、`to_webp`（Pillow，q86）、`webp_size`；
   換格式時把舊的 PNG 拿掉；`write_sizes` 認 .webp。`app.js` 的 `shotSrcset` 用一樣的 `WEBP_WIDTHS`；`sw.js` CACHE v4。桌面版 `Images.variants` 只認 PNG（最大 800）。

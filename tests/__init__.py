@@ -9,6 +9,8 @@ os.environ["YEEPHUB_TEST_NO_NETWORK"] = "1"
 os.environ["YEEP_NO_GH_TOKEN"] = "1"                               # 測試不借用 GitHub 登入（v0.9.0）
 os.environ["YEEPHUB_STATUS_DIR"] = os.path.join(_DATA, "status")     # 即時數據也不碰真的（v0.7.0）
 
+os.environ.pop("YEEP_RECEIVE_BY", None)                              # 收更新的紀錄：測試一律當成「資料夾」
+
 from yeephub import fsutil  # noqa: E402  (要在設好資料夾之後才 import)
 
 atexit.register(fsutil.rmtree, _DATA)

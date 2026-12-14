@@ -71,9 +71,8 @@ def _ghauth():
         return None
 
 
-def ci_status(sha, opener=None):
-    """→ (狀態, 說明)。狀態：success / running / failure / none / ratelimit（GitHub 查詢次數用完）/ error。"""
-    url = f"https://api.github.com/repos/{REPO}/commits/{sha}/check-runs?per_page=100"
+def _api_json(url, opener=None):
+    """→ (資料, None) 或 (None, (狀態, 說明))。借用已登入的帳號，401 就不借用再問一次。"""
     base = {"User-Agent": "YeepHub-receive", "Accept": "application/vnd.github+json"}
     gh = _ghauth()
     for attempt in (0, 1):
@@ -81,8 +80,7 @@ def ci_status(sha, opener=None):
         try:
             req = urllib.request.Request(url, headers=hdr)
             with (opener or urllib.request.urlopen)(req, timeout=15) as r:
-                runs = json.loads(r.read().decode("utf-8")).get("check_runs", [])
-            return summarize_runs(runs)
+                return json.loads(r.read().decode("utf-8")), None
         except Exception as e:  # noqa: BLE001
             if getattr(e, "code", None) == 401 and gh and "Authorization" in hdr:
                 gh.forget()                    # 登入過期：這次不借用，再問一次
@@ -90,9 +88,26 @@ def ci_status(sha, opener=None):
             reset = gh.rate_limited(e) if gh else None
             if reset:
                 RATE["reset"] = reset
-                return "ratelimit", f"GitHub 每小時的查詢次數用完了，{gh.reset_text(reset)} 恢復"
-            return "error", f"讀不到雲端測試結果（{e}）"
-    return "error", "讀不到雲端測試結果"
+                return None, ("ratelimit", f"GitHub 每小時的查詢次數用完了，{gh.reset_text(reset)} 恢復")
+            return None, ("error", f"讀不到雲端測試結果（{e}）")
+    return None, ("error", "讀不到雲端測試結果")
+
+
+def ci_status(sha, opener=None):
+    """→ (狀態, 說明)。狀態：success / running / failure / none / ratelimit（GitHub 查詢次數用完）/ error。
+    check-runs 全部跑完時，再看 actions/runs 有沒有整個 workflow 還在排隊（job 還沒建出來，check-runs 看不到）。"""
+    data, err = _api_json(f"https://api.github.com/repos/{REPO}/commits/{sha}/check-runs?per_page=100", opener)
+    if err:
+        return err
+    runs = data.get("check_runs", [])
+    if runs and all(r.get("status") == "completed" for r in runs):
+        wf, err = _api_json(f"https://api.github.com/repos/{REPO}/actions/runs?head_sha={sha}&per_page=50", opener)
+        if err:
+            return err
+        for w in wf.get("workflow_runs", []) or []:
+            if w.get("status") != "completed":
+                runs = runs + [{"name": f"{w.get('name') or 'workflow'}（排隊中）", "status": w.get("status") or "queued"}]
+    return summarize_runs(runs)
 
 
 def parse_version(v):
@@ -130,12 +145,50 @@ def version_at(git, ref):
         return None
 
 
+def _rm():
+    """yeep-core 的 receivemark（兩邊收更新互相提醒，v0.9.0）；import 不到就不記（收更新照樣跑）。"""
+    try:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from yeephub.yeep_core import receivemark
+        return receivemark
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def receive(log=print, wait=True, root=None, ci=None, tests=None):
+    """收更新。可以在資料夾雙擊收更新.bat，也可以從 Yeep Hub 收（同一個 bat，多一個環境變數 YEEP_RECEIVE_BY=yeephub）；
+    兩邊用 .git/yeep-receive.json 互相提醒：另一邊正在收就不開始，收完記下誰收了哪一版。"""
+    root = Path(root or ROOT)
+    rm = _rm()
+    prev = None
+    if rm:
+        try:
+            prev = rm.start(str(root))
+        except rm.Busy as e:
+            log(f"✗ {e}")
+            return 1
+        if prev and prev.get("state") == "done":
+            log(f"（上次收更新：{rm.describe(prev)}）")
+    out = {}
+    code = 1
+    try:
+        code = _receive(log, wait, root, ci, tests, out)
+        return code
+    finally:
+        if rm:
+            if out.get("version"):
+                rm.finish(str(root), "published" if out.get("published") else "not_published", out["version"],
+                          out.get("note", ""))
+            else:
+                rm.cancel(str(root), prev)       # 沒有東西可收：不蓋掉上一次的紀錄
+
+
+def _receive(log, wait, root, ci, tests, out):
     exe = find_git()
     if not exe:
         log("✗ 找不到 git。請先安裝 GitHub Desktop（https://desktop.github.com）。")
         return 1
-    root = Path(root or ROOT)
     ci = ci or ci_status
     tests = tests or run_tests
     git = Git(exe, root)
@@ -165,6 +218,7 @@ def receive(log=print, wait=True, root=None, ci=None, tests=None):
             log(f"✗ pending 的版本 v{new_ver} 沒有比 main 的 v{old_ver} 新。請 Claude 改版本號。")
             return 1
     log(f"    pending = v{new_ver}（{pending[:7]}）")
+    out["version"] = new_ver
 
     log("2/4 確認雲端測試…")
     waited = errors = 0
@@ -196,6 +250,7 @@ def receive(log=print, wait=True, root=None, ci=None, tests=None):
             log(f"✗ GitHub 查詢次數用完了，這次先不發佈（什麼都沒改）。{at} 以後再收一次就好。")
             return 1
         log("✗ 雲端測試沒有全部通過，這一版不發佈。")
+        out["note"] = "雲端測試沒有全部通過"
         return 1
 
     log("3/4 套用到你的資料夾並在你的電腦上測試…")
@@ -233,6 +288,7 @@ def receive(log=print, wait=True, root=None, ci=None, tests=None):
         log(f"✗ 推不上 GitHub：{e}\n  （GitHub Desktop 有登入 Yeep112 嗎？）資料夾已恢復。")
         restore()
         return 1
+    out["published"] = True
     deleted = git.ok("push", "origin", "--delete", "pending")      # 收完就清掉，避免重複收
     git("branch", "--set-upstream-to=origin/main", "main", check=False)
     log(f"\n✓ 已發佈 Yeep Hub v{new_ver}。")
