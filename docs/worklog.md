@@ -25,6 +25,9 @@ v0.14.0 使用者 23:25 收了、已發佈；確認過按 ✕ 之後 AI 還連�
   `instance.py` 多 `ai_ask`；`gui.py` `ai_asked`。
 - `prefs.py`：`UI_KEYS` 多 list、groups_closed、reduce_motion、auto_check_time（dlg_geo、autostart_* 不放）。
 - 測試：`tests/test_v0150.py`；自我測試多「列表」排法（40 個假軟體、三種縮放）。CLAUDE.md 第 57～59 條。
+- 00:10 追加（使用者：「除了 Tallomi 都加上去吧」）：`claim/` 分支改由 GitHub Actions 自動刪——`.github/workflows/claim-cleanup.yml`、`.github/claim_cleanup.py`、
+  `tests/test_claim_cleanup.py`。每次推 pending／發佈到 main 時，從 commit 第一行找出最大的版本號，`claim/<版本>` ≤ 它的刪掉，比較大的留著；只碰 `claim/x.y.z`。
+  Claude 在雲端刪不了分支（代理擋，HTTP 403）。Magic Tool、LowTempAnalysis、Magpie、兩個 launcher 放同一份。
 - 雲端第一次沒過（Linux：`korean 精簡 560x420 動態島超出標題列`）：`_draw_header` 裡為了量按鈕寬度呼叫了 `update_idletasks`，把還沒處理的改大小先做掉，
   這一輪用的寬度就是舊的。改成 `_hdr_btn_width`（每顆按鈕 `winfo_reqwidth` 加起來），`_draw_header` 裡不能再呼叫 `update_idletasks`。
 - **還沒做**（清單剩下的）：更新處理 6～10、功能 16～20 → v0.16.0；軟體間溝通 21～30 → v0.17.0＋yeep-core（Tallomi 的部分等 Tallomi 的對話）。

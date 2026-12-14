@@ -29,7 +29,8 @@
 
 使用者常在好幾個 Claude 對話同時改不同軟體。為了不互相蓋掉：
 1. **先佔版本號**：開始做之前推一個 `claim/<版本>` 分支（例如 `claim/v0.2.0`，內容就是目前的 main 或 pending），
-   別的對話看到這個分支就做下一個版本號。推 pending 之後把自己的 `claim/` 分支刪掉。
+   別的對話看到這個分支就做下一個版本號。推 pending 之後 `claim/` 分支由 GitHub Actions 自動刪（`.github/workflows/claim-cleanup.yml`＋`.github/claim_cleanup.py`：
+   版本號已經在 pending／main 上的才刪，比較大的留著；Claude 在雲端刪不了分支，使用者 2026-12-15 同意改這樣，各 Yeep repo（Tallomi 除外）放同一份）。
 2. **pending 只能疊、不能蓋**：推 pending 前先 `git fetch`，新的 commit 接在現有的 pending 後面（rebase 到 `origin/pending`）；
    **永遠不用 `--force`**。pending 上已經有別人的版本時，release.json 的版本號用比較大的那個，release notes 合在一起。
 3. **`docs/worklog.md` 的「進行中」**：開始時寫一行（哪個對話、做什麼、佔了哪個版本號、哪些檔案），推 pending 後改到下面正式的紀錄。
