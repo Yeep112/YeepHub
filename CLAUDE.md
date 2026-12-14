@@ -117,6 +117,14 @@
     直接呼叫的函式（`_draw_header`、`refresh_data`、`MiniBar.collapse`）要先取消排著的那一次（第 13 條；`tests/test_v070.py` 關視窗後會檢查有沒有留下）。
 33. 小視窗用 `_Dialog`（自己的捲動，滾輪綁在那個視窗上）：**不要在小視窗裡用 `ScrollFrame`**，它的滾輪是 `bind_all`，會搶走主視窗的滾輪。
 
+34. **按鈕的 `{名字}`**（v0.8.0，`plugins.placeholders`／`fill`）：值從那個軟體即時數據的 `context` 來，沒有就問使用者、記在 `ui.ctx_last`；
+    值只能是字母、數字、底線、點、減號、空白（`SAFE_VALUE`，不能有 `/`、`\`、`..`），網址裡的值要編碼。不要放寬這個限制。
+35. **自訂順序**（`Hub.move_card`、`ui.order`、`sort = custom`）：拖曳只綁在卡片的名字、圖示、標題列（不影響按鈕）；拖不到 10 px 不算。
+    要有不用滑鼠的方法（卡片「⋯ 更多」→ 往前／往後移一格）。
+36. **體檢的 Python、捷徑檢查**只讀檔（bat 前 20 KB、.lnk），只在 Windows；捷徑只看「指到不存在的地方」才報（`Hub._bad_shortcuts`），不改捷徑。
+37. **網站的「接上 Yeep Hub」頁**（`docs/connect.html`、`app.js` 的 `yeepJsonExample`／`renderConnect`）：範例要跟 Python 的 `localapps.example` 一樣
+    （`tests/site.test.js` 拿 repo 的 yeep.json 比對）；新增頁面要加進 `sw.js` 的 SHELL 並把 CACHE 版本往上加。
+
 ## 架構
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。

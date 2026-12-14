@@ -10,6 +10,27 @@
 
 ---
 
+## v0.8.0（2026-12-14）— 每週回顧、卡片拖曳排序、外掛帶樣品編號、迷你列左右與記住位置、體檢查 Python 和捷徑、網站接上說明頁｜狀態：已推 pending
+
+使用者 12/14 把 v0.7.0「下一步可以改進的」2～8 項交代下來（第 1 項：六個軟體各放 yeep.json、寫即時數據，在各軟體自己的 repo 做）。
+接在 v0.7.0（pending 81a41e9）後面，同一個對話；沒推 claim（同前）。
+
+- **每週回顧**（`Hub.week_start`／`weekly`／`weekly_text`）：從動態算這週（星期一 0 點起）打開次數、最常用、更新、還原、收更新（發佈幾次）、開不起來；
+  `ActivityDialog` 最上面「本週回顧」＋上週；`HubWindow.weekly_hello`：新的一週第一次打開，動態島說上週回顧（`ui.week_seen`，一週一次）。
+  AI `get_state` 多 `this_week`。指令面板「本週回顧」。
+- **卡片拖曳換位置**（第 35 條）：`Hub.move_card`／`custom_order`；`HubWindow.drag_start/drag_move/drag_end`（名字、圖示、標題列）、`card_at`、
+  `nudge_card`（卡片「⋯ 更多」往前／往後一格）；排序三種 `SORTS`（常用、名稱、自訂），`ordered()` 多 `custom`。
+- **按鈕的 `{名字}`**（第 34 條）：`status.parse` 多 `context`（最多 8 個）；`plugins.placeholders`／`fill`（`SAFE_VALUE`）；
+  `Hub.action_context`／`remember_context`；卡片按鈕顯示現在的值（不知道時顯示「樣品編號」）；`run_action(ask=)` 缺值時問、記住。
+- **迷你列**（`MiniBar` 重寫）：`ui.minibar` 記 side、y、h；上面 ⋮⋮ 拖曳上下移、下面 ═ 改高度（`drag_start` 先固定目前位置，改高度時上緣不動）；
+  右鍵：貼左／右邊、回到預設、回到完整的 Yeep Hub；拖曳中不縮回。
+- **體檢**（第 36 條）：`Hub._python_problem`（bat 提到 python／conda、資料夾沒有 .venv、`_find_python` 找不到）、
+  `Hub._bad_shortcuts`（桌面、開始功能表、工作列的「<名字>.lnk」指到不存在的地方）；`shortcuts.target_of`／`read_target` 讀 .lnk 的 LinkInfo 本機路徑（Unicode 優先）或工作資料夾。
+- **網站**（第 37 條）：新頁 `docs/connect.html`、`app.js` 的 `yeepJsonExample`／`renderConnect`／`startConnect`；首頁下面加連結；`sw.js` CACHE v3、SHELL 加 connect.html。
+- 文件：README「v0.8.0 新增」、docs/integration.md（context、`{sample}`）、CLAUDE.md 第 34–37 條。
+- 測試：新檔 `tests/test_v080.py`（自己做 .lnk 測讀捷徑）、`tests/site.test.js` 多一項。
+- 截圖：commit 加 `[shots]` 重拍 Yeep Hub 自己的圖（網站卡片用）。
+
 ## v0.7.0（2026-12-14）— yeep.json 和加入既有資料夾、卡片即時數據、外掛、動態、體檢、迷你列、整包搬家、閒置休眠｜狀態：已推 pending
 
 接在 v0.6.0（pending 229ba22）後面，同一個對話（使用者 12/14 要求把比較表裡沒做的全部做完：#3、#5、#15、#17、#20、#21，再加一般整合平台沒有的功能）。

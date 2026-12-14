@@ -203,13 +203,107 @@ class Hub:
         p_acts, _st = plugins.for_app(self.plugins, app["id"])
         return (acts + [dict(a, base=None) for a in p_acts])[:plugins.MAX_ACTIONS]
 
+    def action_context(self, app):
+        """按鈕的 {名字} 用哪些值：這個軟體即時數據的 context（例如 Magic Tool 現在選的樣品），
+        再補上次你自己填過的（記在 ui.ctx_last）。"""
+        ctx = dict(self.store.section("ui").get("ctx_last") or {})
+        data = self.status.read(dict(app, status_file=self._status_override(app))) if app else None
+        if data:
+            ctx.update(data.get("context") or {})
+        return ctx
+
+    def remember_context(self, values):
+        last = dict(self.store.section("ui").get("ctx_last") or {})
+        last.update({k: v for k, v in values.items() if v})
+        self.ui_set("ctx_last", dict(list(last.items())[-12:]))
+
+    def _status_override(self, app):
+        if app.get("status_file"):
+            return app["status_file"]
+        _acts, override = plugins.for_app(self.plugins, app["id"])
+        return override
+
+    # ---- 每週回顧（v0.8.0）：從動態算這週開了哪些、更新幾次、哪個最常用 ----
+    @staticmethod
+    def week_start(now=None):
+        t = time.localtime(now or time.time())
+        midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+        return midnight - t.tm_wday * 86400
+
+    def weekly(self, now=None, weeks_ago=0):
+        """{start, end, opens:{id:n}, top:(id, n), updates, rollbacks, receives, published, cleaned_bytes, fails, days}"""
+        now = now or time.time()
+        start = self.week_start(now) - weeks_ago * 7 * 86400
+        end = start + 7 * 86400 if weeks_ago else now
+        out = {"start": start, "end": end, "opens": {}, "updates": 0, "rollbacks": 0, "receives": 0, "published": 0,
+               "cleaned": 0, "fails": 0, "days": set()}
+        for e in self.store.section("events").get("items", []):
+            t = float(e.get("t", 0) or 0)
+            if not (start <= t < end):
+                continue
+            k, aid = e.get("kind"), e.get("app")
+            out["days"].add(time.strftime("%Y-%m-%d", time.localtime(t)))
+            if k == "open" and aid:
+                out["opens"][aid] = out["opens"].get(aid, 0) + 1
+            elif k == "update":
+                out["updates"] += 1
+            elif k == "rollback":
+                out["rollbacks"] += 1
+            elif k == "receive":
+                out["receives"] += 1
+                out["published"] += "已發佈" in str(e.get("text", ""))
+            elif k == "clean":
+                out["cleaned"] += 1
+            elif k == "openfail":
+                out["fails"] += 1
+        out["days"] = len(out["days"])
+        out["top"] = max(out["opens"].items(), key=lambda kv: kv[1]) if out["opens"] else None
+        return out
+
+    def weekly_text(self, now=None, weeks_ago=0):
+        """一句話的回顧（動態島、動態視窗用）。"""
+        w = self.weekly(now, weeks_ago)
+        if not (w["opens"] or w["updates"] or w["receives"] or w["rollbacks"]):
+            return ""
+        parts = [f"打開 {sum(w['opens'].values())} 次（{len(w['opens'])} 個軟體）"]
+        if w["top"]:
+            try:
+                parts.append(f"最常用 {self.app(w['top'][0])['name']}（{w['top'][1]} 次）")
+            except KeyError:
+                pass
+        if w["updates"]:
+            parts.append(f"更新 {w['updates']} 次")
+        if w["receives"]:
+            parts.append(f"收更新 {w['receives']} 次（發佈 {w['published']}）")
+        if w["fails"]:
+            parts.append(f"開不起來 {w['fails']} 次")
+        return "　·　".join(parts)
+
+    # ---- 自訂順序（v0.8.0：卡片拖曳換位置） ----
+    def custom_order(self):
+        return [a for a in self.store.section("ui").get("order", []) if isinstance(a, str)]
+
+    def move_card(self, app_id, before_id=None):
+        """把 app_id 放到 before_id 前面（None = 最後）。回傳新的順序。"""
+        ids = [a["id"] for a in self.apps()]
+        order = [a for a in self.custom_order() if a in ids]
+        order += [a for a in ids if a not in order]
+        if app_id not in order or app_id == before_id:
+            return order
+        order.remove(app_id)
+        order.insert(order.index(before_id) if before_id in order else len(order), app_id)
+        self.store.section("ui")["order"] = order
+        self.store.section("ui")["sort"] = "custom"
+        self.store.save()
+        return order
+
     # ---- 卡片上的即時數據（v0.7.0，見 status.py） ----
     def card_data(self, app):
         if not self.store.section("ui").get("card_data", True) or app["id"] in self.store.section("ui").get(
                 "card_data_hidden", []):
             return None
-        _acts, override = plugins.for_app(self.plugins, app["id"])
-        if override and not app.get("status_file"):
+        override = self._status_override(app)
+        if override:
             app = dict(app, status_file=override)
         return self.status.read(app)
 
@@ -269,6 +363,12 @@ class Hub:
                     and not app.get("local"):
                 out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
                             "text": "讀不到版本號：可能裝得不完整"})
+            py = self._python_problem(app, folder)
+            if py:
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "log", "text": py})
+            for where, target in self._bad_shortcuts(app, folder):
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                            "text": f"{where}的捷徑指到 {target}，不是現在的資料夾（從捷徑打開會開到舊的；從 Yeep Hub 開沒問題）"})
             free = installer.disk_free(folder)
             if free is not None and free < 500 * 1024 * 1024:
                 out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
@@ -279,6 +379,57 @@ class Hub:
         for folder, why in self.local_errors.items():
             out.append({"app": None, "name": os.path.basename(folder) or folder, "level": "bad", "fix": "yeepjson",
                         "text": f"{folder}：{why}"})
+        return out
+
+    # 體檢：找不找得到 Python（v0.8.0）
+    python_finder = None          # 測試用：換成假的「找 python」
+
+    def _python_problem(self, app, folder, platform=None):
+        """啟動檔是 bat 而且會用到 python／conda，但這台電腦找不到 → 一句說明；沒問題回傳 None。（只看 Windows）"""
+        if not (platform or config.platform_key()) == "windows":
+            return None
+        rel, path = procs.find_launch(folder, app["install"].get("launch", []))
+        if not rel or not path.lower().endswith((".bat", ".cmd")):
+            return None
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read(20000).lower()
+        except OSError:
+            return None
+        if "python" not in text and "conda" not in text:
+            return None
+        if os.path.isdir(os.path.join(folder, ".venv")) or os.path.isdir(os.path.join(folder, "venv")):
+            return None
+        finder = self.python_finder or _find_python
+        if finder():
+            return None
+        return f"{rel} 要用 Python，這台電腦找不到 Python 或 Anaconda（打開會失敗）"
+
+    # 體檢：捷徑是不是指到現在的資料夾（v0.8.0；只讀 .lnk，不改）
+    shortcut_places = None        # 測試用：[(說明, 資料夾)]
+
+    def _bad_shortcuts(self, app, folder):
+        from . import shortcuts
+        places = self.shortcut_places
+        if places is None:
+            if config.platform_key() != "windows":
+                return []
+            names = {"desktop": "桌面", "start": "開始功能表", "pinned": "工作列"}
+            places = [(names.get(k, k), d) for k, d in shortcuts.places()]
+        want = os.path.normcase(os.path.abspath(folder))
+        names = {app["name"], app.get("orig_name") or app["name"]}
+        out = []
+        for where, d in places:
+            for n in names:
+                p = os.path.join(d, n + ".lnk")
+                if not os.path.isfile(p):
+                    continue
+                target = shortcuts.read_target(p)
+                if not target:
+                    continue
+                t = os.path.normcase(os.path.abspath(target))
+                if not (t == want or t.startswith(want + os.sep)) and not os.path.exists(target):
+                    out.append((where, target))
         return out
 
     def mark_open_failed(self, app_id, code):
@@ -873,3 +1024,17 @@ def _remove(path):
         os.remove(path)
     except OSError:
         fsutil.rmtree(path) if os.path.isdir(path) else None
+
+
+def _find_python():
+    """這台電腦有沒有 Python 或 Anaconda（PATH、py 啟動器、常見的 Anaconda／Miniconda 位置）。"""
+    import shutil
+    if shutil.which("python") or shutil.which("py") or shutil.which("conda"):
+        return True
+    home = os.path.expanduser("~")
+    roots = [home, os.environ.get("ProgramData", ""), os.environ.get("LOCALAPPDATA", "")]
+    for r in roots:
+        for n in ("anaconda3", "miniconda3", "Anaconda3", "Miniconda3", os.path.join("Programs", "Python")):
+            if r and os.path.isdir(os.path.join(r, n)):
+                return True
+    return False

@@ -109,6 +109,7 @@ def state(win):
     return {"hub": hub.name, "version": __version__,
             "owner_computer": bool(hub.ai_owner), "status_line": _safe(lambda: win.status.cget("text")),
             "focus_mode": _safe(win.focus_text) or None,
+            "this_week": _safe(hub.weekly_text) or None,
             "apps": [app_state(win, a) for a in hub.apps()]}
 
 

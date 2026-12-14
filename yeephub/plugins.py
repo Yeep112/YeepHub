@@ -50,6 +50,46 @@ def clean_actions(actions):
     return out
 
 
+PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]{0,23})\}")
+SAFE_VALUE = re.compile(r"^[\w.\- ]{1,80}$", re.UNICODE)
+
+
+def placeholders(action):
+    """按鈕裡用到的 {名字}（v0.8.0「我的資料夾」：{sample} 換成軟體現在選的樣品編號）。"""
+    keys = []
+    for field in ("label", "open", "url"):
+        for k in PLACEHOLDER.findall(str(action.get(field, ""))):
+            if k not in keys:
+                keys.append(k)
+    return keys
+
+
+def fill(action, ctx):
+    """把 {名字} 換成值 → (新的按鈕, 還缺哪些)。值只能是字母、數字、底線、點、減號、空白
+    （不能有 / \\ ..，路徑跑不出去）；網址裡的值會先編碼。"""
+    from urllib.parse import quote
+    missing, bad = [], []
+    out = dict(action)
+    for field in ("label", "open", "url"):
+        if field not in action:
+            continue
+
+        def sub(m, field=field):
+            k = m.group(1)
+            v = str(ctx.get(k, "")).strip()
+            if not v:
+                missing.append(k)
+                return m.group(0)
+            if not SAFE_VALUE.match(v) or ".." in v:
+                bad.append(k)
+                return m.group(0)
+            return quote(v) if field == "url" else v
+        out[field] = PLACEHOLDER.sub(sub, str(action[field]))
+    if bad:
+        raise PluginError("「" + "、".join(sorted(set(bad))) + "」的值只能有字母、數字、底線、點、減號")
+    return out, sorted(set(missing))
+
+
 def resolve_open(action, base=None):
     """open 的實際路徑：相對路徑接在 base（軟體的資料夾）後面。只允許資料夾或文件；不行回傳 (None, 原因)。"""
     p = action.get("open", "")

@@ -8,7 +8,8 @@ Yeep Hub 打開時、視窗回到前面時讀一次（不連網、不輪詢；�
     "updated": "2026-12-14T09:30:00",          可省略（用檔案的修改時間）
     "items": [{"label": "本月支出", "value": "NT$12,340"},
               {"label": "預算剩", "value": "32%", "tone": "warn"}],     tone：good / warn / bad / info（可省略）
-    "line": "最近一次分析：P038_RT.db（1D）"     一行說明（可省略）
+    "line": "最近一次分析：P038_RT.db（1D）",    一行說明（可省略）
+    "context": {"sample": "P038"}               外掛按鈕的 {sample} 會換成這個（v0.8.0；可省略）
   }
 
 最多 6 個 items；label 12 字、value 24 字、line 80 字，超過截掉。7 天沒更新的會標「舊資料」。
@@ -18,12 +19,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 
 MAX_BYTES = 64 * 1024
 STALE_DAYS = 7
 TONES = {"good", "warn", "bad", "info"}
+CTX_KEY = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 
 
 def default_dir():
@@ -62,11 +65,17 @@ def parse(data, mtime=None, now=None):
         if len(items) >= 6:
             break
     line = data.get("line") if isinstance(data.get("line"), str) else ""
-    if not items and not line:
+    ctx = {}
+    for k, v in (data.get("context") or {}).items() if isinstance(data.get("context"), dict) else []:
+        if isinstance(k, str) and CTX_KEY.match(k) and isinstance(v, (str, int, float)) and not isinstance(v, bool):
+            ctx[k] = str(v).strip()[:80]
+        if len(ctx) >= 8:
+            break
+    if not items and not line and not ctx:
         return None
     updated = _ts(data.get("updated")) or mtime
     now = now or time.time()
-    return {"updated": updated, "items": items, "line": line.strip()[:80],
+    return {"updated": updated, "items": items, "line": line.strip()[:80], "context": ctx,
             "stale": bool(updated and now - updated > STALE_DAYS * 86400)}
 
 
@@ -120,7 +129,7 @@ def _item(it):
     return out
 
 
-def write(app_id, items, line="", base=None, now=None):
+def write(app_id, items, line="", base=None, now=None, context=None):
     """給各軟體用的範例：寫一份即時數據（先寫暫存再換名，不會讀到寫一半的）。"""
     d = base or default_dir()
     os.makedirs(d, exist_ok=True)
@@ -128,6 +137,8 @@ def write(app_id, items, line="", base=None, now=None):
     data = {"updated": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now or time.time())),
             "items": [_item(it) for it in items],
             "line": line}
+    if context:
+        data["context"] = dict(context)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)

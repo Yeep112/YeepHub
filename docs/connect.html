@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>接上 Yeep Hub</title>
+<meta name="description" content="讓你的軟體接上 Yeep Hub：yeep.json、卡片上的即時數據、外掛。">
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="top">
+    <img src="icon-180.png" alt="" class="logo" width="44" height="44">
+    <div>
+      <h1>接上 Yeep Hub</h1>
+      <p id="tagline">yeep.json、卡片上的即時數據、外掛：怎麼寫、放哪裡</p>
+    </div>
+  </div>
+  <p><a class="btn secondary on-hero" href="./">← 回到軟體清單</a></p>
+</header>
+<main id="connect" class="stack" aria-live="polite"><p class="note">讀取中…</p></main>
+<footer class="muted">
+  <p>完整說明（給軟體作者）：GitHub 上 YeepHub 的 docs/integration.md。這個網站不需要帳號、不收集任何資料。</p>
+</footer>
+<script src="app.js"></script>
+<script>YeepSite.startConnect();</script>
+</body>
+</html>

@@ -509,6 +509,11 @@ class Card(tk.Frame):
         self.title_lbl = tk.Label(head, text=title, font=self.f.h2, bg=S, fg=self.t["text"], anchor="w",
                                   justify="left")
         self.title_lbl.grid(row=0, column=1, sticky="w")
+        for w in (head, self.title_lbl, self.icon_lbl):          # 按住名字拖到別張卡片上：換位置（v0.8.0）
+            w.bind("<ButtonPress-1>", lambda e: win.drag_start(self, e), add="+")
+            w.bind("<B1-Motion>", win.drag_move, add="+")
+            w.bind("<ButtonRelease-1>", win.drag_end, add="+")
+        self.title_lbl.configure(cursor="fleur")
         self.pin_btn = Btn(head, win, "☆", command=self.on_pin, kind="ghost", font=self.f.h3)
         self.pin_btn.configure(padx=6, pady=0)
         self.pin_btn.grid(row=0, column=2, sticky="ne")
@@ -880,8 +885,19 @@ class Card(tk.Frame):
                 b = self.actions.add(Btn(self.actions, self.win, "安裝到…", command=self.on_install_new))
                 if not pub or self.busy:
                     b.state(["disabled"])
+        ctx = None
         for a in self.win.hub.actions(app):            # yeep.json 和外掛加的按鈕（v0.7.0）
-            b = Btn(self.actions, self.win, ("↗ " if a.get("url") else "▤ ") + a["label"], kind="chip",
+            label = a["label"]
+            if "{" in label:                            # {sample} 這種：顯示現在的值（v0.8.0）
+                from . import plugins as PL
+                ctx = ctx if ctx is not None else self.win.hub.action_context(app)
+                try:
+                    shown, miss = PL.fill({"label": label}, ctx)
+                    label = shown["label"] if not miss else PL.PLACEHOLDER.sub(
+                        lambda m: CTX_NAMES.get(m.group(1), m.group(1)), label)
+                except PL.PluginError:
+                    pass
+            b = Btn(self.actions, self.win, ("↗ " if a.get("url") else "▤ ") + label, kind="chip",
                     command=lambda a=a: self.win.run_action(self, a))
             self.actions.add(b)
         if v["website_only"]:
@@ -1126,6 +1142,8 @@ class Card(tk.Frame):
         if self.app.get("repo"):
             items += [None, ("在 GitHub 上看", lambda: webbrowser.open(f"https://github.com/{self.app['repo']}"))]
         items.append(("這個軟體的動態", lambda: self.win.open_activity(self.app["id"])))
+        items += [None, ("往前移一格（自訂順序）", lambda: self.win.nudge_card(self.app["id"], -1)),
+                  ("往後移一格（自訂順序）", lambda: self.win.nudge_card(self.app["id"], 1))]
         if self.app.get("local"):
             items += [None, ("拿掉這張卡片（資料夾裡的東西不動）", self.on_remove_local)]
         return items
@@ -1770,9 +1788,32 @@ class HubWindow:
         local = os.path.join(ROOT, "docs", "integration.md")
         open_path(local) if os.path.isfile(local) else webbrowser.open(self.DEV_HELP)
 
-    def run_action(self, card, a):
-        """卡片上 yeep.json／外掛的按鈕：只打開網址、資料夾、文件（不執行程式，見 plugins.py）。"""
+    def run_action(self, card, a, ask=None):
+        """卡片上 yeep.json／外掛的按鈕：只打開網址、資料夾、文件（不執行程式，見 plugins.py）。
+        有 {sample} 這種：用軟體即時數據的 context（例如 Magic Tool 現在選的樣品），沒有就問你（記住）。"""
         from . import plugins
+        keys = plugins.placeholders(a)
+        if keys:
+            ctx = self.hub.action_context(card.app)
+            asked = {}
+            for k in keys:
+                if not ctx.get(k):
+                    name = CTX_NAMES.get(k, k)
+                    v = (ask or ask_text)(self, f"{name}？", f"「{a['label']}」要用{name}（例如 P038）。下次會記住。",
+                                         (self.hub.store.section("ui").get("ctx_last") or {}).get(k, ""), max_len=80)
+                    if not v:
+                        return False
+                    asked[k] = v.strip()
+            ctx.update(asked)
+            try:
+                a, missing = plugins.fill(a, ctx)
+            except plugins.PluginError as e:
+                card.say(str(e), error=True)
+                return False
+            if missing:
+                return False
+            if asked:
+                self.hub.remember_context(asked)
         if a.get("url"):
             webbrowser.open(a["url"])
             return True
@@ -2033,6 +2074,17 @@ class HubWindow:
             issues = []
         self._health_cache = (time.time(), issues)
         return issues
+
+    def weekly_hello(self, now=None):
+        """新的一週第一次打開 Yeep Hub：動態島顯示上週回顧（一週一次；專注模式不跳）。"""
+        start = self.hub.week_start(now)
+        if float(self.hub.ui_get("week_seen", 0) or 0) >= start:
+            return None
+        self.hub.ui_set("week_seen", start)
+        text = self.hub.weekly_text(now, weeks_ago=1)
+        if text:
+            self.show_flash("上週回顧：" + text, secs=10)
+        return text
 
     def discover(self):
         def done(_c, added, err):
@@ -2335,7 +2387,75 @@ class HubWindow:
         order = {a["id"]: i for i, a in enumerate(apps)}
         if self.sort == "name":
             return sorted(apps, key=lambda a: a["name"].lower())
+        if self.sort == "custom":
+            custom = {aid: i for i, aid in enumerate(self.hub.custom_order())}
+            return sorted(apps, key=lambda a: (custom.get(a["id"], len(custom) + order[a["id"]]),))
         return sorted(apps, key=lambda a: (-self.hub.open_count(a["id"]), order[a["id"]]))
+
+    # ---- 卡片拖曳換位置（v0.8.0，學 Homarr）：按住卡片的名字拖到別張卡片上放開 ----
+    def drag_start(self, card, e):
+        self._drag = {"card": card, "x": e.x_root, "y": e.y_root, "moving": False, "target": None}
+
+    def drag_move(self, e):
+        d = getattr(self, "_drag", None)
+        if not d:
+            return
+        if not d["moving"] and abs(e.x_root - d["x"]) + abs(e.y_root - d["y"]) < 10:
+            return
+        d["moving"] = True
+        d["card"].configure(highlightbackground=self.t["owner"], highlightthickness=2)
+        target = self.card_at(e.x_root, e.y_root)
+        if d["target"] is not None and d["target"] is not target:
+            try:
+                d["target"].configure(highlightbackground=self.t["border"], highlightthickness=1)
+            except tk.TclError:
+                pass
+        d["target"] = target if target is not d["card"] else None
+        if d["target"] is not None:
+            d["target"].configure(highlightbackground=self.t["accent"], highlightthickness=3)
+        self.status.configure(text=f"放開就把 {d['card'].app['name']} 放到"
+                                   + (f" {d['target'].app['name']} 前面" if d["target"] else "原處"))
+
+    def drag_end(self, e):
+        d, self._drag = getattr(self, "_drag", None), None
+        if not d or not d["moving"]:
+            return False
+        for c in (d["card"], d["target"]):
+            if c is not None:
+                try:
+                    c.configure(highlightbackground=self.t["border"], highlightthickness=1)
+                except tk.TclError:
+                    pass
+        self.show_status(self.errors)
+        target = d["target"] or self.card_at(e.x_root, e.y_root)
+        if target is None or target is d["card"]:
+            return False
+        self.move_card(d["card"].app["id"], target.app["id"])
+        return True
+
+    def move_card(self, aid, before_id=None):
+        self.hub.move_card(aid, before_id)
+        self.sort = "custom"
+        self.layout()
+        self.show_flash("已改成自訂順序（篩選那一排的「排序」可以換回來）")
+
+    def nudge_card(self, aid, delta):
+        """鍵盤也能換位置：在現在看到的順序裡往前／往後一格。"""
+        seq = [a["id"] for _g, _l, apps in self.groups()[0] for a in apps]
+        if aid not in seq:
+            return
+        i = seq.index(aid)
+        j = max(0, min(len(seq) - 1, i + delta))
+        if i == j:
+            return
+        before = seq[j] if delta < 0 else (seq[j + 1] if j + 1 < len(seq) else None)
+        self.move_card(aid, before)
+
+    def card_at(self, x, y):
+        w = self.root.winfo_containing(x, y)
+        while w is not None and not isinstance(w, Card):
+            w = getattr(w, "master", None)
+        return w
 
     def groups(self):
         """[(組的 id, 組名, [軟體])]：照 apps.json 的 groups，沒分組的放「其他」（釘選的在最上面的「常用」列）。"""
@@ -2492,7 +2612,7 @@ class HubWindow:
             self.filters.add(Btn(self.filters, self, f"{name}　{counts[key]}",
                                  kind="chip_on" if self.filter == key else "chip",
                                  command=lambda k=key: self.set_filter(k)))
-        self.filters.add(Btn(self.filters, self, "排序：常用的在前" if self.sort == "used" else "排序：名稱",
+        self.filters.add(Btn(self.filters, self, dict(self.SORTS).get(self.sort, "排序：常用的在前"),
                              kind="chip", command=self.toggle_sort))
         self.filters.add(Btn(self.filters, self, "☰ 版本紀錄", kind="chip", command=self.open_versions))
         issues = self.health_issues()
@@ -2507,8 +2627,11 @@ class HubWindow:
         self.filter = key
         self.layout()
 
+    SORTS = (("used", "排序：常用的在前"), ("name", "排序：名稱"), ("custom", "排序：自訂（拖曳卡片）"))
+
     def toggle_sort(self):
-        self.sort = "name" if self.sort == "used" else "used"
+        keys = [k for k, _n in self.SORTS]
+        self.sort = keys[(keys.index(self.sort) + 1) % len(keys)] if self.sort in keys else "used"
         self.hub.ui_set("sort", self.sort)
         self.layout()
 
@@ -2642,6 +2765,7 @@ class HubWindow:
             {"text": "整理空間", "keys": "clean 清理 暫存 空間 cleanup", "hint": "", "run": self.do_housekeep},
             {"text": "加入既有資料夾…", "keys": "add folder yeep.json 加入 資料夾 locate", "hint": "", "run": self.on_add_folder},
             {"text": "動態", "keys": "activity history timeline 動態 紀錄 發生", "hint": "", "run": self.open_activity},
+            {"text": "本週回顧", "keys": "weekly review week 週 回顧 統計", "hint": "", "run": self.open_activity},
             {"text": "體檢", "keys": "health doctor check 體檢 問題 健康", "hint": "", "run": self.open_health},
             {"text": "迷你列", "keys": "mini dock bar 迷你 邊緣 小工具列", "hint": "", "run": self.open_minibar},
             {"text": "外掛…", "keys": "plugin extension 外掛 擴充", "hint": "", "run": self.open_plugins},
@@ -2956,6 +3080,7 @@ def columns_for(avail, compact):
     return max(1, min(MAX_COLS, (avail + GAP) // (min_w + GAP)))
 
 
+CTX_NAMES = {"sample": "樣品編號", "run": "量測編號", "project": "專案", "date": "日期", "user": "使用者"}
 PERM_TEXT = {"read": "只能看", "ask": "可以操作（每次先問我）", "write": "可以操作（不用問）"}
 AI_TOOL_TEXT = {"get_state": "看畫面", "get_app": "看軟體詳細資料", "get_receive_log": "看收更新紀錄",
                 "get_open_log": "看開啟紀錄", "check_updates": "檢查更新", "open_app": "開啟",
@@ -3562,19 +3687,35 @@ class ActivityDialog(_Dialog):
                                command=lambda a=a: self.show(a)))
         self.clear()
         evs = win.hub.events(aid)
+        r0 = 0
+        if not aid:
+            # 每週回顧（v0.8.0）
+            box = tk.Frame(self.inner, bg=t["info_bg"], padx=12, pady=10)
+            box.grid(row=0, column=0, sticky="ew", padx=8, pady=(4, 6))
+            box.columnconfigure(0, weight=1)
+            tk.Label(box, text="本週回顧", font=f.h3, fg=t["accent"], bg=t["info_bg"], anchor="w").grid(
+                row=0, column=0, sticky="w")
+            this, last = win.hub.weekly_text(), win.hub.weekly_text(weeks_ago=1)
+            self.week_lbl = tk.Label(box, text=this or "這週還沒有用過任何軟體", font=f.body, fg=t["text"],
+                                     bg=t["info_bg"], anchor="w", justify="left", wraplength=520)
+            self.week_lbl.grid(row=1, column=0, sticky="w", pady=(2, 0))
+            if last:
+                tk.Label(box, text="上週：" + last, font=f.small, fg=t["muted"], bg=t["info_bg"], anchor="w",
+                         justify="left", wraplength=520).grid(row=2, column=0, sticky="w", pady=(4, 0))
+            r0 = 1
         if not evs:
             tk.Label(self.inner, text="還沒有動態。打開、更新、收更新、整理空間之後，這裡會一天一天記下來（只存在這台電腦）。",
                      font=f.body, fg=t["muted"], bg=t["surface"], wraplength=520, justify="left").grid(
-                row=0, column=0, sticky="ew", padx=8, pady=12)
+                row=r0, column=0, sticky="ew", padx=8, pady=12)
             return 0
-        r, day = 0, None
+        r, day = r0, None
         for e in evs[:200]:
             d = _day(e.get("t"))
             if d != day:
                 day = d
                 today = _day(time.time())
                 tk.Label(self.inner, text="今天" if d == today else d, font=f.h3, fg=t["sub"], bg=t["surface"],
-                         anchor="w").grid(row=r, column=0, sticky="ew", padx=8, pady=(10 if r else 2, 2))
+                         anchor="w").grid(row=r, column=0, sticky="ew", padx=8, pady=(10 if r > r0 else 2, 2))
                 r += 1
             fr = tk.Frame(self.inner, bg=t["surface"])
             fr.grid(row=r, column=0, sticky="ew", padx=8)
@@ -3716,15 +3857,20 @@ class PluginsDialog(_Dialog):
 
 
 class MiniBar:
-    """迷你列（v0.7.0，學 Command Palette 的 Dock）：主視窗收起來，螢幕右邊一條細細的工具列，只放常用的軟體和狀態。
-    滑鼠碰到才展開，離開就縮回一條線；點圖示打開軟體，點最上面的 ▣ 回到完整的 Yeep Hub。"""
+    """迷你列（v0.7.0，學 Command Palette 的 Dock）：主視窗收起來，螢幕邊一條細細的工具列，只放常用的軟體和狀態。
+    滑鼠碰到才展開，離開就縮回一條線；點圖示打開軟體，點最上面的 ▣ 回到完整的 Yeep Hub。
+    v0.8.0：可以貼左邊或右邊（右鍵選單）、拖上面的 ⋮⋮ 上下移、拖下面的 ═ 改高度；位置記在 ui.minibar，下次打開還在原處。"""
 
     THIN = 6
     WIDE = 64
+    MIN_H = 160
 
-    def __init__(self, win, side="right"):
-        self.win, self.side = win, side
+    def __init__(self, win, side=None):
+        self.win = win
         t = win.t
+        saved = dict(win.hub.ui_get("minibar") or {})
+        self.side = side or (saved.get("side") if saved.get("side") in ("left", "right") else "right")
+        self.y, self.h = saved.get("y"), saved.get("h")
         self.top = top = tk.Toplevel(win.root, bg=t["grad"][0])
         top.title(f"{win.hub.name} 迷你列")
         try:
@@ -3734,11 +3880,14 @@ class MiniBar:
             pass
         self.expanded = True
         self._job = None
+        self._drag = None
         self.frame = tk.Frame(top, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"])
         self.frame.pack(fill="both", expand=True)
         self.strip = tk.Frame(top, bg=t["accent"], width=self.THIN)
         top.bind("<Enter>", lambda e: self.expand())
         top.bind("<Leave>", self._on_leave)
+        top.bind("<Button-3>", self.on_menu)
+        top.bind("<Button-2>", self.on_menu)
         self.build()
         self.expand()
         self._job = top.after(2500, self.collapse)          # 一開始展開給你看，2.5 秒後縮成一條線
@@ -3760,8 +3909,13 @@ class MiniBar:
         win, t = self.win, self.win.t
         for w in self.frame.winfo_children():
             w.destroy()
+        grip = tk.Label(self.frame, text="⋮⋮", font=win.f.small, fg=t["muted"], bg=t["surface"], cursor="fleur")
+        grip.pack(fill="x", pady=(4, 0))
+        grip.bind("<ButtonPress-1>", lambda e: self.drag_start(e, "move"))
+        grip.bind("<B1-Motion>", self.drag_move)
+        grip.bind("<ButtonRelease-1>", self.drag_end)
         home = tk.Label(self.frame, text="▣", font=win.f.h2, fg=t["accent"], bg=t["surface"], cursor="hand2")
-        home.pack(pady=(8, 4))
+        home.pack(pady=(2, 4))
         home.bind("<ButtonRelease-1>", lambda e: win.close_minibar())
         self.tiles = []
         for aid in self.items():
@@ -3782,17 +3936,80 @@ class MiniBar:
                             fg=t["warn"] if n_up else t["good"], bg=t["surface"])
         self.dot.pack(pady=(6, 2))
         self.tip = tk.Label(self.frame, text="", font=win.f.small, fg=t["muted"], bg=t["surface"], wraplength=self.WIDE - 6)
-        self.tip.pack(pady=(0, 8))
+        self.tip.pack(pady=(0, 2))
+        size = tk.Label(self.frame, text="═", font=win.f.small, fg=t["muted"], bg=t["surface"], cursor="sb_v_double_arrow")
+        size.pack(side="bottom", fill="x", pady=(0, 2))
+        size.bind("<ButtonPress-1>", lambda e: self.drag_start(e, "size"))
+        size.bind("<B1-Motion>", self.drag_move)
+        size.bind("<ButtonRelease-1>", self.drag_end)
         self.place()
 
-    def place(self):
+    def geometry(self):
+        """(寬, 高, x, y)：高度、位置不會超出螢幕。"""
         top = self.top
-        top.update_idletasks()
         sw, sh = top.winfo_screenwidth(), top.winfo_screenheight()
-        h = min(sh - 80, max(220, self.frame.winfo_reqheight()))
+        need = max(self.MIN_H, self.frame.winfo_reqheight())
+        h = int(self.h) if self.h else min(sh - 80, need)
+        h = max(self.MIN_H, min(sh - 20, h))
+        y = int(self.y) if self.y is not None else (sh - h) // 2
+        y = max(0, min(sh - h, y))
         w = self.WIDE if self.expanded else self.THIN
         x = sw - w if self.side == "right" else 0
-        top.geometry(f"{w}x{h}+{x}+{max(0, (sh - h) // 2)}")
+        return w, h, x, y
+
+    def place(self):
+        self.top.update_idletasks()
+        w, h, x, y = self.geometry()
+        self.top.geometry(f"{w}x{h}+{x}+{y}")
+
+    def save(self):
+        _w, h, _x, y = self.geometry()
+        self.win.hub.ui_set("minibar", {"side": self.side, "y": y, "h": h})
+
+    def set_side(self, side):
+        self.side = side
+        self.place()
+        self.save()
+
+    def drag_start(self, e, kind):
+        self._cancel()
+        _w, h, _x, y = self.geometry()
+        self.y, self.h = y, h            # 從現在的位置開始改（改高度時上緣不動）
+        self._drag = (kind, e.y_root, y, h)
+
+    def drag_move(self, e):
+        if not self._drag:
+            return
+        kind, y0, top0, h0 = self._drag
+        dy = e.y_root - y0
+        if kind == "move":
+            self.y = top0 + dy
+        else:
+            self.h = max(self.MIN_H, h0 + dy)
+        self.place()
+
+    def drag_end(self, e=None):
+        if self._drag:
+            self._drag = None
+            self.save()
+
+    def on_menu(self, e=None):
+        m = tk.Menu(self.top, tearoff=0)
+        m.add_command(label="貼在右邊" if self.side == "left" else "貼在左邊",
+                      command=lambda: self.set_side("right" if self.side == "left" else "left"))
+        m.add_command(label="高度和位置回到預設", command=self.reset)
+        m.add_separator()
+        m.add_command(label="回到完整的 Yeep Hub", command=self.win.close_minibar)
+        try:
+            m.tk_popup(e.x_root if e else self.top.winfo_rootx(), e.y_root if e else self.top.winfo_rooty())
+        finally:
+            m.grab_release()
+        return "break"
+
+    def reset(self):
+        self.y = self.h = None
+        self.place()
+        self.win.hub.ui_set("minibar", {"side": self.side})
 
     def expand(self):
         self._cancel()
@@ -3804,6 +4021,8 @@ class MiniBar:
 
     def collapse(self):
         self._cancel()                  # 直接呼叫時把排著的那次也取消（第 13 條）
+        if self._drag:
+            return
         if self.expanded:
             self.expanded = False
             self.frame.pack_forget()
@@ -3812,6 +4031,8 @@ class MiniBar:
 
     def _on_leave(self, e=None):
         self._cancel()
+        if self._drag:
+            return
         try:
             self._job = self.top.after(700, self.collapse)
         except tk.TclError:
@@ -3835,7 +4056,6 @@ class MiniBar:
             self.top.destroy()
         except tk.TclError:
             pass
-
 
 def ask_running(win, name):
     """軟體正開著：關掉並更新 / 下次開啟時更新 / 取消。回傳 "close" / "next" / None。"""
@@ -3925,6 +4145,7 @@ def main(argv=None, hub=None):
     if hub.housekeep_due():              # 定期整理空間：打開時、離上次超過一天才做（v0.6.0）
         root.after(1500, lambda: win.do_housekeep(auto=True))
     root.after(2500, win.discover)          # 旁邊有新的 yeep.json 軟體就自動加進來（v0.7.0；只看一層，很快）
+    root.after(4000, win.weekly_hello)      # 新的一週第一次打開：動態島說一句上週回顧（v0.8.0）
     root.mainloop()
     return 0
 

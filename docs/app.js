@@ -230,6 +230,67 @@
     });
   }
 
+  // ---- 「接上 Yeep Hub」說明頁（v0.8.0；connect.html）----
+  // 跟 Python 的 localapps.example() 一樣：apps.json 的一個軟體 → yeep.json 的樣子
+  function yeepJsonExample(app) {
+    var out = { yeep: 1, id: app.id, name: app.name };
+    ["tagline", "color", "group", "repo"].forEach(function (k) { if (app[k]) out[k] = app[k]; });
+    out.launch = ((app.install || {}).launch || []).slice();
+    var probes = (app.install || {}).version_probe || [];
+    if (probes.length) {
+      var v = {};
+      ["file", "json", "regex"].forEach(function (k) { if (probes[0][k] != null) v[k] = probes[0][k]; });
+      out.version = v;
+    }
+    return out;
+  }
+
+  var STATUS_EXAMPLE = { updated: "2026-12-14T09:30:00",
+    items: [{ label: "本月支出", value: "NT$12,340" }, { label: "預算剩", value: "32%", tone: "warn" }],
+    line: "最近一次分析：P038_RT.db（1D）", context: { sample: "P038" } };
+  var PLUGIN_EXAMPLE = { yeep_plugin: 1, name: "實驗室連結", "for": ["magictool"],
+    actions: [{ label: "儀器預約", url: "https://example.com/booking" },
+              { label: "量測資料夾（{sample}）", open: "D:\\Data\\{sample}" }] };
+
+  function code(obj) {
+    return '<pre class="code"><code>' + esc(JSON.stringify(obj, null, 2)) + "</code></pre>";
+  }
+
+  function renderConnect(cfg) {
+    var apps = (cfg.apps || []).map(function (a) {
+      return "<details><summary>" + esc(a.name) + "</summary><p class=\"note\">放在 " + esc(a.repo) +
+        " 的最上層，檔名 yeep.json：</p>" + code(yeepJsonExample(a)) + "</details>";
+    }).join("");
+    return [
+      "<section class=\"card\"><h2>三種接法（都不用改 Yeep Hub）</h2>",
+      "<ul><li><b>yeep.json</b>：放在軟體資料夾最上層，Yeep Hub 就認得它（自己寫的程式也可以加一張卡片）。</li>",
+      "<li><b>即時數據</b>：軟體把幾個數字寫進 <code>%LOCALAPPDATA%\\Yeep\\status\\&lt;id&gt;.json</code>，卡片上就看得到（離線也可以）。</li>",
+      "<li><b>外掛</b>：一個 JSON 幫卡片加按鈕（網址、資料夾、文件）。</li></ul>",
+      "<p class=\"note\">這三種都只能「宣告」：按鈕只能打開 https 網址、資料夾、文件，不能執行程式、不能刪檔。</p></section>",
+      "<section class=\"card\"><h2>yeep.json</h2><p class=\"note\">一定要有 yeep、id、name、launch；路徑都相對於那個資料夾。" +
+        "加進 Yeep Hub：「⋯」→「加入既有資料夾」，或放在已經裝好的軟體旁邊（打開時會自動找到）。</p>",
+      code({ yeep: 1, id: "sample-tool", name: "樣品工具", tagline: "一句話說明", icon: "icon.png", launch: ["run.bat"],
+             version: { file: "release.json", json: "version" },
+             actions: [{ label: "使用說明", open: "docs/說明.pdf" }] }),
+      "</section>",
+      "<section class=\"card\"><h2>即時數據</h2><p class=\"note\">最多 6 個 items；tone 可以是 good、warn、bad、info；" +
+        "context 給外掛按鈕的 {sample} 用。7 天沒更新的會標「舊資料」。</p>", code(STATUS_EXAMPLE), "</section>",
+      "<section class=\"card\"><h2>外掛</h2><p class=\"note\">放在 Yeep Hub 資料夾的 plugins\\。open 要寫完整路徑；" +
+        "{sample} 會換成那個軟體現在選的樣品（沒有就問你一次、記住）。</p>", code(PLUGIN_EXAMPLE), "</section>",
+      "<section class=\"card\"><h2>每個軟體的 yeep.json</h2>", apps, "</section>"
+    ].join("");
+  }
+
+  function startConnect() {
+    var doc = root.document;
+    var box = doc.getElementById("connect");
+    return getJson("apps.json").then(function (cfg) {
+      box.innerHTML = renderConnect(cfg);
+    }).catch(function (e) {
+      box.innerHTML = "<p class=\"note\">讀不到軟體清單（" + esc(e.message) + "）。有網路後重新整理。</p>";
+    });
+  }
+
   function start(force) {
     var doc = root.document;
     var appsBox = doc.getElementById("apps"), status = doc.getElementById("status");
@@ -305,7 +366,8 @@
   var api = { esc: esc, safeUrl: safeUrl, assetUrl: assetUrl, groupsOf: groupsOf, renderAll: renderAll, matches: matches, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
               normalizeReleaseJson: normalizeReleaseJson, normalizeReleases: normalizeReleases,
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
-              fmtBytes: fmtBytes, start: start };
+              fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
+              startConnect: startConnect };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

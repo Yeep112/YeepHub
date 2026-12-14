@@ -79,6 +79,67 @@ def _extra_start(data):
     return pos if pos <= len(data) else None
 
 
+def _cstr(data, pos, wide=False):
+    if wide:
+        end = pos
+        while end + 1 < len(data) and data[end:end + 2] != b"\x00\x00":
+            end += 2
+        return data[pos:end].decode("utf-16-le", "replace")
+    end = data.find(b"\x00", pos)
+    raw = data[pos:end if end >= 0 else len(data)]
+    for enc in ("mbcs", "cp950", "latin-1"):
+        try:
+            return raw.decode(enc)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return raw.decode("latin-1")
+
+
+def target_of(data):
+    """.lnk 的內容 → 它指到的檔案的完整路徑（v0.8.0 體檢用）；讀不到回傳 None。
+    先看 LinkInfo 的本機路徑（有 Unicode 的用 Unicode），沒有再用「工作資料夾」。"""
+    try:
+        if len(data) < 0x4C or struct.unpack_from("<I", data, 0)[0] != 0x4C:
+            return None
+        flags = struct.unpack_from("<I", data, 0x14)[0]
+        pos = 0x4C
+        if flags & 0x1:
+            pos += 2 + struct.unpack_from("<H", data, pos)[0]
+        if flags & 0x2:
+            li = pos
+            size, hsize, liflags, _vol, base, _net, suffix = struct.unpack_from("<7I", data, li)
+            if liflags & 0x1:
+                path = None
+                if hsize >= 0x24:
+                    ubase = struct.unpack_from("<I", data, li + 0x1C)[0]
+                    if ubase:
+                        path = _cstr(data, li + ubase, wide=True)
+                if not path and base:
+                    path = _cstr(data, li + base) + (_cstr(data, li + suffix) if suffix else "")
+                if path:
+                    return path
+            pos += size
+        unit = 2 if flags & 0x80 else 1
+        strings = {}
+        for bit in (0x4, 0x8, 0x10, 0x20, 0x40):
+            if flags & bit:
+                n = struct.unpack_from("<H", data, pos)[0]
+                raw = data[pos + 2: pos + 2 + unit * n]
+                strings[bit] = raw.decode("utf-16-le" if unit == 2 else "latin-1", "replace")
+                pos += 2 + unit * n
+        return strings.get(0x10) or None
+    except (struct.error, IndexError):
+        return None
+
+
+def read_target(path):
+    try:
+        with open(path, "rb") as f:
+            return target_of(f.read(256 * 1024))
+    except OSError:
+        return None
+
+
 def app_id_of(data):
     """.lnk 檔的內容 → 它的工作列身分（沒有就是 ""）。看不懂的檔案也回傳 ""。"""
     try:

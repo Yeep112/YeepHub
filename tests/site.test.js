@@ -131,3 +131,19 @@ test("group names come from apps.json", () => {
   assert.ok(labels.includes("量測與分析"), labels.join());
   assert.ok(!labels.some((l) => l === undefined || l === "undefined"));
 });
+
+test("connect page: yeep.json examples match the repo's own and are escaped", () => {
+  const mine = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "yeep.json"), "utf8"));
+  assert.deepStrictEqual(S.yeepJsonExample(app("yeephub")), mine);
+  cfg.apps.forEach((a) => {
+    const ex = S.yeepJsonExample(a);
+    assert.strictEqual(ex.yeep, 1);
+    assert.ok(ex.id && ex.name && ex.launch.length, a.id);
+  });
+  const evil = JSON.parse(JSON.stringify(cfg));
+  evil.apps[0].name = "<script>alert(1)</script>";
+  const html = S.renderConnect(evil);
+  assert.ok(!html.includes("<script>alert"));
+  assert.ok(html.includes("&lt;script&gt;"));
+  assert.ok(html.includes("yeep.json"));
+});

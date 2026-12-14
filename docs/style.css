@@ -58,3 +58,7 @@ details h3 { font-size: .95rem; margin: 8px 0 0; }
 .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font: inherit;
         text-decoration: underline; }
 footer { margin-top: 24px; font-size: .9rem; }
+.stack { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.code { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-x: auto;
+        font-size: .85rem; line-height: 1.45; margin: 4px 0; }
+.btn.on-hero { color: #fff; border-color: rgba(255,255,255,.7); }
