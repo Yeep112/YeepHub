@@ -107,7 +107,7 @@ def decode_line(raw):
         return raw.decode("utf-8")
     except UnicodeDecodeError:
         pass
-    for enc in ("mbcs", "cp950"):
+    for enc in ("cp950", "mbcs"):          # 先 cp950（繁中 Windows）；英文 Windows 的 mbcs 是 cp1252，幾乎什麼都「讀得懂」，放後面
         try:
             return raw.decode(enc)
         except (UnicodeDecodeError, LookupError):

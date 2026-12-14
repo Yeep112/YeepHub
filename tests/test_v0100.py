@@ -167,6 +167,9 @@ class V0100GuiTest(unittest.TestCase):
         card.queue_fit()
         self.assertIsNone(card._fit_job)                   # 換行、換截圖先記著
         self.assertIn(("fit", id(card)), win._deferred)
+        if win._layout_job:                                # Mac：開視窗時排著的那一次還沒跑
+            self.root.after_cancel(win._layout_job)
+            win._layout_job = None
         win._queue_layout()
         self.assertIn("layout", win._deferred)
         win.settle()
