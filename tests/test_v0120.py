@@ -204,14 +204,14 @@ class GuiV0120Test(unittest.TestCase):
             return True, 5.0
         hub.receive = receive
         hub.receive_in_background = lambda aid, platform=None, confirmed=True: (True, "")
-        asked = []
+        asked, texts = [], []
+        say = card.say
+        card.say = lambda text, error=False: (texts.append(text), say(text, error))[1]   # 記下卡片上出現過的每一句（不靠什麼時候看）
         with mock.patch.object(self.gui.messagebox, "askokcancel", side_effect=lambda *a, **k: asked.append(a[1]) or True):
             win.start_receive(card)
             end = time.time() + 6
-            texts = []
-            while time.time() < end and not (texts and "收更新完成" in texts[-1]):
+            while time.time() < end and not any("收更新完成" in t for t in texts):
                 self.gui._pump(self.root, 1)
-                texts.append(card.msg.cget("text"))
                 time.sleep(0.02)
         self.assertIn("在背景收", asked[0])
         self.assertEqual(calls, [True])
