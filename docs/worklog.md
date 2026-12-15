@@ -24,6 +24,8 @@
   期望這三個「要開視窗問」。使用者收了 LowTempAnalysis v2.53.0、Inspectr v1.5.6、Notebook Launcher v1.2.3 之後，那些資料夾的收更新已經認得
   `YEEP_RECEIVE_CONFIRMED`（`owner.honors_confirm` 讀到真的檔）→ 可以在背景收 → 測試沒過。違反第 10 條（測試不能碰使用者真的東西）。
   改成這三個的 clone 換成暫存資料夾：沒有標記 → 開視窗；放了標記 → 可以背景收。用「D:\ 開頭的都認得」模擬使用者電腦跑過：改之前重現同一個錯、改之後過。
+- 雲端 Mac 第一次沒過：`test_v0120` 的 `test_background_receive_shows_progress` 假收更新印一行、睡 0.3 秒就結束；Mac 慢的時候那一行和結果擠在同一輪 `_poll`，
+  新的做法照設計丟掉最後一行 → 測試看不到。改成假收更新等卡片真的顯示那一行才結束（不靠睡多久）。
   使用者電腦是 **Python 3.14**（雲端是 3.9 和 windows-latest 的版本），之後雲端可以考慮多一台 3.14。
 
 ## v0.18.0（2026-12-15）— 共用外觀、「軟體間」清掉已拿走的／過期灰掉、Inspectr 和 Notebook 帶資料、Linux 排版自我測試不再 BadAlloc｜狀態：已推 pending

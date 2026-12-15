@@ -196,16 +196,20 @@ class GuiV0120Test(unittest.TestCase):
             calls.append(background)
             if on_line:
                 on_line("3/4 套用到你的資料夾並在你的電腦上測試…")
-                time.sleep(0.3)
+                # v0.19.0：進度併在一起畫，同一輪就收完的話最後那一行會丟掉（收完不跳回進度）。
+                # 以前睡 0.3 秒，雲端的 Mac 慢的時候進度和結果擠在同一輪；改成等卡片真的顯示了再結束
+                end = time.time() + 5
+                while "3/4" not in (card.recv_line or "") and time.time() < end:
+                    time.sleep(0.02)
             return True, 5.0
         hub.receive = receive
         hub.receive_in_background = lambda aid, platform=None, confirmed=True: (True, "")
         asked = []
         with mock.patch.object(self.gui.messagebox, "askokcancel", side_effect=lambda *a, **k: asked.append(a[1]) or True):
             win.start_receive(card)
-            end = time.time() + 2
+            end = time.time() + 6
             texts = []
-            while time.time() < end:
+            while time.time() < end and not (texts and "收更新完成" in texts[-1]):
                 self.gui._pump(self.root, 1)
                 texts.append(card.msg.cget("text"))
                 time.sleep(0.02)
