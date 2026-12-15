@@ -307,6 +307,7 @@
   {
    "id": "inspectr",
    "name": "Inspectr",
+   "accepts": ["db"],
    "tagline": "plottr-inspectr 的桌面啟動器（非官方）",
    "description": "把 plottr 的 plottr-inspectr 變成一般的桌面程式：雙擊打開、自己的圖示、拖 .db 進來就開。",
    "repo": "Yeep112/inspectr-launcher",
@@ -362,6 +363,7 @@
   {
    "id": "notebook",
    "name": "Notebook Launcher",
+   "accepts": ["notebook", "sample"],
    "tagline": "Jupyter Notebook 的桌面啟動器（非官方）",
    "description": "雙擊就打開 Jupyter Notebook，自動找到裝了 Jupyter 的 Python／conda 環境。",
    "repo": "Yeep112/notebook-launcher",

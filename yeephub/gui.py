@@ -763,6 +763,19 @@ class Flow(tk.Frame):
             self.configure(height=h)
 
 
+def tall_bg(widget, color):
+    """會長得很高的容器（捲動區裡面、分組）用的底色（v0.18.0）。
+    Linux（X11）的 Tk 畫 Frame 的底色時先開一張跟 Frame 一樣大的 pixmap，X 規定最大 32767：
+    軟體很多、150%、一欄時捲動區超過這個高度，整個程式就被 X 的 BadAlloc 關掉。X11 上改成不畫底色（看到的是後面同顏色的捲動區），
+    Windows、Mac 照舊畫（它們沒有這個限制，不畫底色反而可能留下殘影）。"""
+    try:
+        if widget.tk.call("tk", "windowingsystem") == "x11":
+            return ""
+    except tk.TclError:
+        pass
+    return color
+
+
 class ScrollFrame(tk.Frame):
     """直的放不下就能捲動（滑鼠滾輪也可以）。"""
 
@@ -770,7 +783,7 @@ class ScrollFrame(tk.Frame):
         super().__init__(master, bg=win.t["bg"])
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, bg=win.t["bg"])
         self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview, style="Hub.Vertical.TScrollbar")
-        self.inner = tk.Frame(self.canvas, bg=win.t["bg"])
+        self.inner = tk.Frame(self.canvas, bg=tall_bg(self.canvas, win.t["bg"]))
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.canvas.configure(yscrollcommand=self.bar.set)
         self.canvas.grid(row=0, column=0, sticky="nsew")
@@ -1037,7 +1050,11 @@ class Card(tk.Frame):
                     or w is self.title_lbl:
                 continue
             # 區塊左右的留白一樣寬：可用寬度 = 卡片寬 − 2 × 左邊的距離（再留一點邊）
+            # 卡片一時被撐得比欄寬還寬時（剛打開、還沒排好），量到的 x 會比欄寬還大 → 換行寬度變 100、整張卡片變成一條很高的字
+            # （v0.18.0：150% 時捲動區超過 X 視窗的上限 32767，Linux 直接 BadAlloc）：x 不合理就用預設的留白
             x = (w.winfo_rootx() - left) if w.winfo_ismapped() else PAD + 12
+            if not 0 <= x <= width // 3:
+                x = PAD + 12
             w.configure(wraplength=max(100, width - 2 * x - 12))
         for fl in [self.chips, self.actions] + [w for w in _descendants(self.body) if isinstance(w, Flow)]:
             fl.reflow()
@@ -2009,6 +2026,10 @@ class HubWindow:
     # ---- 建畫面（換主題時整個重建） ----
     def build(self):
         self.t = t = THEMES[self.theme]
+        try:                                     # v0.18.0：開著「其他軟體跟著 Yeep Hub 的外觀」→ 換外觀時一起寫共用設定（一樣就不寫）
+            self.hub.push_look(self.theme == "dark")
+        except Exception:  # noqa: BLE001
+            pass
         self._stop_header_anim()
         if self.island is not None:
             self.island.stop()
@@ -2705,10 +2726,32 @@ class HubWindow:
         for key, label in (("shelf_updates", "上面顯示「有新版」列"), ("shelf_recent", "上面顯示「最近開過」列")):
             var = self._shelf_vars[key] = tk.BooleanVar(self.root, value=bool(self.hub.ui_get(key, True)))
             m.add_checkbutton(label=label, variable=var, command=lambda k=key: self.toggle_shelf(k))
+        # v0.18.0：其他軟體（LowTempAnalysis、Magic Tool）跟著 Yeep Hub 的深色／淺色、字大小
+        m.add_separator()
+        self._share_var = tk.BooleanVar(self.root, value=self.hub.share_look_on())
+        m.add_checkbutton(label="其他軟體跟著 Yeep Hub 的深色／淺色", variable=self._share_var,
+                          command=self.toggle_share_look)
+        sub = tk.Menu(m, tearoff=0)
+        self._font_var = tk.DoubleVar(self.root, value=self.hub.share_font())
+        for val, name in self.hub.FONT_CHOICES:
+            sub.add_radiobutton(label=name, value=val, variable=self._font_var,
+                                command=lambda v=val: self.set_share_font(v))
+        m.add_cascade(label="其他軟體的字大小", menu=sub, state="normal" if self.hub.share_look_on() else "disabled")
         try:
             m.tk_popup(self.looks_btn.winfo_rootx(), self.looks_btn.winfo_rooty() + self.looks_btn.winfo_height())
         finally:
             m.grab_release()
+
+    def toggle_share_look(self):
+        on = self.hub.set_share_look(not self.hub.share_look_on(), dark=self.theme == "dark")
+        self.show_flash("LowTempAnalysis、Magic Tool 下次回到前面時跟著 Yeep Hub 的外觀" if on
+                        else "其他軟體回到自己的外觀設定")
+        return on
+
+    def set_share_font(self, val):
+        if self.hub.set_share_font(val, dark=self.theme == "dark"):
+            name = dict(self.hub.FONT_CHOICES).get(val, "")
+            self.show_flash(f"其他軟體的字大小：{name}")
 
     def toggle_shelf(self, key):
         self.hub.ui_set(key, not self.hub.ui_get(key, True))
@@ -2965,6 +3008,8 @@ class HubWindow:
              lambda on: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
             ("ai_auto", "AI 連線跟著 Yeep Hub 一起開", "只連這台電腦。", bool(hub.ui_get("ai_auto", False)),
              lambda on: (self.toggle_ai_auto(), bool(hub.ui_get("ai_auto", False)))[1]),
+            ("share_look", "其他軟體跟著 Yeep Hub 的外觀", "LowTempAnalysis、Magic Tool 的深色／淺色、字大小跟這裡一樣（字大小在「外觀」選）。",
+             self.hub.share_look_on(), lambda on: self.toggle_share_look()),
             ("reduce_motion", "減少動畫", "會動的圖片、卡片淡入都先停；舊電腦比較不卡。",
              bool(hub.ui_get("reduce_motion", False)), lambda on: self.toggle_motion()),
             ("shelf_updates", "上面顯示「有新版」列", "", bool(hub.ui_get("shelf_updates", True)),
@@ -3817,6 +3862,9 @@ class HubWindow:
         width = self.scroll.canvas.winfo_width()
         if width <= 1:
             width = self.root.winfo_width() - 20
+        if width < 100:
+            # 視窗還沒排好（寬度是 1）：不能算成 120，字會換行成一條很高的字（v0.18.0；150% 時捲動區超過 32767，Linux BadAlloc）
+            return int((MIN_ROW if self.compact else MIN_CARD) * self.ui_scale())
         cols = self._cols or self.columns()
         return max(120, (width - 2 * PAD - (cols - 1) * GAP) // cols)
 
@@ -4013,7 +4061,7 @@ class HubWindow:
         for gid, label, apps in groups:
             sec = self.sections.get(gid)
             if sec is None:
-                frame = tk.Frame(self.inner, bg=t["bg"])
+                frame = tk.Frame(self.inner, bg=tall_bg(self.inner, t["bg"]))
                 frame.columnconfigure(0, weight=1)
                 # 分組標題：點整列（或 Tab 過來按 Enter）收起／展開，記住上次的狀態（v0.15.0）
                 head = tk.Label(frame, font=self.f.h3, fg=t["sub"], bg=t["bg"], anchor="w", cursor="hand2",
@@ -4022,7 +4070,7 @@ class HubWindow:
                 head.grid(row=0, column=0, sticky="ew", pady=(6, 8))
                 for seq in ("<ButtonRelease-1>", "<Return>", "<space>"):
                     head.bind(seq, lambda e, g=gid: self.toggle_group(g))
-                grid = tk.Frame(frame, bg=t["bg"])
+                grid = tk.Frame(frame, bg=tall_bg(frame, t["bg"]))
                 grid.grid(row=1, column=0, sticky="ew")
                 sec = self.sections[gid] = {"frame": frame, "head": head, "grid": grid}
             shut = gid in closed
@@ -5167,7 +5215,8 @@ def columns_for(avail, compact, scale=1.0):
     return max(1, min(MAX_COLS, (avail + GAP) // (min_w + GAP)))
 
 
-CTX_NAMES = {"sample": "樣品編號", "run": "量測編號", "project": "專案", "date": "日期", "user": "使用者"}
+CTX_NAMES = {"sample": "樣品編號", "run": "量測編號", "project": "專案", "date": "日期", "user": "使用者",
+             "db": "資料庫", "notebook": "Notebook", "folder": "資料夾"}
 PERM_TEXT = {"read": "只能看", "ask": "可以操作（每次先問我）", "write": "可以操作（不用問）"}
 AI_TOOL_TEXT = {"get_state": "看畫面", "get_app": "看軟體詳細資料", "get_receive_log": "看收更新紀錄",
                 "get_open_log": "看開啟紀錄", "check_updates": "檢查更新", "open_app": "開啟",
@@ -6260,17 +6309,41 @@ class ActivityDialog(_Dialog):
                      wraplength=520, justify="left").grid(row=0, column=0, sticky="ew", padx=8, pady=12)
             return 0
         what = {"open": "帶資料打開", "updated": "新版發佈", "prefs": "外觀設定", "note": "一句話"}
-        for i, m in enumerate(rows):
+        # v0.18.0：「清掉已拿走的」（還沒人拿的留著）
+        n_taken = sum(1 for m in rows if m.get("taken"))
+        top = tk.Frame(self.inner, bg=t["surface"])
+        top.grid(row=0, column=0, sticky="ew", padx=4, pady=(2, 4))
+        top.columnconfigure(0, weight=1)
+        n_exp = sum(1 for m in rows if m.get("expired"))
+        tk.Label(top, text=f"{len(rows)} 筆：已收到 {n_taken}、還沒拿 {len(rows) - n_taken - n_exp}"
+                           + (f"、過期 {n_exp}" if n_exp else ""), font=f.small, fg=t["muted"], bg=t["surface"],
+                 anchor="w").grid(row=0, column=0, sticky="w")
+        self.clear_btn = Btn(top, win, f"清掉已拿走的（{n_taken}）", kind="secondary", command=self.forget_taken)
+        self.clear_btn.grid(row=0, column=1, sticky="e")
+        if not n_taken:
+            self.clear_btn.off("沒有已經拿走的訊息")
+        for i, m in enumerate(rows, start=1):
             fr = self.row_frame(i, t["surface2"])
             when = time.strftime("%m/%d %H:%M", time.localtime(float(m.get("sent") or 0)))
             tk.Label(fr, text=f"{when}　{m['from_name']} → {m['to_name']}：{what.get(m['kind'], m['kind'])}",
                      font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(row=0, column=1, sticky="w")
-            state = (f"已收到（{time.strftime('%H:%M', time.localtime(float(m['taken'])))}）" if m.get("taken")
-                     else f"{m['to_name']} 還沒拿（它打開或回到前面時才會收）")
+            if m.get("taken"):
+                state, color = f"已收到（{time.strftime('%H:%M', time.localtime(float(m['taken'])))}）", t["good"]
+            elif m.get("expired"):          # v0.18.0：7 天沒人拿，收件匣已經丟掉：灰色
+                state, color = f"過期了：{m['to_name']} 7 天都沒打開，這封已經丟掉", t["muted"]
+                for w in fr.winfo_children():
+                    w.configure(fg=t["muted"])
+            else:
+                state, color = f"{m['to_name']} 還沒拿（它打開或回到前面時才會收）", t["sub"]
             tk.Label(fr, text=(m.get("text") + "　·　" if m.get("text") else "") + state, font=f.small,
-                     fg=t["good"] if m.get("taken") else t["muted"], bg=t["surface2"], anchor="w", justify="left",
+                     fg=color, bg=t["surface2"], anchor="w", justify="left",
                      wraplength=int(480 * win.ui_scale())).grid(row=1, column=1, sticky="w")
         return len(rows)
+
+    def forget_taken(self):
+        n = self.win.hub.forget_taken_msgs()
+        self.show_msgs()
+        return n
 
     def _chips(self, aid):
         win = self.win

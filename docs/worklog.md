@@ -10,6 +10,23 @@
 
 ---
 
+## v0.18.0（2026-12-15）— 共用外觀、「軟體間」清掉已拿走的／過期灰掉、Inspectr 和 Notebook 帶資料、Linux 排版自我測試不再 BadAlloc｜狀態：已推 pending
+
+使用者 10:49 貼回上一輪的改進清單 7 項（「Magic Tool 接上收訊息…」到「yeep-core 也放一份 claim 分支自動清理」）。
+同一批：yeep-core 1.7.0、LowTempAnalysis v2.55.0、Magic Tool v0.65.0、Magpie v0.6.0、Inspectr v1.6.0、Notebook Launcher v1.3.0。
+
+- vendor yeep-core 1.7.0（`yeepmsg.forget_taken`、`clear_prefs`）。
+- 第 3 項共用外觀：`hub.py` `share_look_on`／`share_font`／`push_look`／`set_share_look`／`set_share_font`、`FONT_CHOICES`；`gui.py` `on_looks` 多一個勾選和「其他軟體的字大小」子選單、
+  `toggle_share_look`／`set_share_font`、`switch_rows` 的 `share_look`、`build()` 一開始 `push_look`（換外觀、跟著系統換深淺色都會走到）；`prefs.UI_KEYS` 加 `share_look`、`share_font`。
+- 第 5 項：`msg_log(now=)` 多 `expired`；`forget_taken_msgs`；`ActivityDialog.show_msgs` 上面一行統計＋「清掉已拿走的（N）」（沒有就 `off`）、過期的整列灰色。
+- 第 2 項 Hub 這邊：`docs/apps.json` Inspectr `accepts: ["db"]`、Notebook Launcher `["notebook", "sample"]`；`CTX_NAMES` 多 db、notebook、folder；`docs/integration.md`。
+  `tests/test_v0170.py` 的 handoffs 期望跟著改（LowTempAnalysis 現在也能帶到 Inspectr、Notebook）。
+- 第 6 項 BadAlloc：用 xtrace 找到是 `CreatePixmap 412×47191`——捲動區裡的 Frame（40 個假軟體、150%、一欄）超過 X 的 32767。
+  Tk 在 X11 畫 Frame 底色會開一張一樣大的 pixmap → `tall_bg()`：X11 上捲動區、分組的 Frame 不畫底色（後面是同顏色的 canvas），Windows／Mac 不變。
+  另外兩個讓它更高的原因一起修：`card_width()` 視窗還沒排好時回 120（字換行成一條）、`Card.fit` 的左邊距在卡片被撐寬時量成比欄寬還大（換行寬度變 100）。
+  現在 `xvfb-run`（預設 640×480）跑整套自我測試也過。
+- 測試 `tests/test_v0180.py`。
+
 ## v0.17.0（2026-12-15）— 軟體之間：帶資料打開、新版通知、動態「軟體間」、格式比對、一個 AI 連線看全部｜狀態：已推 pending
 
 使用者 2026-12-14 22:55「還有軟體間溝通流暢」（清單 21～30）、12-15 09:15「繼續 且其他對話也在同步修改中」。

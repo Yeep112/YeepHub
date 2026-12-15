@@ -428,15 +428,69 @@ class Hub:
             text = f"從 {self._name(frm)}：{text}"
         return self.send_msg(to, "open", context, text)
 
-    def msg_log(self, limit=100):
-        """軟體之間的傳送紀錄（新的在前）：[{from, to, kind, sent, taken, text, from_name, to_name}]。"""
+    def msg_log(self, limit=100, now=None):
+        """軟體之間的傳送紀錄（新的在前）：[{from, to, kind, sent, taken, expired, text, from_name, to_name}]。
+        expired（v0.18.0）：7 天沒人拿，收件匣已經丟掉了（對方不會再收到）。"""
         from .yeep_core import yeepmsg
+        now = time.time() if now is None else now
         out = []
         for r in yeepmsg.log(limit=limit):
             r = dict(r, from_name=self._name(r.get("from")) or r.get("from"),
-                     to_name=self._name(r.get("to")) or r.get("to"))
+                     to_name=self._name(r.get("to")) or r.get("to"),
+                     expired=not r.get("taken") and now - float(r.get("sent") or 0) > yeepmsg.EXPIRE_S)
             out.append(r)
         return out
+
+    def forget_taken_msgs(self):
+        """「清掉已拿走的」（v0.18.0）：傳送紀錄裡對方已經拿走的整筆刪掉，還沒人拿的留著。回傳刪了幾筆。"""
+        from .yeep_core import yeepmsg
+        n = yeepmsg.forget_taken()
+        if n:
+            self.log_event("msgs", None, f"清掉 {n} 筆已拿走的軟體間訊息")
+        return n
+
+    # ---- 共用外觀（v0.18.0）：其他軟體跟著 Yeep Hub 的深色／淺色、字大小 ----
+    FONT_CHOICES = ((0.9, "小"), (1.0, "一般"), (1.15, "大"), (1.3, "特大"))
+
+    def share_look_on(self):
+        return bool(self.ui_get("share_look", False))
+
+    def share_font(self):
+        try:
+            v = float(self.ui_get("share_font", 1.0))
+        except (TypeError, ValueError):
+            v = 1.0
+        return v if any(abs(v - c) < 1e-6 for c, _ in self.FONT_CHOICES) else 1.0
+
+    def push_look(self, dark):
+        """開著「其他軟體跟著」時把 Yeep Hub 現在的深淺色、字大小寫到共用設定（yeepmsg prefs.json）；一樣就不寫（mtime 不變，各軟體不用重畫）。
+        回傳寫了沒。"""
+        if not self.share_look_on():
+            return False
+        from .yeep_core import yeepmsg
+        theme = "dark" if dark else "light"
+        cur = yeepmsg.read_prefs()
+        if cur.get("theme") == theme and abs(float(cur.get("font_scale") or 0) - self.share_font()) < 1e-6:
+            return False
+        return bool(yeepmsg.write_prefs("yeephub", theme=theme, font_scale=self.share_font()))
+
+    def set_share_look(self, on, dark=False):
+        """開：馬上寫共用設定；關：刪掉共用設定（各軟體回到自己的外觀）。"""
+        from .yeep_core import yeepmsg
+        self.ui_set("share_look", bool(on))
+        if on:
+            self.push_look(dark)
+        else:
+            yeepmsg.clear_prefs()
+        self.log_event("look", None, "其他軟體跟著 Yeep Hub 的外觀" if on else "其他軟體用自己的外觀")
+        return bool(on)
+
+    def set_share_font(self, scale, dark=False):
+        if not any(abs(float(scale) - c) < 1e-6 for c, _ in self.FONT_CHOICES):
+            return False
+        self.ui_set("share_font", float(scale))
+        self.push_look(dark)
+        return True
 
     def tell_updated(self, app_id, version):
         """收更新發佈了新版：跟那個軟體說一聲（它開著的話，下次回到前面時說「關掉再打開就是新版」）。同一版只說一次。"""

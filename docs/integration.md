@@ -156,10 +156,15 @@ except RM.Busy as e:
 - **收的人只照自己認得的 key 做、只比對自己已經知道的東西**（例如 LowTempAnalysis 只在下拉清單的資料庫裡找），找不到就說，不能拿訊息去開任意路徑。
 - 什麼時候拿：打開時、視窗回到前面時（不要輪詢）。
 - `apps.json` 的 `accepts`：這個軟體認得哪幾個 key。Yeep Hub 拿 A 的即時數據 context，和 B 的 `accepts` 對得上，A 的卡片「⋯」就有「用 B 打開（…）」。
-  目前：LowTempAnalysis `db, run, folder, sample`；Magic Tool `sample`（Magic Tool 收訊息的那一邊還沒做）。
+  目前：LowTempAnalysis `db, run, folder, sample`；Magic Tool `sample`；Inspectr `db`（只在自己最近開過的 .db 裡找）；
+  Notebook Launcher `notebook, sample`（只在自己最近開過的 .ipynb 裡找：名字一樣、或名字裡有那個樣品編號）。
+  Magpie、兩個 launcher 不用 yeep-core：照這一節的檔案格式自己讀寫（收件匣的 json、`_apps/<id>.json`），一樣只能比對自己知道的東西。
 - 打開時呼叫一次 `yeepmsg.announce("<id>", 版本)`（寫收件匣旁的 `_apps/<id>.json`：認得第幾版的格式）：Yeep Hub 體檢比對 `FORMAT`，對不上就說先更新哪一個。
 - AI：Yeep Hub 的 MCP 會把其他軟體 `annotations.readOnlyHint = true` 的工具加上前綴轉過去（LowTempAnalysis 是 `lta__`），**只轉只能看的**；要修改請用那個軟體自己的連線。
-- 傳送紀錄：`yeepmsg.log()`，Yeep Hub「動態」→「軟體間」。
+- 傳送紀錄：`yeepmsg.log()`，Yeep Hub「動態」→「軟體間」（v0.18.0：「清掉已拿走的」＝`yeepmsg.forget_taken()`；7 天沒人拿的灰掉、寫「過期了」）。
+- **共用外觀**（v0.18.0）：Yeep Hub「外觀」→「其他軟體跟著 Yeep Hub 的深色／淺色」打開時寫 `prefs.json`（`yeepmsg.write_prefs`：`theme` light／dark、`font_scale` 0.9～1.3），
+  關掉時刪掉（`clear_prefs`）。各軟體打開時、視窗回到前面時 `read_prefs()`（看 mtime，沒變就不重畫）：有就照它（深淺色、字大小），沒有就用自己的設定。
+  各軟體自己的外觀設定不會被改掉；不跟了就回到原本的。
 
 ## 給 AI
 

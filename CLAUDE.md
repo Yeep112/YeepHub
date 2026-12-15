@@ -253,3 +253,10 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     體檢 `_compat_issues`（`yeepmsg.announced()` 的 msg 和 `yeepmsg.FORMAT` 對不上；**不要改 hubstatus**，LowTempAnalysis 和 Magic Tool 的 CI 互相比對它的指紋）。**收的人只能照自己認得的 key、比對自己已經知道的東西**，不能拿訊息開任意路徑或執行東西。
     AI：`mcp_server.PEERS`／`peer_tools`／`peer_call`：只轉對方標了 `annotations.readOnlyHint = true` 的工具，呼叫時再問一次對方的清單；**不要轉會修改的工具**。
     測試一律 `YEEP_MSG_DIR`、`YEEP_PEER_LTA_INFO` 指到暫存（`tests/__init__.py`）。
+64. **v0.18.0**：共用外觀（yeep-core 1.7.0）＝`Hub.share_look_on`／`push_look`（`build()` 每次叫，一樣就不寫，免得各軟體重畫）／`set_share_look`（關＝`clear_prefs`）／`share_font`／`FONT_CHOICES`；
+    「外觀」選單和設定視窗（`switch_rows` 的 `share_look`）都有；`ui.share_look`、`ui.share_font` 放進設定備份。各軟體自己的外觀設定不改，只在有 `prefs.json` 時照它。
+    「軟體間」：`msg_log` 的 `expired`（7 天沒人拿＝灰色「過期了」）、`forget_taken_msgs`（「清掉已拿走的」，`ActivityDialog.clear_btn`）。
+    apps.json：Inspectr `accepts: ["db"]`、Notebook Launcher `["notebook", "sample"]`（它們不用 yeep-core，照 `docs/integration.md` 的格式自己讀寫，只比對自己最近開過的）。
+    **捲動區會長得很高的 Frame 用 `tall_bg()`**：X11 上不畫底色（Tk 畫 Frame 底色時開一張一樣大的 pixmap，超過 32767 → BadAlloc，整個程式被關掉；
+    150%、40 個假軟體、一欄時就會超過）；Windows、Mac 照畫。`card_width()` 在視窗還沒排好（寬度 < 100）時回最窄的卡片寬，不要算成 120（字會換行成一條很高的字）；
+    `Card.fit` 量到不合理的左邊距（大於卡片寬的 1/3）就用預設的。這樣排版自我測試在雲端沙盒（預設 640×480 的 Xvfb）也跑得完。

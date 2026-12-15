@@ -46,9 +46,12 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual(hub.handoffs("magictool"), [])                        # 沒有即時數據：沒得帶
         write_status(self.hub, "magictool", {"sample": "P038", "other": "x"})
         hand = hub.handoffs("magictool")
-        self.assertEqual(hand, [("lowtempanalysis", "LowTempAnalysis", {"sample": "P038"})])   # 只帶對方認得的
+        self.assertEqual(hand, [("lowtempanalysis", "LowTempAnalysis", {"sample": "P038"}),   # 只帶對方認得的
+                                ("notebook", "Notebook Launcher", {"sample": "P038"})])         # v0.18.0：Notebook 也認得 sample
         write_status(self.hub, "lowtempanalysis", {"db": "P038_RT", "run": "12", "folder": "Data", "sample": "P038"})
-        self.assertEqual(hub.handoffs("lowtempanalysis"), [("magictool", "Magic Tool", {"sample": "P038"})])
+        self.assertEqual(hub.handoffs("lowtempanalysis"), [("magictool", "Magic Tool", {"sample": "P038"}),
+                                                           ("inspectr", "Inspectr", {"db": "P038_RT"}),
+                                                           ("notebook", "Notebook Launcher", {"sample": "P038"})])
         mid = hub.open_with("lowtempanalysis", {"sample": "P038"}, frm="magictool")
         got = yeepmsg.inbox("lowtempanalysis")
         self.assertEqual((got[-1]["id"], got[-1]["kind"], got[-1]["from"], got[-1]["context"]),

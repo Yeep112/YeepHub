@@ -76,6 +76,12 @@
 - **閒置休眠**：Yeep Hub 不在前面 5 分鐘就停掉會動的圖片，回到前面再繼續；不會關任何軟體。
 - 上面「有新版」「最近開過」只排一行，放不下的收成「＋N 個」：卡片早點出現。
 
+### v0.18.0 新增
+
+- 「外觀」→「其他軟體跟著 Yeep Hub 的深色／淺色」、「其他軟體的字大小」：LowTempAnalysis、Magic Tool 跟著換，關掉就回到它們自己的設定。
+- 「動態」→「軟體間」：「清掉已拿走的」；7 天沒人拿的灰掉。
+- Inspectr、Notebook Launcher 的卡片也有即時數據，也能帶資料（例如從 LowTempAnalysis 用 Inspectr 打開同一個 .db）。
+
 ### v0.17.0 新增
 
 - 軟體之間可以帶資料：卡片「⋯」→「用 LowTempAnalysis 打開（sample P038）」。

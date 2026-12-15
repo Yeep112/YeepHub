@@ -1,16 +1,26 @@
 {
-  "version": "0.17.0",
+  "version": "0.18.0",
   "repo": "Yeep112/YeepHub",
   "branch": "main",
   "date": "2026-12-15",
   "notes": [
-    "軟體之間可以帶資料：卡片「⋯」→「用 LowTempAnalysis 打開（sample P038）」，LowTempAnalysis 會在你的資料庫裡找到那個樣品、打開、選好 run；對方沒開就幫你打開",
-    "收更新發佈了新版：開著的軟體回到前面時會說「關掉再打開就是新版」（LowTempAnalysis 先做好，其他軟體之後）",
-    "「動態」多一個「軟體間」：誰傳了什麼給誰、對方收到沒",
-    "體檢：軟體之間互傳的格式對不上時，說先更新哪一個",
-    "一個 AI 連線看全部：Claude 連 Yeep Hub 就看得到 LowTempAnalysis（只能看的，要修改還是用 LowTempAnalysis 自己的連線）"
+    "「外觀」多一個「其他軟體跟著 Yeep Hub 的深色／淺色」和「其他軟體的字大小」：LowTempAnalysis、Magic Tool 打開或回到前面時跟著換；關掉就回到它們自己的設定（「設定…」裡也有這個開關）",
+    "「動態」→「軟體間」：多一個「清掉已拿走的」；7 天都沒人拿、已經丟掉的訊息變灰色，寫「過期了」",
+    "Inspectr、Notebook Launcher 的卡片也有即時數據（最近開的 .db／notebook），而且能互相帶資料：例如 LowTempAnalysis 的卡片「⋯」→「用 Inspectr 打開（P038_RT）」、「用 Notebook Launcher 打開（P038）」",
+    "修：軟體很多、150% 縮放時剛打開的一瞬間卡片會被擠成一條很高的字（Linux 上會讓整個程式關掉）"
   ],
   "history": [
+    {
+      "version": "0.17.0",
+      "date": "2026-12-15",
+      "notes": [
+        "軟體之間可以帶資料：卡片「⋯」→「用 LowTempAnalysis 打開（sample P038）」，LowTempAnalysis 會在你的資料庫裡找到那個樣品、打開、選好 run；對方沒開就幫你打開",
+        "收更新發佈了新版：開著的軟體回到前面時會說「關掉再打開就是新版」（LowTempAnalysis 先做好，其他軟體之後）",
+        "「動態」多一個「軟體間」：誰傳了什麼給誰、對方收到沒",
+        "體檢：軟體之間互傳的格式對不上時，說先更新哪一個",
+        "一個 AI 連線看全部：Claude 連 Yeep Hub 就看得到 LowTempAnalysis（只能看的，要修改還是用 LowTempAnalysis 自己的連線）"
+      ]
+    },
     {
       "version": "0.16.0",
       "date": "2026-12-15",
