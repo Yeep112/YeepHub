@@ -243,7 +243,14 @@ class GuiV0120Test(unittest.TestCase):
         self.assertIsNone(win._auto_job)
         win.toggle_ui("auto_check", True, "on", "off")
         self.assertIsNotNone(win._auto_job)
-        self.assertIsNone(win.tell_news())                                           # 開著：只記下來、不跳
+        flashes = []
+        show = win.show_flash
+        win.show_flash = lambda text, secs=6, force=False: flashes.append(text)
+        said = win.tell_news()                                                       # 開著：v0.21.0 起在動態島說一句（不跳通知）
+        win.show_flash = show
+        if said:
+            self.assertEqual(flashes, [said])
+            self.assertTrue(said.startswith("有新版：") or said.startswith("可以收："))
         win.tray = FakeTray()
         win.hide_to_background("tray")
         self.gui._pump(self.root, 2)

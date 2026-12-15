@@ -42,7 +42,7 @@
 
 1. **apps.json 是唯一的清單**（`docs/apps.json`）：每個軟體只寫一次（repo、裝在哪、怎麼打開、怎麼發佈、怎麼收更新）。桌面版和網站都讀它。
    加軟體只加一筆，`yeephub/config.py` 的 `validate()` 會檢查格式。
-2. **檢查更新：打開時一次＋按「檢查更新」＋開著的時候自動檢查**（v0.12.0 使用者選「自動檢查更新」；v0.13.0 起間隔可選 1／4／12 小時、每天早上 8:30、不檢查＝`check_every`／`next_check_secs`，`schedule_auto_check`，離線模式不查；新的版本藏在背景時跳通知、同一版只說一次＝`Hub.news_to_tell`）；其他不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。v0.11.0：Windows 右下角小圖示（`tray.py`，ctypes、不裝套件；`close_mode` 多 tray，有圖示時是預設）；開機自動啟動（`autostart.py`；v0.13.0 起 Windows 用 HKCU 的 Run 登錄值（和 Tallomi 一樣，工作管理員看得到），第一次打開新版時自動打開一次、之後照使用者在「⋯」的選擇，每次打開 `refresh_if_enabled`；`--background` 開好就藏起來）；**藏在背景時**每 30 秒讀一次收更新紀錄（`bg_watch`／`_bg_tick`，只讀這台電腦的小檔、不連網；叫出來就停），另一邊收完跳通知（使用者要求的例外，和第 44 條一樣只看本機）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
+2. **檢查更新：打開時一次＋按「檢查更新」＋開著的時候自動檢查**（v0.12.0 使用者選「自動檢查更新」；v0.13.0 起間隔可選 1／4／12 小時、每天早上 8:30、不檢查＝`check_every`／`next_check_secs`，`schedule_auto_check`，離線模式不查；新的版本藏在背景時跳通知、同一版只說一次＝`Hub.news_to_tell`）；**v0.21.0 起另外有「新版一發佈就通知」**（使用者 2026-12-16「從 yeephub 上傳的更新要馬上通知使用者，還有我自己都要馬上能更新」；見第 67 條，每 2 分鐘只讀分支／標籤清單）；其他不排程、不輪詢。**可以一直在背景開著**（v0.10.0，使用者 2026-12-14「yeephub 改成可以一直在背景執行 不用關」）：按 ✕ 預設縮到工作列（`close_mode`：minimize／hide／quit），「⋯」→「結束 Yeep Hub」才結束（`quit_app`）；同一台電腦只開一個（`instance.py`：只聽 127.0.0.1、帶金鑰、只認 show／open）。在背景開著時也不自己連網：**你叫它出來**（視窗回到前面）時離上次檢查超過 6 小時才再查一次（`REFRESH_AFTER_S`），整理空間一樣「離上次超過一天」。v0.11.0：Windows 右下角小圖示（`tray.py`，ctypes、不裝套件；`close_mode` 多 tray，有圖示時是預設）；開機自動啟動（`autostart.py`；v0.13.0 起 Windows 用 HKCU 的 Run 登錄值（和 Tallomi 一樣，工作管理員看得到），第一次打開新版時自動打開一次、之後照使用者在「⋯」的選擇，每次打開 `refresh_if_enabled`；`--background` 開好就藏起來）；**藏在背景時**每 30 秒讀一次收更新紀錄（`bg_watch`／`_bg_tick`，只讀這台電腦的小檔、不連網；叫出來就停），另一邊收完跳通知（使用者要求的例外，和第 44 條一樣只看本機）。離線模式（和其他 Yeep 軟體共用的開關，yeep-core 的 netstate）打開時，打開時不連網。
 3. **每個軟體各自更新**，沒有「全部更新」。更新前：檢查磁碟空間、軟體是不是開著（問「關掉並更新／下次開啟時更新」）。
    更新：下載 → 驗證（版本號對、有啟動檔、有簽章的要過簽章）→ 逐檔覆蓋（使用者的設定、資料在 `install.preserve` 裡不動）→ 保留上一版可一鍵還原。任何一步失敗就恢復原狀。
 4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
@@ -270,3 +270,8 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     跟上了就不再排。**讀「已發佈」的版本一律用 main 的 commit sha**（refs 不快取；用分支名字讀 raw 會拿到 GitHub 快取最多 5 分鐘的舊檔，Tallomi 的 manifest 以前就是這樣）。
     Tallomi 更新包 `ci.reason` → `sources.no_cloud_text`／`NO_CLOUD_WHY`（`actions_quota`、`self_runner_not_running`，認不得的照原樣寫），`owner.can_receive` 用 `ci_text`；
     `ci.runner == "self-hosted"` 的寫「在你電腦的 runner 上測試通過」。Tallomi 加新的原因時在 `NO_CLOUD_WHY` 加一行。
+67. **新版一發佈就通知**（v0.21.0）：`HubWindow.schedule_quick_check`／`_quick_tick`（`main` 開好就排；開著、藏在背景都跑；離線模式、示範資料、`ui.quick_check` 關掉時不跑；同時只一輪 `_quick_busy`）：
+    背景執行緒 `Hub.quick_check` 每個 repo 讀一次 `Net.heads_and_tags`（info/refs，**不算 API 額度、不下載**），簽名＝main sha（＋Release 型的最新標籤、擁有者的 pending sha），
+    和 `quick_refs` 比 → 有變的才 `refresh(only=)`，`quick_after`：標籤有了 Release 還沒建好、待收的雲端測試還在跑 → `quick_watch` 繼續跟最多 `QUICK_WATCH_S`（20 分鐘）。
+    第一次只記下來（打開時本來就完整查過）；沒網路一次就停。查完 `tell_news`：藏在背景跳通知，**視窗開著時動態島說一句**（v0.21.0 起）；同一版只說一次（`notified`）。
+    `QUICK_EVERY_S` = 120。「⋯」和設定視窗（`switch_rows` 的 `quick_check`）都能關；`ui.quick_check` 放進設定備份。不要把這個改成每輪都打 API（60 次／小時的限制、別人的電腦沒有登入）。

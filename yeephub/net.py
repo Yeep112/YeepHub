@@ -109,6 +109,11 @@ class Net:
         data = self.get(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", timeout=15)
         return parse_refs(data)
 
+    def heads_and_tags(self, repo):
+        """({分支: sha}, {標籤: sha})，一次 info/refs（不算 API 額度）。v0.21.0：新版一發佈就通知用。"""
+        data = self.get(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", timeout=15)
+        return parse_refs(data), parse_tags(data)
+
     def raw(self, repo, ref, path, timeout=15):
         return self.get(f"{RAW}/{repo}/{ref}/{urllib.parse.quote(path)}", timeout)
 
@@ -242,6 +247,14 @@ _REF_RE = re.compile(rb"([0-9a-f]{40}) refs/heads/([^\x00\n]+)")
 
 def parse_refs(data):
     return {m.group(2).decode("utf-8", "replace"): m.group(1).decode("ascii") for m in _REF_RE.finditer(data)}
+
+
+_TAG_RE = re.compile(rb"([0-9a-f]{40}) refs/tags/([^\x00\n^ ]+)(?=[\x00\n])")   # 附註標籤的「^{}」那一行不算
+
+
+def parse_tags(data):
+    """{標籤名: sha}（附註標籤的 ^{} 那一行不另外算）。"""
+    return {m.group(2).decode("utf-8", "replace"): m.group(1).decode("ascii") for m in _TAG_RE.finditer(data)}
 
 
 def queued_workflows(data):

@@ -492,6 +492,97 @@ class Hub:
         self.push_look(dark)
         return True
 
+    # ---- 新版一發佈就通知（v0.21.0，使用者 2026-12-16「從 yeephub 上傳的更新要馬上通知使用者，還有我自己都要馬上能更新」）----
+    QUICK_EVERY_S = 120          # 開著（包括藏在背景）的時候每 2 分鐘看一下每個軟體的分支／標籤清單（info/refs，不算 API 額度）
+    QUICK_WATCH_S = 20 * 60      # 變了但還沒好（Release 還在建、待收的雲端測試還在跑）：最多再跟 20 分鐘
+
+    def quick_on(self):
+        return bool(self.ui_get("quick_check", True))
+
+    def _quick_kind(self, app):
+        kind = (app.get("published") or {}).get("kind")
+        return kind if app.get("repo") and kind in ("main_release_json", "github_release", "tallomi_manifest") else None
+
+    @staticmethod
+    def _newest_tag(tags):
+        vers = [t.lstrip("vV") for t in tags if re.match(r"^[vV]?\d+(\.\d+)*$", t)]
+        best = None
+        for v in vers:
+            if best is None or sources.newer(v, best):
+                best = v
+        return best
+
+    def quick_check(self, now=None):
+        """一輪快速檢查：每個 repo 讀一次分支／標籤清單，和上次比 → 要重新查的軟體 id（set）。
+        第一次只記下來（打開時本來就完整查過）；沒網路就整輪停。不連 API、不下載。"""
+        now = time.time() if now is None else now
+        seen = self.store.section("quick_refs")
+        watch = self.store.section("quick_watch")
+        tagv = self.store.section("quick_tags")
+        owner_ids = {a for a, o in (getattr(self, "owners", None) or {}).items() if o}
+        changed = set()
+        cache = {}
+        for app in self.apps():
+            kind = self._quick_kind(app)
+            if not kind:
+                continue
+            repo = app["repo"]
+            if repo not in cache:
+                try:
+                    cache[repo] = self.net.heads_and_tags(repo)
+                except NetError as e:
+                    if getattr(e, "offline", False):
+                        return set()
+                    cache[repo] = None
+            got = cache[repo]
+            if got is None:
+                continue
+            heads, tags = got
+            sig = [heads.get("main", "")]
+            if kind == "github_release":
+                newest = self._newest_tag(tags)
+                sig.append(newest or "")
+                if newest:
+                    tagv[app["id"]] = newest
+            if app["id"] in owner_ids:                       # 擁有者：待收的版本（同一個 repo 的 pending）也要馬上知道
+                sig.append(heads.get("pending", ""))
+            sig = "|".join(sig)
+            aid = app["id"]
+            if seen.get(aid) != sig:
+                if aid in seen:
+                    changed.add(aid)
+                seen[aid] = sig
+        for aid, until in list(watch.items()):
+            if now > float(until or 0):
+                watch.pop(aid, None)
+            else:
+                changed.add(aid)
+        self.store.save()
+        return changed
+
+    def quick_after(self, aids, now=None):
+        """查完之後：還沒好的（標籤有了但 Release 還沒建好、待收的雲端測試還在跑）繼續跟（最多 QUICK_WATCH_S）；好了就不跟。"""
+        now = time.time() if now is None else now
+        watch = self.store.section("quick_watch")
+        tagv = self.store.section("quick_tags")
+        for aid in aids:
+            app = self.app(aid)
+            if app is None:
+                watch.pop(aid, None)
+                continue
+            v = self.view(app)
+            latest = (v.get("published") or {}).get("version")
+            waiting = False
+            if self._quick_kind(app) == "github_release" and tagv.get(aid) and (not latest or sources.newer(tagv[aid], latest)):
+                waiting = True                                # 標籤推了、GitHub 還在建 Release
+            if (v.get("pending") or {}).get("ci_state") == "running":
+                waiting = True                                # 待收的雲端測試還在跑
+            if waiting:
+                watch.setdefault(aid, now + self.QUICK_WATCH_S)
+            else:
+                watch.pop(aid, None)
+        self.store.save()
+
     # ---- 剛發佈：網站還沒跟上（v0.20.0）----
     JUST_PUBLISHED_S = 30 * 60                 # 發佈後 30 分鐘內網站還是舊的：當成「網站更新中」，不說「還沒發佈」
     PUBLISH_RECHECK_S = (120, 300, 600)        # 發佈後 2、5、10 分鐘在背景再查一次那個軟體（跟上了就不再查）

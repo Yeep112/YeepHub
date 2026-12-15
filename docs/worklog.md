@@ -10,6 +10,17 @@
 
 ---
 
+## v0.21.0（2026-12-16）— 新版一發佈就通知（每 2 分鐘看一下分支清單）｜狀態：已推 pending
+
+使用者 00:03：「從 yeephub 上傳的更新要馬上通知使用者，還有我自己都要馬上能更新」。以前別人的 Yeep Hub 要等打開時、每 4 小時、或叫出來時超過 6 小時才查。
+- `net.py`：`heads_and_tags`（一次 info/refs 拿分支和標籤）、`parse_tags`／`_TAG_RE`（附註標籤的 `^{}` 那一行不算）。拿真的 Yeep112/inspectr-launcher 試過：最新標籤 1.6.0。
+- `hub.py`：`QUICK_EVERY_S`（120）、`QUICK_WATCH_S`（20 分鐘）、`quick_on`、`_quick_kind`（main_release_json／github_release／tallomi_manifest）、`_newest_tag`、`quick_check`、`quick_after`；
+  state 多 `quick_refs`、`quick_watch`、`quick_tags`。
+- `gui.py`：`_quick_job`／`_quick_busy`、`schedule_quick_check`、`_quick_tick`（背景：quick_check → 有變才 refresh(only=) → quick_after；畫面：refresh_cards、tell_news、再排）、
+  `toggle_quick`、「⋯」一行、設定視窗一個開關；`tell_news` 視窗開著時也在動態島說（以前只在藏在背景時通知）；`close` 取消 `_quick_job`；`main` 排第一次。
+- `prefs.UI_KEYS` 加 `quick_check`。`tests/helpers.FakeNet.heads_and_tags`（refs 裡 "tags/…" 當標籤）、`tests/test_v0210.py`。
+- 代價：每 2 分鐘 7 個小請求（每個幾 KB），不碰 API 額度；有變才多查那一個軟體。
+
 ## v0.20.0（2026-12-15）— 剛發佈網站還沒跟上不說「還沒發佈」、自動再查；Tallomi 沒跑雲端照實說原因｜狀態：已推 pending
 
 使用者 16:34 轉來兩項（「要在 Yeep Hub 的對話改」）：收更新顯示「已發佈」後過幾分鐘自動再查網站，不要出現「比網站新・還沒發佈」；`check_receive.py` 照實說原因

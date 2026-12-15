@@ -104,6 +104,13 @@ class FakeNet:
         self._check(("refs", repo))
         return dict(self.refs_.get(repo, {}))
 
+    def heads_and_tags(self, repo):
+        """v0.21.0：refs 裡 "tags/<名字>" 的當標籤。"""
+        self._check(("refs", repo))
+        got = self.refs_.get(repo, {})
+        return ({k: v for k, v in got.items() if not k.startswith("tags/")},
+                {k[5:]: v for k, v in got.items() if k.startswith("tags/")})
+
     def raw(self, repo, ref, path, timeout=15):
         self._check(("raw", repo, ref, path))
         key = (repo, ref, path)

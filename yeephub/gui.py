@@ -2000,6 +2000,7 @@ class HubWindow:
         self.progress_dlgs = []                    # 背景收更新的「看進度」（v0.13.0）
         self._bg_job = None                        # 藏在背景時看收更新紀錄（v0.11.0）
         self._auto_job = self._close_job = None    # 自動檢查更新、關掉時自動更新（v0.12.0）
+        self._quick_job, self._quick_busy = None, False   # 新版一發佈就通知（v0.21.0）
         self._later_jobs = set()
         self._recv_pending, self._recv_job, self._recv_last = {}, None, 0.0    # v0.19.0：背景收更新的進度併在一起更新
         self._refresh_t = None
@@ -2863,6 +2864,7 @@ class HubWindow:
                  [(("● " if self.check_every() == k else "○ ") + self.check_label(k), lambda k=k: self.set_check_every(k))
                   for k, _text in self.CHECK_CHOICES]
                  + [None, (f"改每天檢查的時間（現在 {self.check_time()}）…", self.ask_check_time)]),
+                (("✓ " if self.hub.quick_on() else "　") + "新版一發佈就通知（每 2 分鐘看一下）", self.toggle_quick),
                 (("✓ " if self.hub.ui_get("receive_bg", True) else "　") + "收更新在背景跑（不開視窗；要按 Y 的照舊開）",
                  lambda: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
                 (("✓ " if self.hub.ui_get("ai_auto", False) else "　") + "AI 連線跟著 Yeep Hub 一起開", self.toggle_ai_auto),
@@ -3008,6 +3010,8 @@ class HubWindow:
              lambda on: (self.toggle_autostart(), _autostart_on())[1]),
             ("autostart_delay", "開機後等 1 分半再開", "不跟其他開機程式搶。", bool(hub.ui_get("autostart_delay", True)),
              lambda on: self.toggle_autostart_delay()),
+            ("quick_check", "新版一發佈就通知", "開著（包括藏在背景）時每 2 分鐘看一下 GitHub 有沒有新的發佈，有就馬上檢查、通知你（只讀分支清單，很省）。",
+             hub.quick_on(), lambda on: self.toggle_quick()),
             ("receive_bg", "收更新在背景跑", "不開視窗；要你按 Y 的照舊開視窗。", bool(hub.ui_get("receive_bg", True)),
              lambda on: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
             ("ai_auto", "AI 連線跟著 Yeep Hub 一起開", "只連這台電腦。", bool(hub.ui_get("ai_auto", False)),
@@ -4455,6 +4459,13 @@ class HubWindow:
             self.schedule_auto_check()
         return on
 
+    def toggle_quick(self):
+        on = not self.hub.quick_on()
+        self.hub.ui_set("quick_check", on)
+        self.show_flash("新版一發佈就通知（每 2 分鐘看一下）" if on else "不再每 2 分鐘看一下（照「自動檢查更新」的時間查）", force=True)
+        self.schedule_quick_check()
+        return on
+
     def schedule_auto_check(self):
         """開著（包括藏在背景）的時候每 4 小時檢查一次更新；關掉這個選項、離線模式時不查。"""
         if self._auto_job is not None:
@@ -4481,14 +4492,64 @@ class HubWindow:
             self.start_refresh(auto=True)
         self.schedule_auto_check()
 
+    def schedule_quick_check(self):
+        """新版一發佈就通知（v0.21.0）：開著（包括藏在背景）時每 QUICK_EVERY_S 看一下 GitHub 的分支／標籤清單（info/refs，不算 API 額度、
+        沒有變就什麼都不做）。關掉這個選項、離線模式、示範資料不查。只排一個 after。"""
+        if self._quick_job is not None:
+            try:
+                self.root.after_cancel(self._quick_job)
+            except tk.TclError:
+                pass
+            self._quick_job = None
+        if self._closed or getattr(self.hub, "demo_root", None) or not self.hub.quick_on():
+            return False
+        self._quick_job = self.root.after(self.hub.QUICK_EVERY_S * 1000, self._quick_tick)
+        return True
+
+    def _quick_tick(self):
+        self._quick_job = None
+        if self._closed:
+            return
+        try:
+            offline = self.hub.offline_mode()
+        except Exception:  # noqa: BLE001
+            offline = False
+        if offline or self._quick_busy:
+            self.schedule_quick_check()
+            return
+        self._quick_busy = True
+
+        def work():
+            changed = self.hub.quick_check()                  # 只讀分支／標籤清單
+            if changed:
+                self.hub.refresh(auto=True, only=changed)       # 有變的才完整查那幾個
+                self.hub.quick_after(changed)
+            return changed
+
+        def done(_card, changed, err):
+            self._quick_busy = False
+            if not self._closed:
+                if changed:
+                    self.refresh_cards()
+                    self.tell_news()
+                self.schedule_quick_check()
+        self.run_bg(None, work, done)
+
     def tell_news(self):
-        """檢查更新後新出現的版本：藏在背景時跳一個通知（一次說完）；視窗開著時只記下來（卡片上就看得到）。"""
+        """檢查更新後新出現的版本：藏在背景時跳一個通知（一次說完）；視窗開著時在動態島說一句（v0.21.0；以前只記下來）。"""
         try:
             new = self.hub.news_to_tell()
         except Exception:  # noqa: BLE001
             return None
-        if not new or not self.hidden():
+        if not new:
             return None
+        if not self.hidden():
+            name = lambda aid: self.hub._name(aid)
+            ups = [f"{name(a)} v{v}" for k, a, v in new if k == "update"]
+            rec = [f"{name(a)} v{v}" for k, a, v in new if k == "receive"]
+            text = "；".join(([("有新版：" + "、".join(ups))] if ups else []) + ([("可以收：" + "、".join(rec))] if rec else []))
+            self.show_flash(text, secs=10)
+            return text
         name = lambda aid: self.hub._name(aid)
         ups = [f"{name(a)} v{v}" for k, a, v in new if k == "update"]
         rec = [f"{name(a)} v{v}" for k, a, v in new if k == "receive"]
@@ -4850,7 +4911,7 @@ class HubWindow:
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
                     self._settle_job, self._live_job, self._desk_job, self._bg_job, self._auto_job,
-                    self._close_job, getattr(self, "_remind_job", None)):
+                    self._close_job, getattr(self, "_remind_job", None), getattr(self, "_quick_job", None)):
             if job:
                 try:
                     self.root.after_cancel(job)
@@ -4859,7 +4920,7 @@ class HubWindow:
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
         self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
         self._settle_job = self._live_job = self._desk_job = self._bg_job = None
-        self._auto_job = self._close_job = self._remind_job = None
+        self._auto_job = self._close_job = self._remind_job = self._quick_job = None
         self._deferred = {}
         if self.tray is not None:
             try:
@@ -6970,6 +7031,7 @@ def main(argv=None, hub=None):
     _setup_autostart(win, hub, background)
     root.after(1200, win.restore_ai)       # 上次 AI 連線開著 → 自動開（v0.11.0）
     win.schedule_auto_check()              # 開著的時候每 4 小時檢查一次更新（v0.12.0）
+    win.schedule_quick_check()             # 新版一發佈就通知：每 2 分鐘看一下分支清單（v0.21.0）
     root.after(2000, win.schedule_receive_remind)   # 收更新排的提醒（v0.16.0）
     root.after(3000, win.start_close_watch)  # 上次說「關掉時自動更新」的還沒裝（v0.12.0）
     if sys.platform == "darwin":       # Mac：點 Dock 的圖示叫回來
