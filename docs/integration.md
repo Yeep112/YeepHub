@@ -147,6 +147,20 @@ except RM.Busy as e:
 `{"state": "running"|"done", "by": "yeephub"|"folder", "pid": 1234, "version": "1.2.3", "started": 秒, "finished": 秒, "result": "published"|"not_published"}`。
 「正在收」只有 pid 還活著、三小時內才算數；寫不了這個檔不能讓收更新失敗。
 
+## 軟體之間（v0.17.0，yeep-core 1.6.0 `yeepmsg`）
+
+軟體之間只互傳「一句話＋幾個名字／編號」，不傳檔案內容、不傳指令或路徑。對方沒開也收得到（放在這台電腦的收件匣，7 天過期）。
+
+- 收件匣：`%LOCALAPPDATA%\Yeep\inbox\<收件的 id>\`（Mac：`~/Library/Application Support/Yeep/inbox`）。用 `yeepmsg.send` 寄、`yeepmsg.take` 拿，不要自己寫檔。
+- 種類：`open`（帶資料打開，context 例如 `{"db": "P038_RT", "run": "12"}`、`{"sample": "P038"}`）、`updated`（收更新發佈了新版，`{"version": "2.54.0"}`）、`note`（一句話）、`prefs`。
+- **收的人只照自己認得的 key 做、只比對自己已經知道的東西**（例如 LowTempAnalysis 只在下拉清單的資料庫裡找），找不到就說，不能拿訊息去開任意路徑。
+- 什麼時候拿：打開時、視窗回到前面時（不要輪詢）。
+- `apps.json` 的 `accepts`：這個軟體認得哪幾個 key。Yeep Hub 拿 A 的即時數據 context，和 B 的 `accepts` 對得上，A 的卡片「⋯」就有「用 B 打開（…）」。
+  目前：LowTempAnalysis `db, run, folder, sample`；Magic Tool `sample`（Magic Tool 收訊息的那一邊還沒做）。
+- 即時數據寫 `meta=yeepmsg.stamp(版本)`：Yeep Hub 體檢比對訊息格式（`FORMAT`），對不上就說先更新哪一個。
+- AI：Yeep Hub 的 MCP 會把其他軟體 `annotations.readOnlyHint = true` 的工具加上前綴轉過去（LowTempAnalysis 是 `lta__`），**只轉只能看的**；要修改請用那個軟體自己的連線。
+- 傳送紀錄：`yeepmsg.log()`，Yeep Hub「動態」→「軟體間」。
+
 ## 給 AI
 
 AI 連線（`get_state`、`get_app`）看得到卡片上的即時數據和「自己加的」軟體；另外有 `get_health`（體檢）和 `get_activity`（動態），都只能看。

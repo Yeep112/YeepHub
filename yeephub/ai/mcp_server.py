@@ -16,7 +16,90 @@ INSTRUCTIONS = (
     "這是使用者自己的 Yeep Hub（Windows / Mac 的 Tkinter 程式）：Yeep 各軟體（Tallomi、Magic Tool、LowTempAnalysis、"
     "Magpie…）的入口，看版本、更新、打開軟體。先用 get_state 了解目前畫面再回答；連不上或想知道設定時用 get_connection。"
     "收更新、打開軟體只有擁有者本人的電腦能用，而且要使用者開放；收更新一定會跳確認視窗，發佈前要使用者自己按 Y，"
-    "AI 不能代替。其他人的電腦上 AI 只能看、回答問題、給建議。")
+    "AI 不能代替。其他人的電腦上 AI 只能看、回答問題、給建議。"
+    "名字是 lta__ 開頭的工具是轉給開著的 LowTempAnalysis 的（只轉只能看的工具；要修改請用 LowTempAnalysis 自己的連線）。")
+
+
+# ---- 一個 AI 連線看全部（v0.17.0）：把其他開著的 Yeep 軟體「只能看」的工具也列出來，轉過去 ----
+# 只轉對方標了 annotations.readOnlyHint = true 的工具；呼叫時再問一次對方的清單確認（對方改了也不會漏掉）。
+PEERS = (
+    {"id": "lowtempanalysis", "name": "LowTempAnalysis", "prefix": "lta__", "header": "X-LTA-Token",
+     "folder": "LowTempAnalysis", "env": "YEEP_PEER_LTA_INFO"},
+)
+
+
+def peer_info_path(peer, env=None, platform=None, home=None):
+    """對方軟體的 AI 連線資訊檔（它開了 AI 連線才有）。環境變數可以指到別處（測試用）。"""
+    env = os.environ if env is None else env
+    if env.get(peer["env"]):
+        return env[peer["env"]]
+    home = home or os.path.expanduser("~")
+    if env.get("LOCALAPPDATA"):
+        base = os.path.join(env["LOCALAPPDATA"], peer["folder"])
+    elif (platform or sys.platform) == "darwin":
+        base = os.path.join(home, "Library", "Application Support", peer["folder"])
+    else:
+        base = os.path.join(home, ".local", "share", peer["folder"])
+    return os.path.join(base, "ai_bridge.json")
+
+
+def _peer_post(peer, req, timeout=30):
+    """送到對方的 AI 連線；對方沒開 → None。"""
+    try:
+        with open(peer_info_path(peer), encoding="utf-8") as f:
+            info = json.load(f)
+        port = int(info["port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    data = json.dumps(req, ensure_ascii=False).encode("utf-8")
+    r = urllib.request.Request(f"http://127.0.0.1:{port}/", data=data, method="POST",
+                               headers={"Content-Type": "application/json", peer["header"]: str(info.get("token", ""))})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(r, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            return None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def peer_tools(peer, timeout=5):
+    """對方「只能看」的工具（名字前面加 prefix），對方沒開就是 []。"""
+    res = _peer_post(peer, {"op": "list"}, timeout=timeout)
+    out = []
+    for t in (res or {}).get("tools") or []:
+        if not isinstance(t, dict) or not (t.get("annotations") or {}).get("readOnlyHint") is True:
+            continue
+        name = str(t.get("name") or "")
+        if not name:
+            continue
+        out.append({"name": peer["prefix"] + name, "description": f"（{peer['name']}，只能看）" + str(t.get("description") or ""),
+                    "inputSchema": t.get("inputSchema") or {"type": "object", "properties": {}},
+                    "annotations": {"readOnlyHint": True}})
+    return out
+
+
+def peer_call(name, args):
+    """lta__xxx → 轉給 LowTempAnalysis 的 xxx。不是只能看的、對方沒開 → 說明（isError）。"""
+    for peer in PEERS:
+        if not name.startswith(peer["prefix"]):
+            continue
+        real = name[len(peer["prefix"]):]
+        allowed = {t["name"] for t in peer_tools(peer)}
+        if name not in allowed:
+            return {"content": [{"type": "text", "text": f"{peer['name']} 沒有開 AI 連線，或 {real} 不是只能看的工具："
+                                                         f"Yeep Hub 只轉只能看的（要修改請用 {peer['name']} 自己的連線）。"}],
+                    "isError": True}
+        res = _peer_post(peer, {"op": "call", "tool": real, "args": args or {}}, timeout=300)
+        if res and res.get("ok"):
+            return {"content": res.get("content") or [{"type": "text", "text": "完成"}], "isError": False}
+        return {"content": [{"type": "text", "text": (res or {}).get("error") or f"{peer['name']} 沒有回應"}],
+                "isError": True}
+    return None
 
 
 HUB_OFF = "Yeep Hub 現在沒有開著。請使用者打開 Yeep Hub（開著以後按 ✕ 只是藏到背景，不用關）。"
@@ -110,16 +193,25 @@ def _bridge(req, timeout=120):
 
 def _tools_list():
     from . import tools as TL
+    own = None
     try:
         res = _bridge({"op": "list"}, timeout=5)
         if res.get("ok"):
-            return res["tools"]
+            own = res["tools"]
     except ConnectionError:
         pass
-    return TL.specs("read", False)              # Yeep Hub 沒開：先列只看的工具，呼叫時再說明
+    if own is None:
+        own = TL.specs("read", False)            # Yeep Hub 沒開：先列只看的工具，呼叫時再說明
+    peers = []
+    for peer in PEERS:                           # 其他開著的軟體只能看的工具（v0.17.0）
+        peers += peer_tools(peer)
+    return list(own) + peers
 
 
 def _call(name, args):
+    hit = peer_call(str(name or ""), args)
+    if hit is not None:
+        return hit
     try:
         res = _bridge({"op": "call", "tool": name, "args": args or {}}, timeout=660)
     except ConnectionError:

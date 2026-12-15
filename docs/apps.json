@@ -112,6 +112,7 @@
   {
    "id": "magictool",
    "name": "Magic Tool",
+   "accepts": ["sample"],
    "tagline": "Raman、蝕刻率、PPMS、SQUID 分析與作圖，樣品紀錄和研究日誌",
    "description": "實驗室常用的分析工具：Raman、Etching rate、PPMS、SQUID，樣品頁、蝕刻紀錄（寫進共用的 Google Sheet）和研究日誌。量測電腦（Python 3.9）也能用。",
    "repo": "Yeep112/MagicTool",
@@ -169,6 +170,7 @@
   },
   {
    "id": "lowtempanalysis",
+   "accepts": ["db", "run", "folder", "sample"],
    "name": "LowTempAnalysis",
    "tagline": "低溫量測（qcodes .db）的 1D／2D 分析",
    "description": "讀 qcodes 的 .db，1D、2D 分析、批次作圖、資料總表。每一版都有發佈者的簽章，Yeep Hub 會先驗證簽章再安裝。",

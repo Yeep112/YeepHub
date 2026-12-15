@@ -78,12 +78,19 @@ def parse(data, mtime=None, now=None):
     if isinstance(r, dict) and isinstance(r.get("version"), str) and isinstance(r.get("pid"), int) \
             and not isinstance(r.get("pid"), bool) and r["pid"] > 0:
         running = {"version": r["version"].strip()[:20], "pid": r["pid"]}
-    if not items and not line and not ctx and not running:
+    meta = {}                                  # 認得的訊息格式、yeep-core 版本（v0.17.0，yeepmsg.stamp()）
+    y = data.get("yeep")
+    if isinstance(y, dict):
+        if isinstance(y.get("msg"), int) and not isinstance(y.get("msg"), bool):
+            meta["msg"] = y["msg"]
+        if isinstance(y.get("core"), str):
+            meta["core"] = y["core"].strip()[:20]
+    if not items and not line and not ctx and not running and not meta:
         return None
     updated = _ts(data.get("updated")) or mtime
     now = now or time.time()
     return {"updated": updated, "items": items, "line": line.strip()[:80], "context": ctx, "running": running,
-            "stale": bool(updated and now - updated > STALE_DAYS * 86400)}
+            "meta": meta, "stale": bool(updated and now - updated > STALE_DAYS * 86400)}
 
 
 class Reader:

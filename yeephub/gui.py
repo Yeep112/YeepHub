@@ -1768,6 +1768,12 @@ class Card(tk.Frame):
         if self.app.get("repo"):
             items += [None, ("在 GitHub 上看", lambda: webbrowser.open(f"https://github.com/{self.app['repo']}"))]
         items.append(("這個軟體的動態", lambda: self.win.open_activity(self.app["id"])))
+        hand = self.win.hub.handoffs(self.app["id"])     # 帶著現在的資料打開別的軟體（v0.17.0）
+        if hand:
+            items.append(None)
+            for to, name, ctx in hand:
+                items.append((f"用 {name} 打開（{'、'.join(f'{k} {v}' for k, v in ctx.items())}）",
+                              lambda to=to, ctx=ctx: self.win.handoff(self.app["id"], to, ctx)))
         if self.app.get("role") != "hub":               # 一鍵打開一組軟體（v0.16.0）
             items += [None, ("加入一鍵組合…", lambda: self.win.ask_add_to_set(self.app["id"]))]
             for name in self.win.hub.sets_of(self.app["id"]):
@@ -3615,6 +3621,24 @@ class HubWindow:
             r += 1
         d.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(14, 0))
 
+    def handoff(self, frm, to, ctx):
+        """帶著資料打開另一個軟體（v0.17.0）：放一封「open」訊息到對方的收件匣；對方沒開就幫你打開，
+        開著的話它回到前面時就會照著打開（Yeep Hub 叫不了別的軟體的視窗到前面）。"""
+        mid = self.hub.open_with(to, ctx, frm=frm)
+        if not mid:
+            self.show_flash("傳不過去：這台電腦的收件匣寫不進去", force=True)
+            return None
+        card = self.cards.get(to)
+        name = card.app["name"] if card else to
+        running = bool(card and card.v and card.v.get("running"))
+        if card is not None and not running and card.open_btn is not None and not card.open_btn.instate(["disabled"]):
+            self.open_app(card)
+            self.show_flash(f"打開 {name}，它會照著打開：{'、'.join(f'{k} {v}' for k, v in ctx.items())}", force=True)
+        else:
+            self.show_flash(f"已經傳給 {name}：切到 {name} 就會打開（{'、'.join(f'{k} {v}' for k, v in ctx.items())}）",
+                            force=True)
+        return mid
+
     SET_GAP_MS = 1500
 
     def open_app_set(self, name, later=None):
@@ -4687,6 +4711,11 @@ class HubWindow:
             {"text": "AI 連線…", "keys": "ai mcp claude 連線", "hint": "", "run": self.on_ai},
             {"text": "搜尋卡片", "keys": "search find 找", "hint": "Ctrl+F", "run": self.focus_search},
         ]
+        for app in self.hub.apps():                    # 帶資料打開（v0.17.0）
+            for to, name, ctx in self.hub.handoffs(app["id"]):
+                acts.append({"text": f"用 {name} 打開 {app['name']} 現在的 {'、'.join(f'{k} {v}' for k, v in ctx.items())}",
+                             "keys": f"handoff 帶 打開 {name} {app['name']} " + " ".join(ctx.values()), "hint": "帶資料",
+                             "run": lambda f_=app["id"], to=to, ctx=ctx: self.handoff(f_, to, ctx)})
         for x in self.hub.app_sets():
             if x["apps"]:
                 acts.append({"text": f"打開組合：{x['name']}", "keys": "set group 組合 一起 " + x["name"],
@@ -6177,7 +6206,7 @@ class ActivityDialog(_Dialog):
     """動態（v0.7.0）：所有軟體發生過的事（打開、更新、還原、收更新、整理空間、加軟體），依日子分組；可以只看一個軟體。"""
 
     KIND_ICON = {"open": "▶", "update": "↑", "rollback": "↶", "receive": "✦", "clean": "♻", "add": "＋",
-                 "remove": "－", "folder": "▤", "openfail": "!", "portable": "⇄", "set": "▶"}
+                 "remove": "－", "folder": "▤", "openfail": "!", "portable": "⇄", "set": "▶", "msg": "✉"}
 
     def __init__(self, win, aid=None):
         super().__init__(win, "動態", "620x560", attr="activity_dlg")
@@ -6218,11 +6247,45 @@ class ActivityDialog(_Dialog):
         self.win.show_flash(f"已存成 {os.path.basename(path)}", force=True)
         return path
 
-    def show(self, aid=None):
-        self.aid = aid
+    def show_msgs(self):
+        """軟體之間的傳送紀錄（v0.17.0）：誰傳了什麼給誰、對方收到沒（卡住時知道斷在哪）。"""
         win, t, f = self.win, self.t, self.f
+        self.aid = "_msgs"
+        self._chips("_msgs")
+        self.clear()
+        rows = win.hub.msg_log()
+        if not rows:
+            tk.Label(self.inner, text="還沒有軟體之間的訊息。從卡片「⋯」→「用 … 打開」帶資料過去、或收完更新跟開著的軟體說一聲，"
+                                      "這裡就會記下來（只存在這台電腦）。", font=f.body, fg=t["muted"], bg=t["surface"],
+                     wraplength=520, justify="left").grid(row=0, column=0, sticky="ew", padx=8, pady=12)
+            return 0
+        what = {"open": "帶資料打開", "updated": "新版發佈", "prefs": "外觀設定", "note": "一句話"}
+        for i, m in enumerate(rows):
+            fr = self.row_frame(i, t["surface2"])
+            when = time.strftime("%m/%d %H:%M", time.localtime(float(m.get("sent") or 0)))
+            tk.Label(fr, text=f"{when}　{m['from_name']} → {m['to_name']}：{what.get(m['kind'], m['kind'])}",
+                     font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(row=0, column=1, sticky="w")
+            state = (f"已收到（{time.strftime('%H:%M', time.localtime(float(m['taken'])))}）" if m.get("taken")
+                     else f"{m['to_name']} 還沒拿（它打開或回到前面時才會收）")
+            tk.Label(fr, text=(m.get("text") + "　·　" if m.get("text") else "") + state, font=f.small,
+                     fg=t["good"] if m.get("taken") else t["muted"], bg=t["surface2"], anchor="w", justify="left",
+                     wraplength=int(480 * win.ui_scale())).grid(row=1, column=1, sticky="w")
+        return len(rows)
+
+    def _chips(self, aid):
+        win = self.win
         self.chips.clear()
         self.chips.add(Btn(self.chips, win, "全部", kind="chip_on" if not aid else "chip", command=lambda: self.show(None)))
+        self.chips.add(Btn(self.chips, win, "軟體間", kind="chip_on" if aid == "_msgs" else "chip",
+                           command=self.show_msgs))
+        return aid
+
+    def show(self, aid=None):
+        if aid == "_msgs":
+            return self.show_msgs()
+        self.aid = aid
+        win, t, f = self.win, self.t, self.f
+        self._chips(aid)
         seen = []
         for e in win.hub.events():
             if e.get("app") and e["app"] not in seen:
@@ -6366,6 +6429,8 @@ class HealthDialog(_Dialog):
             return "看紀錄", card.on_show_log
         if it["fix"] == "yeepjson":
             return "說明", win.open_dev_help
+        if it["fix"] == "check":                  # v0.17.0：Yeep Hub 自己比較舊
+            return "檢查更新", lambda: (self.close(), win.start_refresh(auto=False))
         if it["fix"] == "housekeep":              # v0.16.0：打開變慢
             return "整理空間", win.do_housekeep
         if it["fix"] == "errorlog":               # v0.14.0：看過就不再列

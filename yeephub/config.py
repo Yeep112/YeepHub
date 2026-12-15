@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 from . import ROOT
@@ -49,6 +50,10 @@ def validate(cfg):
         pend = (app.get("owner") or {}).get("pending")
         if pend and pend.get("kind") not in KNOWN_PENDING:
             raise ConfigError(f"{aid} 的 owner.pending.kind 不認得：{pend.get('kind')}")
+        acc = app.get("accepts")                   # 帶資料打開時認得哪幾個 key（v0.17.0，和即時數據的 context 一樣）
+        if acc is not None and (not isinstance(acc, list) or not all(
+                isinstance(k, str) and re.match(r"^[a-z][a-z0-9_]{0,23}$", k) for k in acc)):
+            raise ConfigError(f"{aid} 的 accepts 要是 key 的清單（小寫英文開頭）")
     return True
 
 

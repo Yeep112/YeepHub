@@ -394,6 +394,76 @@ class Hub:
             return None
         return run["version"]
 
+    # ---- 軟體之間（v0.17.0，yeep-core yeepmsg）：只傳「帶著哪個樣品／哪個檔打開」「新版發佈了」這種話 ----
+    def send_msg(self, to, kind, context=None, text=""):
+        """放一封訊息到 to 的收件匣（對方沒開也收得到）；記一筆動態。回傳訊息 id，傳不出去 None。"""
+        from .yeep_core import yeepmsg
+        mid = yeepmsg.send(to, kind, "yeephub", context or {}, text)
+        if mid:
+            what = {"open": "帶資料打開", "updated": "新版發佈", "note": "一句話", "prefs": "外觀設定"}.get(kind, kind)
+            self.log_event("msg", to, f"傳給 {self._name(to)}：{what}" + (f"（{text}）" if text else ""), save=True)
+        return mid
+
+    def handoffs(self, app_id):
+        """從 app_id 現在的即時數據（context）可以帶到哪些軟體：[(對方 id, 對方名字, 要帶的 context)]。
+        對方要在 apps.json 寫 `accepts`（認得哪幾個 key），而且兩邊有對得上的 key 才算。"""
+        src = self.app(app_id)
+        data = self.card_data(src) or {}
+        ctx = data.get("context") or {}
+        out = []
+        if not ctx:
+            return out
+        for b in self.apps():
+            if b["id"] == app_id:
+                continue
+            keys = [k for k in (b.get("accepts") or []) if k in ctx]
+            if keys:
+                out.append((b["id"], b["name"], {k: ctx[k] for k in keys}))
+        return out
+
+    def open_with(self, to, context, frm=None):
+        """叫 to 帶著 context 打開（例如 LowTempAnalysis 打開 P038_RT 的 run 12）。只放訊息；打不打開軟體由畫面決定。"""
+        text = "、".join(f"{k} {v}" for k, v in (context or {}).items())
+        if frm:
+            text = f"從 {self._name(frm)}：{text}"
+        return self.send_msg(to, "open", context, text)
+
+    def msg_log(self, limit=100):
+        """軟體之間的傳送紀錄（新的在前）：[{from, to, kind, sent, taken, text, from_name, to_name}]。"""
+        from .yeep_core import yeepmsg
+        out = []
+        for r in yeepmsg.log(limit=limit):
+            r = dict(r, from_name=self._name(r.get("from")) or r.get("from"),
+                     to_name=self._name(r.get("to")) or r.get("to"))
+            out.append(r)
+        return out
+
+    def tell_updated(self, app_id, version):
+        """收更新發佈了新版：跟那個軟體說一聲（它開著的話，下次回到前面時說「關掉再打開就是新版」）。同一版只說一次。"""
+        if not version or app_id == "yeephub":
+            return None
+        told = self.store.section("ui").setdefault("updated_told", {})
+        if told.get(app_id) == version:
+            return None
+        told[app_id] = version
+        return self.send_msg(app_id, "updated", {"version": version}, f"新版 v{version} 已發佈")
+
+    def _compat_issues(self):
+        """體檢（v0.17.0）：各軟體認得的訊息格式和 Yeep Hub 的對不上 → 說要先更新哪一個。只看即時數據裡的 yeep.msg。"""
+        from .yeep_core import yeepmsg
+        out = []
+        for app in self.apps():
+            data = self.status.read(dict(app, status_file=self._status_override(app) or app.get("status_file")))
+            msg = ((data or {}).get("meta") or {}).get("msg")
+            if not isinstance(msg, int) or msg == yeepmsg.FORMAT:
+                continue
+            older = app["name"] if msg < yeepmsg.FORMAT else self.name
+            out.append({"app": app["id"] if msg < yeepmsg.FORMAT else None, "name": app["name"], "level": "warn",
+                        "fix": "card" if msg < yeepmsg.FORMAT else "check",
+                        "text": f"{app['name']} 和 {self.name} 互傳訊息的格式對不上（{app['name']} 是第 {msg} 版、"
+                                f"{self.name} 是第 {yeepmsg.FORMAT} 版）：先更新 {older}，帶資料打開、新版通知才會正常"})
+        return out
+
     def running_now(self, app):
         """軟體自己說它現在開著（即時數據的 running.pid 還活著）→ True；沒寫或關了 → False（v0.15.0，卡片的「開著」標籤）。"""
         try:
@@ -484,6 +554,7 @@ class Hub:
         slow = self._startup_issue()
         if slow:
             out.append(slow)
+        out += self._compat_issues()
         return out
 
     # ---- 錯誤紀錄（v0.13.0 寫，v0.14.0 放進體檢）----
@@ -1584,6 +1655,8 @@ class Hub:
                     text += f"：{why['title']}"
             self.log_event("receive", aid, text, save=False)
             out.append((aid, text))
+            if mark.get("result") == "published":
+                self.tell_updated(aid, mark.get("version"))
         if changed:
             self.store.save()
         return out
@@ -1648,6 +1721,8 @@ class Hub:
         self.log_event("receive", app_id, f"收更新 v{(before or {}).get('version')}："
                        + ("已發佈" if done else "沒有發佈" + (f"（{why['title']}）" if why else "")), save=False)
         self.store.save()
+        if done:                               # 開著的那個軟體下次回到前面時會說「關掉再打開就是新版」（v0.17.0）
+            self.tell_updated(app_id, (before or {}).get("version"))
         return done, secs
 
 

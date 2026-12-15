@@ -247,3 +247,9 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     打開速度（`Hub.note_startup`／`startup_stats`／`_startup_issue`，開機那次另外記；體檢 `fix: housekeep`）；Ctrl+K `palette_deep_items`（只讀存著的更新說明和動態，打兩個字以上才找）；
     一鍵組合（`ui.app_sets`、`Hub.add_to_set`／`remove_from_set`／`sets_of`、`HubWindow.open_app_set` 間隔 `SET_GAP_MS` 一個一個開，不同時開）；
     動態匯出（`Hub.report_text`：只有這台電腦存的版本、體檢、收更新紀錄、動態）；網站 `pendingSource`／`pendingVersion`／`summarizeRuns`／`pendingLine`（只讀公開資料，**Tallomi 不顯示**）。
+63. **軟體之間**（v0.17.0，yeep-core 1.6.0 `yeepmsg`，格式見 `docs/integration.md`「軟體之間」）：只傳種類（open／updated／note／prefs）＋一句話＋context（名字、編號；值不能有 / \\ ..）。
+    `Hub.send_msg`／`open_with`／`handoffs`（A 的即時數據 context ∩ B 的 apps.json `accepts`）／`tell_updated`（收更新發佈後、資料夾那邊收完 `receive_news`，同一版只說一次）／`msg_log`；
+    畫面 `HubWindow.handoff`（對方沒開就幫你打開，開著就等它回到前面自己拿）、卡片「⋯」、指令面板、`ActivityDialog.show_msgs`。
+    體檢 `_compat_issues`（即時數據 `yeep.msg` 和 `yeepmsg.FORMAT` 對不上）。**收的人只能照自己認得的 key、比對自己已經知道的東西**，不能拿訊息開任意路徑或執行東西。
+    AI：`mcp_server.PEERS`／`peer_tools`／`peer_call`：只轉對方標了 `annotations.readOnlyHint = true` 的工具，呼叫時再問一次對方的清單；**不要轉會修改的工具**。
+    測試一律 `YEEP_MSG_DIR`、`YEEP_PEER_LTA_INFO` 指到暫存（`tests/__init__.py`）。

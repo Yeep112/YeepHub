@@ -10,6 +10,22 @@
 
 ---
 
+## v0.17.0（2026-12-15）— 軟體之間：帶資料打開、新版通知、動態「軟體間」、格式比對、一個 AI 連線看全部｜狀態：已推 pending
+
+使用者 2026-12-14 22:55「還有軟體間溝通流暢」（清單 21～30）、12-15 09:15「繼續 且其他對話也在同步修改中」。
+同時推了 yeep-core 1.6.0（`yeepmsg`）、LowTempAnalysis v2.54.0（收訊息、樣品編號、readOnlyHint）。
+
+- vendor yeep-core 1.6.0（多 `yeepmsg`）。`status.parse` 多 `meta`（即時數據的 `yeep`）。
+- `hub.py`：`send_msg`、`handoffs`、`open_with`、`msg_log`、`tell_updated`（`receive` 發佈後、`receive_news` 資料夾那邊發佈後）、`_compat_issues`（體檢）。
+- `config.validate`：`accepts`；`docs/apps.json`：LowTempAnalysis `db, run, folder, sample`、Magic Tool `sample`。
+- `gui.py`：`handoff`、卡片「⋯」「用 X 打開（…）」、指令面板、`ActivityDialog.show_msgs`／`_chips`（「軟體間」）、體檢 `fix: check`、`KIND_ICON` msg。
+- `ai/mcp_server.py`：`PEERS`、`peer_info_path`、`peer_tools`、`peer_call`、`_tools_list`／`_call` 接上；只轉 readOnlyHint 的。
+- `tests/__init__.py`：`YEEP_MSG_DIR`、`YEEP_PEER_LTA_INFO`。測試 `tests/test_v0170.py`（假的 LowTempAnalysis AI 連線，確認修改的工具從來沒送過去）。`docs/integration.md`「軟體之間」。
+- **清單 21～30 這次做了的**：22（帶資料打開，LowTempAnalysis 收）、23（yeep-core yeepmsg）、24（收件匣，對方沒開也收得到）、27（新版通知，LowTempAnalysis 收）、
+  28（AI 轉 LowTempAnalysis 只能看的）、29（格式比對）、30（動態「軟體間」）；21 本來就有（Magic Tool 寫 sample、LowTempAnalysis 這版也寫）。
+- **還沒做**：Magic Tool 收訊息（open sample、updated）、readOnlyHint、`meta`——等 Magic Tool「切頁變快」的對話推完 v0.64.0 再接（docs/shared-code.md 也要和 LowTempAnalysis 一樣）；
+  25（Magpie、兩個 launcher 寫即時數據）；26（共用外觀：yeep-core 有 `read_prefs／write_prefs`，但各軟體還沒有對應的深色／字大小設定可以跟，先不做開關，免得按了沒反應）。
+
 ## v0.16.0（2026-12-15）— 更新處理和功能：好幾版備份、下載斷線再試、跳過的版本說明、收更新排時間、一鍵組合、動態匯出、網站待收｜狀態：已推 pending
 
 使用者 22:58 貼回的清單「二、更新處理」6～10、「四、功能優化」16～20；00:54「繼續更新吧」。
