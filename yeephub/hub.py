@@ -496,8 +496,27 @@ class Hub:
     QUICK_EVERY_S = 120          # 開著（包括藏在背景）的時候每 2 分鐘看一下每個軟體的分支／標籤清單（info/refs，不算 API 額度）
     QUICK_WATCH_S = 20 * 60      # 變了但還沒好（Release 還在建、待收的雲端測試還在跑）：最多再跟 20 分鐘
 
+    QUICK_CHOICES = (("60", "每 1 分鐘"), ("120", "每 2 分鐘"), ("300", "每 5 分鐘"))   # v0.22.0 可以選
+    QUICK_BATTERY_MIN_S = 300    # 筆電用電池時：至少 5 分鐘（而且是平常的 2 倍）
+
     def quick_on(self):
         return bool(self.ui_get("quick_check", True))
+
+    def quick_every(self):
+        """「新版一發佈就通知」的間隔（秒，字串）：60／120／300，看不懂就 120。"""
+        v = str(self.ui_get("quick_every", str(self.QUICK_EVERY_S)))
+        return v if v in dict(self.QUICK_CHOICES) else str(self.QUICK_EVERY_S)
+
+    def quick_interval(self, battery=None):
+        """這一輪要等幾秒：選的間隔；用電池時放慢（2 倍、至少 5 分鐘）。"""
+        secs = int(self.quick_every())
+        if battery:
+            secs = max(self.QUICK_BATTERY_MIN_S, secs * 2)
+        return secs
+
+    def auto_update_on(self):
+        """「發佈後自動更新」（v0.22.0，預設關）：有新版就自己裝（開著的等你關掉時裝），不用按。"""
+        return bool(self.ui_get("auto_update", False))
 
     def _quick_kind(self, app):
         kind = (app.get("published") or {}).get("kind")

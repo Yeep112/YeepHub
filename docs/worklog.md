@@ -10,6 +10,18 @@
 
 ---
 
+## v0.22.0（2026-12-16）— 點通知就更新、發佈後自動更新、間隔 1／2／5 分鐘（用電池放慢）、網站 🆕｜狀態：已推 pending
+
+- 使用者 2026-12-16 00:24 貼回上一版的「下一步可以改進的」四條，全部做成這一版。
+- 點通知就更新：`gui.notify(update=)`、`on_tray("balloon")` 直接 `start_update`；只有一個軟體有新版時通知寫「點這裡就更新」。Windows 氣球放不了按鈕（不裝套件），所以點通知＝按鈕。
+- 發佈後自動更新：`ui.auto_update`（預設關，同事電腦自己打開）；`HubWindow.auto_update`（preflight → update／stage＋你關掉時裝／stage 等下次打開），`tell_news` 先走它、只說結果；打開開關時現在有新版的也一起更新（`tell_news_pending_updates`）。
+- 間隔：`hub.QUICK_CHOICES`、`quick_every`、`quick_interval`；新檔 `yeephub/power.py`（用電池時 2 倍、至少 5 分鐘）；「⋯」改成子選單（1／2／5 分鐘、不要、說明一行）；`_fill_menu` 支援按不了的說明行。
+- 網站：`docs/app.js` `isFresh`、`normalizeReleases` 多存 `released_at`、`renderCard` 標 🆕；`docs/style.css`；`docs/sw.js` CACHE v6。
+- 設定備份：`prefs.UI_KEYS` 加 `quick_every`、`auto_update`。
+- 測試：`tests/test_v0220.py`（6 個）、`tests/site.test.js` 加一個。
+- 改的檔案：yeephub/gui.py、hub.py、power.py（新）、prefs.py、docs/app.js、style.css、sw.js、tests、release.json、README、CLAUDE.md（第 68 條）。
+- 還沒做：自動更新目前只在「新版一發佈就通知」或打開時的檢查觸發；Release 型的軟體（launcher）沒有簽章，自動更新只靠版本號和啟動檔驗證。
+
 ## v0.21.0（2026-12-16）— 新版一發佈就通知（每 2 分鐘看一下分支清單）｜狀態：已推 pending
 
 使用者 00:03：「從 yeephub 上傳的更新要馬上通知使用者，還有我自己都要馬上能更新」。以前別人的 Yeep Hub 要等打開時、每 4 小時、或叫出來時超過 6 小時才查。

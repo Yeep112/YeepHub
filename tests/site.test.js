@@ -191,3 +191,21 @@ test("pending versions show on the card (not Tallomi), from public GitHub data",
   assert.ok(!html.includes("<b>") && !html.includes('x"y'));
   assert.ok(html.includes("待收：pending 有 v0.16.0&lt;b&gt;"));
 });
+
+test("🆕 for versions published in the last 24 hours (v0.22.0)", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  assert.equal(S.isFresh({ released_at: "2026-12-16T01:00:00Z", date: "2026-12-16" }, now), true);
+  assert.equal(S.isFresh({ released_at: "2026-12-15T11:00:00Z", date: "2026-12-15" }, now), false);   // 25 小時前
+  assert.equal(S.isFresh({ date: "2026-12-16" }, now), true);           // 只有日期：今天、昨天算
+  assert.equal(S.isFresh({ date: "2026-12-10" }, now), false);
+  assert.equal(S.isFresh({ date: "" }, now), false);
+  assert.equal(S.isFresh(null, now), false);
+  const rel = S.normalizeReleases({ published: { assets: {} } },
+    [{ tag_name: "v1.6.0", published_at: "2026-12-16T03:00:00Z", body: "x", assets: [] }]);
+  assert.equal(rel.released_at, "2026-12-16T03:00:00Z");
+  const app = cfg.apps.find((a) => a.id === "magpie");
+  const html = S.renderCard(app, { version: "0.6.0", date: "2026-12-16", notes: [], history: [], downloads: [] }, { now });
+  assert.ok(html.includes("🆕"));
+  const old = S.renderCard(app, { version: "0.5.0", date: "2026-11-01", notes: [], history: [], downloads: [] }, { now });
+  assert.ok(!old.includes("🆕"));
+});

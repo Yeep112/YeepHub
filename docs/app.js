@@ -73,6 +73,7 @@
     });
     return {
       version: String(top.tag_name || "").replace(/^[vV]/, ""), date: String(top.published_at || "").slice(0, 10),
+      released_at: String(top.published_at || ""),
       notes: cleanNotes(String(top.body || "").split(/\r?\n/)),
       history: rels.slice(1, 10).map(function (r) {
         return [String(r.tag_name || "").replace(/^[vV]/, ""), String(r.published_at || "").slice(0, 10),
@@ -169,6 +170,20 @@
     return ' srcset="' + esc(parts.join(", ")) + '" sizes="(max-width: 420px) 94vw, (max-width: 760px) 46vw, 360px"';
   }
 
+  // 最近 24 小時發佈的版本標 🆕（v0.22.0）：有完整時間（Release 的 published_at）就照時間；
+  // 只有日期的（release.json 的 date）算今天和昨天（看不出幾點發佈的）
+  var FRESH_MS = 24 * 3600 * 1000;
+  function isFresh(info, now) {
+    if (!info) return false;
+    now = now || Date.now();
+    var at = Date.parse(info.released_at || "");
+    if (!isNaN(at)) return now - at >= -3600000 && now - at < FRESH_MS;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(info.date || ""));
+    if (!m) return false;
+    var day = new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+    return now - day >= -3600000 && now - day < 2 * FRESH_MS;
+  }
+
   function renderCard(app, info, opts) {
     opts = opts || {};
     var h = [];
@@ -185,7 +200,8 @@
     if (app.description) h.push("<p>" + esc(app.description) + "</p>");
     if (app.requires) h.push('<p class="warn">需要：' + esc(app.requires) + "</p>");
     if (info) {
-      h.push('<p class="version">最新版 v' + esc(info.version) + (info.date ? "（" + esc(info.date) + "）" : "") + "</p>");
+      h.push('<p class="version">最新版 v' + esc(info.version) + (info.date ? "（" + esc(info.date) + "）" : "") +
+        (isFresh(info, opts.now) ? ' <span class="fresh" title="最近 24 小時發佈的">🆕</span>' : "") + "</p>");
       var pl = pendingLine(opts.pending, info);
       if (pl) h.push('<p class="pending ' + esc((opts.pending.ci || {}).state || "none") + '">' + esc(pl) + "</p>");
     } else {
@@ -457,7 +473,7 @@
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
               startConnect: startConnect, shotSrcset: shotSrcset, pendingSource: pendingSource,
-              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine };
+              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

@@ -275,3 +275,9 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     和 `quick_refs` 比 → 有變的才 `refresh(only=)`，`quick_after`：標籤有了 Release 還沒建好、待收的雲端測試還在跑 → `quick_watch` 繼續跟最多 `QUICK_WATCH_S`（20 分鐘）。
     第一次只記下來（打開時本來就完整查過）；沒網路一次就停。查完 `tell_news`：藏在背景跳通知，**視窗開著時動態島說一句**（v0.21.0 起）；同一版只說一次（`notified`）。
     `QUICK_EVERY_S` = 120。「⋯」和設定視窗（`switch_rows` 的 `quick_check`）都能關；`ui.quick_check` 放進設定備份。不要把這個改成每輪都打 API（60 次／小時的限制、別人的電腦沒有登入）。
+68. **點通知就更新、發佈後自動更新、間隔、網站 🆕**（v0.22.0）：`notify(update=True)` 記在 `_last_note["update"]`，點氣球（`on_tray("balloon")`）＝那張卡片的 `start_update`（開著的照舊 `ask_running`）；
+    只有「一個軟體有新版」才加（好幾個只跳到「有新版」列，不一次全部更新）。Windows 的氣球通知放不了按鈕（只用標準函式庫），所以點通知本身就是按鈕。
+    `ui.auto_update`（預設關；`Hub.auto_update_on`、`HubWindow.auto_update`／`toggle_auto_update`，「⋯」和設定視窗都有）：`tell_news` 裡 update 的那幾個走 `auto_update`，和按「更新」同一條路
+    （`preflight` → 沒開著 `hub.update`；開著 `stage`＋`set_install_on_close`＋`start_close_watch`；看不出來 `stage`，下次從 Yeep Hub 打開時裝）；**不會替你關掉軟體**、開發資料夾和正在忙的不動、失敗就跳「點這裡再試一次」。
+    間隔 `ui.quick_every`（`QUICK_CHOICES` 60／120／300 秒，看不懂的用 120）、`quick_interval(battery)`：用電池 2 倍、至少 `QUICK_BATTERY_MIN_S`（300）；`power.on_battery()`（ctypes `GetSystemPowerStatus`，Windows 以外 None＝當作插著電）每次排下一輪時看一次。
+    「⋯」裡只有說明、按不了的一行寫成 `(文字, None)`（`_fill_menu` 灰掉）。網站：`isFresh(info, now)`（Release 用 `released_at` 的時間算 24 小時；只有日期的算今天、昨天），`renderCard` 加 `🆕`；`sw.js` CACHE 往上加。

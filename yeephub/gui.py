@@ -2864,7 +2864,12 @@ class HubWindow:
                  [(("● " if self.check_every() == k else "○ ") + self.check_label(k), lambda k=k: self.set_check_every(k))
                   for k, _text in self.CHECK_CHOICES]
                  + [None, (f"改每天檢查的時間（現在 {self.check_time()}）…", self.ask_check_time)]),
-                (("✓ " if self.hub.quick_on() else "　") + "新版一發佈就通知（每 2 分鐘看一下）", self.toggle_quick),
+                ("sub", "新版一發佈就通知（" + self.quick_label() + "）",
+                 [(("● " if self.hub.quick_on() and self.hub.quick_every() == k else "○ ") + text, lambda k=k: self.set_quick_every(k))
+                  for k, text in self.hub.QUICK_CHOICES]
+                 + [(("● " if not self.hub.quick_on() else "○ ") + "不要（照「自動檢查更新」的時間查）", lambda: self.set_quick_every("off")),
+                    None, ("　用電池時自動放慢（2 倍、至少 5 分鐘）", None)]),
+                (("✓ " if self.hub.auto_update_on() else "　") + "發佈後自動更新（不用按；開著的等你關掉時裝）", self.toggle_auto_update),
                 (("✓ " if self.hub.ui_get("receive_bg", True) else "　") + "收更新在背景跑（不開視窗；要按 Y 的照舊開）",
                  lambda: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
                 (("✓ " if self.hub.ui_get("ai_auto", False) else "　") + "AI 連線跟著 Yeep Hub 一起開", self.toggle_ai_auto),
@@ -3010,8 +3015,10 @@ class HubWindow:
              lambda on: (self.toggle_autostart(), _autostart_on())[1]),
             ("autostart_delay", "開機後等 1 分半再開", "不跟其他開機程式搶。", bool(hub.ui_get("autostart_delay", True)),
              lambda on: self.toggle_autostart_delay()),
-            ("quick_check", "新版一發佈就通知", "開著（包括藏在背景）時每 2 分鐘看一下 GitHub 有沒有新的發佈，有就馬上檢查、通知你（只讀分支清單，很省）。",
-             hub.quick_on(), lambda on: self.toggle_quick()),
+            ("quick_check", "新版一發佈就通知", "開著（包括藏在背景）時每 1／2／5 分鐘看一下 GitHub 有沒有新的發佈（間隔在「⋯」選，用電池時自動放慢），"
+             "有就馬上檢查、通知你（只讀分支清單，很省）。", hub.quick_on(), lambda on: self.toggle_quick()),
+            ("auto_update", "發佈後自動更新", "有新版就自己下載、驗證、裝好（不用按「更新」）；開著的軟體等你關掉時才裝，不會替你關掉。",
+             hub.auto_update_on(), lambda on: self.toggle_auto_update()),
             ("receive_bg", "收更新在背景跑", "不開視窗；要你按 Y 的照舊開視窗。", bool(hub.ui_get("receive_bg", True)),
              lambda on: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
             ("ai_auto", "AI 連線跟著 Yeep Hub 一起開", "只連這台電腦。", bool(hub.ui_get("ai_auto", False)),
@@ -3199,6 +3206,8 @@ class HubWindow:
                 sub = tk.Menu(m, tearoff=0)
                 self._fill_menu(sub, it[2])
                 m.add_cascade(label=it[1], menu=sub)
+            elif it[1] is None:                       # 只是說明（v0.22.0）：灰字、按不了
+                m.add_command(label=it[0], state="disabled")
             else:
                 m.add_command(label=it[0], command=it[1])
 
@@ -4358,10 +4367,11 @@ class HubWindow:
                 pass
         return tip
 
-    def notify(self, title, text, app=None, open_log=False):
+    def notify(self, title, text, app=None, open_log=False, update=False):
         """Windows 通知（右下角圖示的氣球）；沒有圖示就在動態島說。回傳有沒有跳通知。
-        app／open_log（v0.13.0）：點了通知就打開 Yeep Hub、跳到那張卡片（沒發佈的直接打開「看紀錄」）。"""
-        self._last_note = {"app": app, "log": bool(open_log)}
+        app／open_log（v0.13.0）：點了通知就打開 Yeep Hub、跳到那張卡片（沒發佈的直接打開「看紀錄」）。
+        update（v0.22.0）：點了通知就直接開始更新那個軟體（Windows 的氣球通知放不了按鈕，所以點通知本身＝按「更新」）。"""
+        self._last_note = {"app": app, "log": bool(open_log), "update": bool(update)}
         if self.tray_ok() and self.tray.notify(f"{self.hub.name}：{title}", text):
             return True
         self.show_flash(text, secs=10, force=True)
@@ -4374,8 +4384,11 @@ class HubWindow:
             aid = note.get("app")
             if aid and aid in self.cards:
                 self.jump_to(aid)
+                card = self.cards[aid]
                 if note.get("log"):
-                    self.cards[aid].on_receive_log()
+                    card.on_receive_log()
+                elif note.get("update") and card.v.get("update") and not card.busy:
+                    self.start_update(card)          # v0.22.0：點通知＝按「更新」（開著的照舊先問）
             return
         if action == "show":
             self.show_window()
@@ -4459,12 +4472,45 @@ class HubWindow:
             self.schedule_auto_check()
         return on
 
+    def quick_label(self):
+        if not self.hub.quick_on():
+            return "不要"
+        return dict(self.hub.QUICK_CHOICES)[self.hub.quick_every()]
+
     def toggle_quick(self):
         on = not self.hub.quick_on()
         self.hub.ui_set("quick_check", on)
-        self.show_flash("新版一發佈就通知（每 2 分鐘看一下）" if on else "不再每 2 分鐘看一下（照「自動檢查更新」的時間查）", force=True)
+        self.show_flash(f"新版一發佈就通知（{self.quick_label()}看一下）" if on else "不再一直看（照「自動檢查更新」的時間查）",
+                        force=True)
         self.schedule_quick_check()
         return on
+
+    def set_quick_every(self, key):
+        """「⋯」→「新版一發佈就通知」：60／120／300 秒，或 off（v0.22.0）。"""
+        if key == "off":
+            self.hub.ui_set("quick_check", False)
+        else:
+            self.hub.ui_set("quick_check", True)
+            self.hub.ui_set("quick_every", key)
+        self.show_flash("新版一發佈就通知：" + self.quick_label(), force=True)
+        self.schedule_quick_check()
+
+    def toggle_auto_update(self):
+        on = not self.hub.auto_update_on()
+        self.hub.ui_set("auto_update", on)
+        self.show_flash("發佈後自動更新：有新版就自己裝（開著的等你關掉時裝）" if on else "發佈後不自動更新：有新版會通知你，點通知就更新",
+                        force=True)
+        if on:
+            self.tell_news_pending_updates()
+        return on
+
+    def tell_news_pending_updates(self):
+        """剛打開「自動更新」：現在就有新版的那幾個也一起自動更新。"""
+        n = 0
+        for aid, card in list(self.cards.items()):
+            if card.v.get("update") and not card.v.get("hidden") and self.auto_update(aid):
+                n += 1
+        return n
 
     def schedule_auto_check(self):
         """開著（包括藏在背景）的時候每 4 小時檢查一次更新；關掉這個選項、離線模式時不查。"""
@@ -4503,8 +4549,14 @@ class HubWindow:
             self._quick_job = None
         if self._closed or getattr(self.hub, "demo_root", None) or not self.hub.quick_on():
             return False
-        self._quick_job = self.root.after(self.hub.QUICK_EVERY_S * 1000, self._quick_tick)
-        return True
+        try:
+            from . import power
+            battery = power.on_battery()
+        except Exception:  # noqa: BLE001
+            battery = None
+        secs = self.hub.quick_interval(battery)              # 選的間隔；用電池時放慢（v0.22.0）
+        self._quick_job = self.root.after(secs * 1000, self._quick_tick)
+        return secs
 
     def _quick_tick(self):
         self._quick_job = None
@@ -4543,6 +4595,11 @@ class HubWindow:
             return None
         if not new:
             return None
+        if self.hub.auto_update_on():                  # v0.22.0：發佈後自動更新 → 不說「有新版」，自己裝好再說
+            started = [a for k, a, _v in new if k == "update" and self.auto_update(a)]
+            new = [it for it in new if not (it[0] == "update" and it[1] in started)]
+            if not new:
+                return None
         if not self.hidden():
             name = lambda aid: self.hub._name(aid)
             ups = [f"{name(a)} v{v}" for k, a, v in new if k == "update"]
@@ -4559,8 +4616,67 @@ class HubWindow:
         if rec:
             parts.append("可以收：" + "、".join(rec))
         text = "；".join(parts)
-        self.notify("檢查更新", text, app=new[0][1])
+        one_update = len(new) == 1 and new[0][0] == "update"
+        if one_update:
+            text += "（點這裡就更新）"
+        self.notify("檢查更新", text, app=new[0][1], update=one_update)
         return text
+
+    def auto_update(self, aid):
+        """發佈後自動更新（v0.22.0）：沒開著 → 直接裝；開著 → 先下載驗證好、你關掉時裝；看不出來 → 下次從 Yeep Hub 打開時先更新。
+        簽章、版本、空間照舊檢查（和按「更新」同一條路），不會替你關掉軟體。開始了回傳 True。"""
+        card = self.cards.get(aid)
+        if card is None or card.busy or not card.v.get("update") or card.v.get("dev_folder"):
+            return False
+        name, ver = card.app["name"], (card.v.get("published") or {}).get("version")
+
+        def after_check(card, pf, err):
+            if err or not pf["ok"]:
+                why = str(err) if err else "；".join(pf["problems"])
+                card.say(f"沒有自動更新：{why}", error=True)
+                self.notify("自動更新", f"{name} v{ver} 沒有自動更新：{why}（點這裡再試一次）", app=aid, update=True)
+                return
+            if pf["running"] is True:
+                self.run_bg(card, lambda: self.hub.stage(aid, progress=self.progress_cb(card)), staged_close,
+                            "自動更新：在背景下載中…")
+            elif pf["running"] is None and card.app.get("role") != "hub":
+                self.run_bg(card, lambda: self.hub.stage(aid, progress=self.progress_cb(card)), staged_next,
+                            "自動更新：在背景下載中…")
+            else:
+                self.run_bg(card, lambda: self.hub.update(aid, None, progress=self.progress_cb(card)), updated,
+                            "自動更新中…")
+
+        def staged_close(card, v, err):
+            if err:
+                card.say(f"沒有自動更新：{err}", error=True)
+            else:
+                self.hub.set_install_on_close(aid, v)
+                self.start_close_watch()
+                card.say(f"v{v} 已經下載並驗證好；你關掉 {name} 之後會在背景自動裝好")
+                self.notify("自動更新", f"{name} v{v} 下載好了：你關掉它之後自動裝好", app=aid)
+            self.after_change(card)
+
+        def staged_next(card, v, err):
+            if err:
+                card.say(f"沒有自動更新：{err}", error=True)
+            else:
+                card.say(f"v{v} 已經下載並驗證好；下次從這裡按「開啟」時會先更新再打開")
+                self.notify("自動更新", f"{name} v{v} 下載好了：下次從 Yeep Hub 打開時先更新", app=aid)
+            self.after_change(card)
+
+        def updated(card, res, err):
+            if err:
+                card.say(f"沒有自動更新：{err}", error=True)
+                self.notify("自動更新", f"{name} 沒有自動更新：{err}（點這裡再試一次）", app=aid, update=True)
+            else:
+                extra = "；「⋯」→「結束 Yeep Hub」再打開後生效" if card.app.get("role") == "hub" else ""
+                card.say(f"已自動更新到 v{res['version']}（{res['files']} 個檔案）；上一版留著，可以一鍵還原{extra}")
+                self.notify("自動更新", f"{name} 已自動更新到 v{res['version']}", app=aid)
+                self.hub.log_event("update", aid, f"自動更新到 v{res['version']}")
+            self.after_change(card)
+
+        self.run_bg(card, lambda: self.hub.preflight(card.app, None), after_check, "自動更新：檢查空間和是不是開著…")
+        return True
 
     def start_close_watch(self):
         """有「關掉時自動更新」的軟體：每 30 秒看一下關了沒（在背景執行緒看，不卡畫面），關了就裝、跳通知。"""
