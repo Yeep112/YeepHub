@@ -10,6 +10,22 @@
 
 ---
 
+## v0.19.0（2026-12-15）— 背景收更新時捲動不卡｜狀態：已推 pending
+
+使用者 13:02 傳影片「捲動頁面卡頓」（4K 螢幕、四欄、正在背景收 Yeep Hub，動態島一直跳測試的輸出）。量影片：捲動 0.3～0.8 秒才重畫一次。
+- 原因：背景收更新每印一行就丟一個 `recvline` 給畫面，`_poll` 每 0.1 秒把佇列整個清掉，每一行都 `card.say`（卡片重新排版）、`update_btn_progress`、`island_changed`、`update_tray_tip`、
+  `receive_left`（讀紀錄算中位數）。測試一秒好幾百行 → 主執行緒一直在畫進度，捲動排不到。
+- `gui.py`：`RECV_UI_MS = 400`、`_recv_pending`／`_recv_job`／`_recv_last`、`_flush_recv`（每個軟體只留最後一行、最多 0.4 秒一次、字一樣不動）、
+  `_apply_progress`（下載／安裝進度每一輪每個軟體只畫最後一筆）；`_poll` 處理某個軟體的結果前先畫它的進度、丟掉它還沒畫的那一行（收完不會又跳回進度）。
+- 測試 `tests/test_v0190.py`：3000 行只改一次卡片、0.4 秒內來的到時間一起更新、一樣的字不動、收完之後的那一行丟掉、500 筆下載進度只畫一次。
+- CLAUDE.md 第 65 條：以後背景執行緒一直丟東西給畫面的功能都要這樣併在一起。
+- **v0.16.0～v0.18.0 在使用者電腦上收不了的原因**（01:47、11:30、11:44、13:11 四次都是「這台電腦上的測試沒過」，雲端每次都過）：
+  `tests/test_v0120.py` 的 `test_which_apps_run_in_background` 用示範資料（開發資料夾是真的路徑 D:\LowTempAnalysis、D:\inspectr-launcher…），
+  期望這三個「要開視窗問」。使用者收了 LowTempAnalysis v2.53.0、Inspectr v1.5.6、Notebook Launcher v1.2.3 之後，那些資料夾的收更新已經認得
+  `YEEP_RECEIVE_CONFIRMED`（`owner.honors_confirm` 讀到真的檔）→ 可以在背景收 → 測試沒過。違反第 10 條（測試不能碰使用者真的東西）。
+  改成這三個的 clone 換成暫存資料夾：沒有標記 → 開視窗；放了標記 → 可以背景收。用「D:\ 開頭的都認得」模擬使用者電腦跑過：改之前重現同一個錯、改之後過。
+  使用者電腦是 **Python 3.14**（雲端是 3.9 和 windows-latest 的版本），之後雲端可以考慮多一台 3.14。
+
 ## v0.18.0（2026-12-15）— 共用外觀、「軟體間」清掉已拿走的／過期灰掉、Inspectr 和 Notebook 帶資料、Linux 排版自我測試不再 BadAlloc｜狀態：已推 pending
 
 使用者 10:49 貼回上一輪的改進清單 7 項（「Magic Tool 接上收訊息…」到「yeep-core 也放一份 claim 分支自動清理」）。

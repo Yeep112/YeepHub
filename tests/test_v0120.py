@@ -87,8 +87,20 @@ class HubBackgroundTest(unittest.TestCase):
         ok, why = hub.receive_in_background("tallomi", platform="win32")
         self.assertFalse(ok)
         self.assertIn("問你問題", why)                                                # Tallomi 要你按 Y
-        for aid in ("inspectr", "notebook", "lowtempanalysis"):
-            self.assertFalse(hub.receive_in_background(aid, platform="win32")[0])
+        # 示範資料的開發資料夾是真的路徑（D:\LowTempAnalysis…）：在使用者電腦上那裡的收更新已經認得 YEEP_RECEIVE_CONFIRMED，
+        # 這個測試以前就在那裡沒過（v0.16～v0.18 收不了）。v0.19.0：一律換成暫存資料夾，不讀真的開發資料夾（第 10 條）。
+        with tempdir() as d:
+            for aid in ("inspectr", "notebook", "lowtempanalysis"):
+                hub.owners[aid] = dict(hub.owners.get(aid) or {}, clone=d)
+                self.assertFalse(hub.receive_in_background(aid, platform="win32")[0])         # 舊版的收更新：開視窗問
+                marker = (hub.app(aid).get("owner") or {}).get("confirm_marker")
+                if marker:                                                                   # 新版的收更新認得：可以在背景收
+                    path = os.path.join(d, marker)
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write("if os.environ.get('YEEP_RECEIVE_CONFIRMED'): pass\n")
+                    self.assertTrue(hub.receive_in_background(aid, platform="win32")[0])
+                    os.remove(path)
         pend, _ = hub.store.get_cache("magpie", "pending")
         hub.store.put_cache("magpie", "pending", dict(pend or {}, version="9.9.9", ci_state="no_cloud"))
         self.assertIn("按 Y", hub.receive_in_background("magpie", platform="win32")[1])

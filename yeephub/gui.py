@@ -1998,6 +1998,7 @@ class HubWindow:
         self._bg_job = None                        # 藏在背景時看收更新紀錄（v0.11.0）
         self._auto_job = self._close_job = None    # 自動檢查更新、關掉時自動更新（v0.12.0）
         self._later_jobs = set()
+        self._recv_pending, self._recv_job, self._recv_last = {}, None, 0.0    # v0.19.0：背景收更新的進度併在一起更新
         self._refresh_t = None
         self._batch_results, self._batch_t0 = [], None
         # 拖曳改大小（v0.10.0）：連續改大小時，重排卡片、換行、標題列等停下來再做一次（settle）
@@ -4903,14 +4904,65 @@ class HubWindow:
 
         threading.Thread(target=work, daemon=True).start()
 
+    RECV_UI_MS = 400     # v0.19.0：背景收更新的進度（卡片、動態島、右下角圖示）最多 0.4 秒更新一次
+
+    def _apply_progress(self, progs, card=None):
+        """下載／安裝進度：每個軟體只畫最後一筆（v0.19.0）。card = 只畫這一個（它的結果要先處理了）。"""
+        for c in ([card] if card is not None else list(progs)):
+            item = progs.pop(c, None)
+            if item is None:
+                continue
+            _, cd, stage, d, total = item
+            try:
+                if cd.winfo_exists():
+                    cd.progress(stage, d, total)
+            except tk.TclError:
+                pass
+
+    def _flush_recv(self, timer=False):
+        """背景收更新的進度（v0.19.0）：測試一秒印好幾百行，每一行都改卡片的字、重畫動態島，視窗就來不及捲動（2026-12-15 影片：捲動一頓一頓）。
+        所以每個軟體只留最後一行、最多 RECV_UI_MS 更新一次；字沒變就不動畫面。"""
+        if timer:
+            self._recv_job = None
+        elif self._recv_job is not None:
+            return                                         # 已經排了一次：到時間一起更新
+        wait = self.RECV_UI_MS / 1000 - (time.monotonic() - self._recv_last)
+        if wait > 0 and self._recv_pending:
+            self._recv_job = True                          # 排的時候先佔位（_later 是一次性的）
+            self._later(int(wait * 1000) + 1, lambda: self._flush_recv(timer=True))
+            return
+        pending, self._recv_pending = self._recv_pending, {}
+        if not pending:
+            return
+        self._recv_last = time.monotonic()
+        island = False
+        for card, text in pending.items():
+            try:
+                if not (card.winfo_exists() and card.busy):
+                    continue
+            except tk.TclError:
+                continue
+            text = text.strip()
+            if text == card.recv_line:
+                continue
+            card.recv_line = text
+            card.update_btn_progress()                      # 「收更新」那顆自己顯示 3/4（v0.15.0）
+            act = "收更新：" + text[:60]
+            if act != card.activity:
+                card.activity, island = act, True
+            left = card.receive_left()                      # 大約還要多久（v0.16.0，最近 5 次的中位數）
+            card.say("背景收更新：" + text[:120] + (f"　·　{left}" if left else ""))
+        self.update_tray_tip()                              # 一樣的字 tray 自己不送（v0.14.0）
+        if island:
+            self.island_changed()
+
     def _poll(self):
+        progs = {}                                       # v0.19.0：這一輪每個軟體最後一筆下載進度
         try:
             while True:
                 item = self.q.get_nowait()
                 if item[0] == "progress":
-                    _, card, stage, d, total = item
-                    if card.winfo_exists():
-                        card.progress(stage, d, total)
+                    progs[item[1]] = item
                     continue
                 if item[0] == "ai":
                     _, fn, box, ev = item
@@ -4928,16 +4980,9 @@ class HubWindow:
                 if item[0] == "tray":
                     self.on_tray(item[1])
                     continue
-                if item[0] == "recvline":            # 背景收更新的進度（v0.12.0）
+                if item[0] == "recvline":            # 背景收更新的進度（v0.12.0）：先記著，v0.19.0 起併在一起更新
                     _, card, text = item
-                    if card.winfo_exists() and card.busy:
-                        card.recv_line = text.strip()
-                        card.update_btn_progress()        # 「收更新」那顆自己顯示 3/4（v0.15.0）
-                        self.update_tray_tip()            # 滑鼠移到右下角圖示上看得到進度（v0.14.0）
-                        card.activity = "收更新：" + text.strip()[:60]
-                        left = card.receive_left()        # 大約還要多久（v0.16.0，最近 5 次的中位數）
-                        card.say("背景收更新：" + text.strip()[:120] + (f"　·　{left}" if left else ""))
-                        self.island_changed()
+                    self._recv_pending[card] = text
                     continue
                 if item[0] == "openfail":
                     _, card, code, log = item
@@ -4948,6 +4993,9 @@ class HubWindow:
                         card.refresh(self.hub.view(card.app))
                     continue
                 card, done, res, err = item
+                if card is not None:
+                    self._apply_progress(progs, card)     # 它的結果之前的進度先畫（不會在完成之後又跳回進度）
+                    self._recv_pending.pop(card, None)
                 if card is not None and card.winfo_exists():
                     card.set_busy(False)
                 done(card, res, err)
@@ -4955,6 +5003,9 @@ class HubWindow:
             pass
         except tk.TclError:
             pass
+        self._apply_progress(progs)
+        if self._recv_pending:
+            self._flush_recv()
         try:
             self._after = self.root.after(100, self._poll)
         except tk.TclError:
