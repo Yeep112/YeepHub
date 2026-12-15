@@ -41,7 +41,7 @@ def github(version="1.1.0", pending=None, runs=None):
     if pending:
         refs["pending"] = SHAP
         raw[(REPO, SHAP, "release.json")] = json.dumps({"version": pending}).encode()
-    raw[("Yeep112/tallomi", "main", "manifest.json")] = b'{"version": "1.81.23", "notes": []}'
+    raw[("Yeep112/tallomi", SHA1, "manifest.json")] = b'{"version": "1.81.23", "notes": []}'
     return FakeNet(refs={REPO: refs, "Yeep112/tallomi": {"main": SHA1}}, raw=raw,
                    runs={(REPO, SHAP): runs or []}, tree={(REPO, SHA2): 50_000},
                    files={f"https://codeload.github.com/{REPO}/zip/{SHA2}": zdata})

@@ -1120,7 +1120,7 @@ class Card(tk.Frame):
         # 使用者看到卡片 v1.81.24、Tallomi 裡 1.81.23、網站 1.81.23 以為互相矛盾）
         # v0.10.0 起每個軟體都看（以前只有 Tallomi）：這台電腦的檔案比已發佈的新 = 收更新套用了、還沒發佈
         ahead = bool(v["installed"] and pub.get("version") and v["is_installed"]
-                     and sources.newer(v["installed"], pub["version"]))
+                     and sources.newer(v["installed"], pub["version"])) and not v.get("just_published")
         if v["installed"]:
             self.chip(f"這台電腦 v{v['installed']}" if v["website_only"] else f"v{v['installed']}")
         tone, text = {"update": ("warn", f"有新版 v{pub.get('version')}"), "latest": ("good", "最新"),
@@ -1130,6 +1130,8 @@ class Card(tk.Frame):
                       "unknown": ("muted", "還沒檢查"), "local": ("info", "自己加的")}[status]
         if ahead:
             tone, text = "warn", "比網站新・還沒發佈"
+        elif v.get("just_published"):              # v0.20.0：剛發佈，網站（GitHub）幾分鐘後才看得到
+            tone, text = "info", "剛發佈・網站更新中"
         self.chip(text, tone)
         if has_pending(v):
             self.chip(f"待收 v{v['pending']['version']}", "owner")
@@ -1985,6 +1987,7 @@ class HubWindow:
         self.receive_dlg = None
         self._dpi_job = None                       # 換螢幕查縮放（v0.8.0）
         self._mark_job = None                      # 另一邊正在收更新時，每 10 秒看一次紀錄檔（收完就停，v0.9.0）
+        self._pub_job = None                       # 剛發佈：2、5、10 分鐘後再查一次網站（v0.20.0）
         self.dpi_finder = window_dpi
         self._receive_chain = False
         self.sleeping = False
@@ -5023,6 +5026,29 @@ class HubWindow:
         self.island_changed()
         self.layout()
         self.watch_receiving()
+        self.schedule_publish_recheck()
+
+    def schedule_publish_recheck(self):
+        """剛發佈的軟體、網站還沒跟上（v0.20.0）：在 2、5、10 分鐘後背景再查一次那個軟體（只查它，一次一個 after；跟上了、
+        或 30 分鐘到了就不再排）。以前收完馬上查，讀到 GitHub 快取的舊版，卡片就說「比網站新・還沒發佈」。"""
+        if self._closed or self._pub_job is not None:
+            return None
+        due = self.hub.publish_recheck_due()
+        if due is None:
+            return None
+        self._pub_job = True                        # 佔位：_later 是一次性的，close 時一起取消
+        self._later(int(due * 1000) + 50, self._publish_recheck_tick)
+        return due
+
+    def _publish_recheck_tick(self):
+        self._pub_job = None
+        if self._closed:
+            return
+        ids = self.hub.publish_recheck_ids()
+        if not ids:
+            self.schedule_publish_recheck()
+            return
+        self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
 
     def start_refresh(self, auto=True):
         self._refresh_t = time.time()

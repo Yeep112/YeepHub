@@ -10,6 +10,19 @@
 
 ---
 
+## v0.20.0（2026-12-15）— 剛發佈網站還沒跟上不說「還沒發佈」、自動再查；Tallomi 沒跑雲端照實說原因｜狀態：已推 pending
+
+使用者 16:34 轉來兩項（「要在 Yeep Hub 的對話改」）：收更新顯示「已發佈」後過幾分鐘自動再查網站，不要出現「比網站新・還沒發佈」；`check_receive.py` 照實說原因
+（Tallomi worklog 1.81.27：更新包 ci 有 `reason`，Yeep Hub 還是一律寫「雲端額度用完」）。
+- 原因一：收完馬上 `refresh(only=)`，網站還沒跟上——Tallomi 的 manifest 用分支名字 `main` 讀 raw（GitHub 快取最多 5 分鐘）；launcher 的 Release 要等 Actions 建；
+  所以 `installed > latest` → `ahead` →「比網站新・還沒發佈」。
+- `sources.published`（網站更新的那種）：先 `refs` 拿 main 的 sha 再讀 manifest（沒網路照舊直接停；refs 讀不到才退回分支名字）。
+- `hub.py`：`JUST_PUBLISHED_S`、`PUBLISH_RECHECK_S`、`note_published`、`_published_rec`、`just_published`、`publish_recheck_due`、`publish_recheck_ids`；`receive` 發佈、`receive_news` 發佈時記；
+  `view` 多 `just_published`（那段時間 `ahead` = False）。
+- `gui.py`：卡片小標籤「剛發佈・網站更新中」（info）；`_pub_job`、`schedule_publish_recheck`（`refresh_cards` 最後叫）、`_publish_recheck_tick`（背景 `refresh(only=)`）。
+- 原因二：`sources.NO_CLOUD_WHY`／`no_cloud_text`（Tallomi ci.reason）；passed 時 `runner == self-hosted`／`tier == quick` 寫出來；`owner.can_receive` 的 no_cloud 用 `ci_text`（卡片和 `check_receive.py` 同一句）。
+- `tests/test_hub.py` 的 Tallomi manifest 改成用 sha 的那份；新的 `tests/test_v0200.py`。
+
 ## v0.19.0（2026-12-15）— 背景收更新時捲動不卡｜狀態：已推 pending
 
 使用者 13:02 傳影片「捲動頁面卡頓」（4K 螢幕、四欄、正在背景收 Yeep Hub，動態島一直跳測試的輸出）。量影片：捲動 0.3～0.8 秒才重畫一次。

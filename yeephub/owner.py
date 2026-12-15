@@ -79,8 +79,8 @@ def can_receive(pend):
         return True, "雲端測試還在跑：收更新會等它跑完（最多 15 分鐘）"
     if state == "none":
         return True, "還沒有雲端測試紀錄：收更新會等，沒有紀錄就不發佈"
-    if state == "no_cloud":
-        return True, "雲端額度用完：收更新會在你電腦上完整測試，要你按 Y 才發佈"
+    if state == "no_cloud":                    # v0.20.0：照更新包寫的原因說（額度用完／runner 沒在跑…），不再一律說額度用完
+        return True, pend.get("ci_text") or "這一版沒跑雲端測試：收更新會在你電腦上完整測試，要你按 Y 才發佈"
     return True, ""
 
 

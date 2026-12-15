@@ -492,6 +492,65 @@ class Hub:
         self.push_look(dark)
         return True
 
+    # ---- 剛發佈：網站還沒跟上（v0.20.0）----
+    JUST_PUBLISHED_S = 30 * 60                 # 發佈後 30 分鐘內網站還是舊的：當成「網站更新中」，不說「還沒發佈」
+    PUBLISH_RECHECK_S = (120, 300, 600)        # 發佈後 2、5、10 分鐘在背景再查一次那個軟體（跟上了就不再查）
+
+    def note_published(self, app_id, version, now=None):
+        """收更新發佈了 version：記下來，之後幾分鐘內網站還是舊的就不說「比網站新・還沒發佈」，並且排再查一次。"""
+        if not version:
+            return
+        self.store.section("just_published")[app_id] = {"version": str(version), "t": time.time() if now is None else now,
+                                                        "checks": 0}
+
+    def _published_rec(self, app_id, now=None):
+        """還在等網站跟上的那一筆（跟上了、超過 30 分鐘 → 刪掉回傳 None）。"""
+        recs = self.store.section("just_published")
+        rec = recs.get(app_id)
+        if not isinstance(rec, dict):
+            recs.pop(app_id, None)
+            return None
+        now = time.time() if now is None else now
+        pub, _ = self.store.get_cache(app_id, "published")
+        latest = (pub or {}).get("version")
+        if (latest and not sources.newer(rec.get("version"), latest)) or now - float(rec.get("t") or 0) > self.JUST_PUBLISHED_S:
+            recs.pop(app_id, None)               # 網站跟上了，或等太久（那就是真的沒發佈成功：照舊說「還沒發佈」）
+            return None
+        return rec
+
+    def just_published(self, app_id, installed, latest, now=None):
+        """這台電腦的版本比網站新，是不是因為剛發佈、網站還沒跟上 → 那一版的版本號；不是 → None。"""
+        rec = self._published_rec(app_id, now)
+        if not rec or not installed or sources.newer(installed, rec["version"]):
+            return None
+        return rec["version"]
+
+    def publish_recheck_due(self, now=None):
+        """下一次要再查網站還有幾秒（沒有在等的 → None）。"""
+        now = time.time() if now is None else now
+        best = None
+        for aid in list(self.store.section("just_published")):
+            rec = self._published_rec(aid, now)
+            if not rec or rec.get("checks", 0) >= len(self.PUBLISH_RECHECK_S):
+                continue
+            due = float(rec["t"]) + self.PUBLISH_RECHECK_S[rec.get("checks", 0)] - now
+            best = due if best is None else min(best, due)
+        return None if best is None else max(1.0, best)
+
+    def publish_recheck_ids(self, now=None):
+        """現在該再查網站的軟體（查了就記一次，最多 len(PUBLISH_RECHECK_S) 次）。"""
+        now = time.time() if now is None else now
+        out = set()
+        for aid in list(self.store.section("just_published")):
+            rec = self._published_rec(aid, now)
+            n = (rec or {}).get("checks", 0)
+            if rec and n < len(self.PUBLISH_RECHECK_S) and now >= float(rec["t"]) + self.PUBLISH_RECHECK_S[n]:
+                rec["checks"] = n + 1
+                out.add(aid)
+        if out:
+            self.store.save()
+        return out
+
     def tell_updated(self, app_id, version):
         """收更新發佈了新版：跟那個軟體說一聲（它開著的話，下次回到前面時說「關掉再打開就是新版」）。同一版只說一次。"""
         if not version or app_id == "yeephub":
@@ -1147,6 +1206,11 @@ class Hub:
                                                        v["pending"].get("ci_seconds"))
         # 這台電腦的檔案比網站（main）上的新：收更新套用了、還沒發佈完成，同事拿不到（v0.10.0）
         v["ahead"] = bool(cur and latest and v["is_installed"] and sources.newer(cur, latest))
+        # v0.20.0：剛發佈的那一版，網站幾分鐘後才看得到（GitHub 的快取、launcher 的 Release 要 Actions 建）：30 分鐘內不算「還沒發佈」
+        jp = self.just_published(aid, cur, latest) if self.store.section("just_published").get(aid) else None
+        v["just_published"] = jp if v["ahead"] else None     # 網站跟上了的那一筆，just_published 會順便刪掉
+        if v["just_published"]:
+            v["ahead"] = False
         v["receive_fail"] = self.receive_fail(aid, v["pending"]) if self.owners.get(aid) else None
         v["pending_since"] = self.pending_since(aid, v["pending"]) if v["pending"] else None
         return v
@@ -1712,6 +1776,7 @@ class Hub:
             out.append((aid, text))
             if mark.get("result") == "published":
                 self.tell_updated(aid, mark.get("version"))
+                self.note_published(aid, mark.get("version"), now=fin)
         if changed:
             self.store.save()
         return out
@@ -1778,6 +1843,8 @@ class Hub:
         self.store.save()
         if done:                               # 開著的那個軟體下次回到前面時會說「關掉再打開就是新版」（v0.17.0）
             self.tell_updated(app_id, (before or {}).get("version"))
+            self.note_published(app_id, (before or {}).get("version"))   # 網站幾分鐘後才跟上（v0.20.0）
+            self.store.save()
         return done, secs
 
 

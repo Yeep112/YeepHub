@@ -264,3 +264,9 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     `_poll` 又一次把佇列清光 → 視窗來不及捲動）：`_poll` 裡 `recvline` 只記在 `_recv_pending`（每個軟體最後一行），`_flush_recv` 最多 `RECV_UI_MS`（0.4 秒）更新一次、
     字一樣就不動；`progress`（下載／安裝）每一輪每個軟體只畫最後一筆（`_apply_progress`），某個軟體的結果（done）之前先把它的進度畫完、丟掉還沒畫的那一行。
     以後新增「背景執行緒一直丟東西給畫面」的功能，一樣要併在一起畫（`tests/test_v0190.py` 有 3000 行的測試）。
+66. **剛發佈、網站還沒跟上**（v0.20.0，其他對話轉來：收更新顯示「已發佈」後卡片卻說「比網站新・還沒發佈」）：`Hub.note_published`（`receive` 發佈、`receive_news` 資料夾那邊發佈）記在 state 的 `just_published`；
+    `view` 的 `just_published`：30 分鐘內（`JUST_PUBLISHED_S`）網站還是舊的就不算 `ahead`，卡片寫「剛發佈・網站更新中」；網站跟上了、或超過 30 分鐘（那就是真的沒發佈成功）就刪掉那一筆。
+    `HubWindow.schedule_publish_recheck`（`refresh_cards` 最後叫）：`PUBLISH_RECHECK_S`（2、5、10 分鐘）一次一個 `_later`，到時間 `publish_recheck_ids` → 只 `refresh(only=)` 那幾個；
+    跟上了就不再排。**讀「已發佈」的版本一律用 main 的 commit sha**（refs 不快取；用分支名字讀 raw 會拿到 GitHub 快取最多 5 分鐘的舊檔，Tallomi 的 manifest 以前就是這樣）。
+    Tallomi 更新包 `ci.reason` → `sources.no_cloud_text`／`NO_CLOUD_WHY`（`actions_quota`、`self_runner_not_running`，認不得的照原樣寫），`owner.can_receive` 用 `ci_text`；
+    `ci.runner == "self-hosted"` 的寫「在你電腦的 runner 上測試通過」。Tallomi 加新的原因時在 `NO_CLOUD_WHY` 加一行。

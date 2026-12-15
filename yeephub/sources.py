@@ -128,7 +128,15 @@ def published(app, net, platform="windows", sizes=None):
             "unpacked_size": int(asset["size"] * 2.2) if asset and asset.get("size") else None,
         }
     if kind == "tallomi_manifest":
-        man = net.raw_json(repo, "main", app["published"].get("manifest", "manifest.json"))
+        # v0.20.0：用 main 的 commit 讀（refs 不快取）。用分支名字讀會拿到 GitHub 快取最多 5 分鐘的舊檔，
+        # 剛發佈時卡片就說「比網站新・還沒發佈」
+        try:
+            ref = net.refs(repo).get("main") or "main"
+        except NetError as e:
+            if getattr(e, "offline", False):    # 沒網路就直接停（不要每一步都再試一次）
+                raise
+            ref = "main"
+        man = net.raw_json(repo, ref, app["published"].get("manifest", "manifest.json"))
         return {
             "version": str(man.get("version", "")),
             "date": man.get("released", ""),
@@ -139,6 +147,19 @@ def published(app, net, platform="windows", sizes=None):
             "unpacked_size": None,
         }
     raise NetError(f"不認得的發佈方式：{kind}")
+
+
+NO_CLOUD_WHY = {   # Tallomi 更新包 ci.reason（1.81.27 起）→ 照實說為什麼沒跑雲端（v0.20.0；以前一律寫「雲端額度用完」）
+    "actions_quota": "GitHub 這個月的雲端測試額度用完，雲端沒有開跑",
+    "self_runner_not_running": "雲端測試交給你電腦上的 runner，但 runner 沒在跑（電腦沒開或 runner 沒開），工作一直排隊沒有開跑",
+}
+
+
+def no_cloud_text(reason):
+    """沒跑雲端測試的那一版：原因＋收更新時會怎樣。認不得的原因照原樣寫出來，沒寫原因就說沒寫。"""
+    reason = str(reason or "").strip()
+    why = NO_CLOUD_WHY.get(reason) or (f"雲端沒有開跑（原因：{reason[:60]}）" if reason else "雲端沒有開跑（更新包沒寫原因）")
+    return f"{why}；這一版只在 Claude 那邊測過，收更新時在你電腦上完整測試、要你按 Y"
 
 
 def main_relation(net, repo, main, sha):
@@ -249,9 +270,11 @@ def pending(app, net, worklogs=None):
         ci = info.get("ci") if isinstance(info.get("ci"), dict) else {}
         result = ci.get("result")
         if result == "passed":
-            state, text_ci = "success", f"雲端測試通過（{ci.get('passed', '?')} 項）"
+            where = "在你電腦的 runner 上" if ci.get("runner") == "self-hosted" else "雲端"
+            tier = "（快速那一套，完整的在你電腦上跑）" if ci.get("tier") == "quick" else ""
+            state, text_ci = "success", f"{where}測試通過（{ci.get('passed', '?')} 項）{tier}"
         elif result == "no_cloud":
-            state, text_ci = "no_cloud", "雲端額度用完，這一版只在 Claude 那邊測過；收更新時在你電腦上完整測試"
+            state, text_ci = "no_cloud", no_cloud_text(ci.get("reason"))
         elif result:
             state, text_ci = "failure", f"雲端測試沒有通過（{result}）"
         else:
