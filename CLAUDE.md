@@ -250,6 +250,6 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
 63. **軟體之間**（v0.17.0，yeep-core 1.6.0 `yeepmsg`，格式見 `docs/integration.md`「軟體之間」）：只傳種類（open／updated／note／prefs）＋一句話＋context（名字、編號；值不能有 / \\ ..）。
     `Hub.send_msg`／`open_with`／`handoffs`（A 的即時數據 context ∩ B 的 apps.json `accepts`）／`tell_updated`（收更新發佈後、資料夾那邊收完 `receive_news`，同一版只說一次）／`msg_log`；
     畫面 `HubWindow.handoff`（對方沒開就幫你打開，開著就等它回到前面自己拿）、卡片「⋯」、指令面板、`ActivityDialog.show_msgs`。
-    體檢 `_compat_issues`（即時數據 `yeep.msg` 和 `yeepmsg.FORMAT` 對不上）。**收的人只能照自己認得的 key、比對自己已經知道的東西**，不能拿訊息開任意路徑或執行東西。
+    體檢 `_compat_issues`（`yeepmsg.announced()` 的 msg 和 `yeepmsg.FORMAT` 對不上；**不要改 hubstatus**，LowTempAnalysis 和 Magic Tool 的 CI 互相比對它的指紋）。**收的人只能照自己認得的 key、比對自己已經知道的東西**，不能拿訊息開任意路徑或執行東西。
     AI：`mcp_server.PEERS`／`peer_tools`／`peer_call`：只轉對方標了 `annotations.readOnlyHint = true` 的工具，呼叫時再問一次對方的清單；**不要轉會修改的工具**。
     測試一律 `YEEP_MSG_DIR`、`YEEP_PEER_LTA_INFO` 指到暫存（`tests/__init__.py`）。

@@ -157,7 +157,7 @@ except RM.Busy as e:
 - 什麼時候拿：打開時、視窗回到前面時（不要輪詢）。
 - `apps.json` 的 `accepts`：這個軟體認得哪幾個 key。Yeep Hub 拿 A 的即時數據 context，和 B 的 `accepts` 對得上，A 的卡片「⋯」就有「用 B 打開（…）」。
   目前：LowTempAnalysis `db, run, folder, sample`；Magic Tool `sample`（Magic Tool 收訊息的那一邊還沒做）。
-- 即時數據寫 `meta=yeepmsg.stamp(版本)`：Yeep Hub 體檢比對訊息格式（`FORMAT`），對不上就說先更新哪一個。
+- 打開時呼叫一次 `yeepmsg.announce("<id>", 版本)`（寫收件匣旁的 `_apps/<id>.json`：認得第幾版的格式）：Yeep Hub 體檢比對 `FORMAT`，對不上就說先更新哪一個。
 - AI：Yeep Hub 的 MCP 會把其他軟體 `annotations.readOnlyHint = true` 的工具加上前綴轉過去（LowTempAnalysis 是 `lta__`），**只轉只能看的**；要修改請用那個軟體自己的連線。
 - 傳送紀錄：`yeepmsg.log()`，Yeep Hub「動態」→「軟體間」。
 

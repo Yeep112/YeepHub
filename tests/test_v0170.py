@@ -21,13 +21,11 @@ except Exception:  # noqa: BLE001
     HAVE_TK = False
 
 
-def write_status(hub, app_id, context=None, meta=None):
+def write_status(hub, app_id, context=None):
     d = hub.status.base                       # 示範資料的即時數據在它自己的資料夾
     data = {"updated": time.strftime("%Y-%m-%dT%H:%M:%S"), "items": [{"label": "a", "value": "b"}], "line": "x"}
     if context:
         data["context"] = context
-    if meta:
-        data["yeep"] = meta
     write(os.path.join(d, f"{app_id}.json"), json.dumps(data, ensure_ascii=False))
 
 
@@ -73,13 +71,15 @@ class MessagesTest(unittest.TestCase):
     def test_compat_check(self):
         hub = self.hub
         self.assertEqual(hub._compat_issues(), [])
-        write_status(self.hub, "lowtempanalysis", meta={"msg": yeepmsg.FORMAT, "core": "1.6.0"})
+        say = lambda n: yeepmsg._write_json(os.path.join(yeepmsg.base_dir(), "_apps", "lowtempanalysis.json"),
+                                            {"msg": n, "version": "2.54.0", "t": 1})
+        self.assertTrue(yeepmsg.announce("lowtempanalysis", "2.54.0"))
         self.assertEqual(hub._compat_issues(), [])
-        write_status(self.hub, "lowtempanalysis", meta={"msg": yeepmsg.FORMAT - 1})
+        say(yeepmsg.FORMAT - 1)
         issues = hub._compat_issues()
         self.assertEqual(len(issues), 1)
         self.assertIn("先更新 LowTempAnalysis", issues[0]["text"])
-        write_status(self.hub, "lowtempanalysis", meta={"msg": yeepmsg.FORMAT + 1})
+        say(yeepmsg.FORMAT + 1)
         self.assertIn("先更新 Yeep Hub", hub._compat_issues()[0]["text"])
         self.assertEqual(hub._compat_issues()[0]["fix"], "check")
         self.assertTrue(any("格式對不上" in i["text"] for i in hub.health()))

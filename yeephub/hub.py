@@ -449,12 +449,13 @@ class Hub:
         return self.send_msg(app_id, "updated", {"version": version}, f"新版 v{version} 已發佈")
 
     def _compat_issues(self):
-        """體檢（v0.17.0）：各軟體認得的訊息格式和 Yeep Hub 的對不上 → 說要先更新哪一個。只看即時數據裡的 yeep.msg。"""
+        """體檢（v0.17.0）：各軟體認得的訊息格式和 Yeep Hub 的對不上 → 說要先更新哪一個。
+        讀 yeepmsg.announced()（各軟體打開時寫的 _apps/<id>.json；hubstatus 不動，兩個 repo 的共用程式指紋要一樣）。"""
         from .yeep_core import yeepmsg
         out = []
+        said = yeepmsg.announced()
         for app in self.apps():
-            data = self.status.read(dict(app, status_file=self._status_override(app) or app.get("status_file")))
-            msg = ((data or {}).get("meta") or {}).get("msg")
+            msg = (said.get(app["id"]) or {}).get("msg")
             if not isinstance(msg, int) or msg == yeepmsg.FORMAT:
                 continue
             older = app["name"] if msg < yeepmsg.FORMAT else self.name
