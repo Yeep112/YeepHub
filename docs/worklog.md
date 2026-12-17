@@ -10,6 +10,16 @@
 
 ---
 
+## v0.23.0（2026-12-17）— 收完就更新卡片，不等你關收更新視窗｜狀態：已推 pending
+
+- 使用者 2026-12-17 14:32 截圖：Tallomi 卡片和動態島寫「收更新視窗執行中…」，同時寫「資料夾的收更新正在收 v1.81.49：等它跑完再收」；
+  動態卻記著 14:32 已發佈。原因：開視窗收更新（Tallomi 要問你，一定開視窗）時 Yeep Hub 等視窗關掉才算完，視窗停在「按任意鍵」就一直算執行中；
+  而且 Tallomi 的收更新把這次記成「資料夾」，Yeep Hub 就以為是另一邊在收。使用者選「收完馬上更新卡片」。
+- `owner.wait_receive`（新）、`run_receive(finished=)`；`Hub.receive` 記 `receiving`、`window_left`；`Hub.mark_done_since`、`_ours`；
+  `view` 的 `receive_busy`、`receive_news` 跳過 Yeep Hub 自己正在收的那一次；`gui._run_receive` 的完成訊息多一句「看完可以關掉」。
+- 測試：`tests/test_v0230.py`（7 個）。
+- 還沒做：Tallomi 的收更新從 Yeep Hub 跑時記成「資料夾」（`RM.start` 沒拿到 `YEEP_RECEIVE_BY`？要在 Tallomi 的對話查）；Yeep Hub 這邊已經不會被它誤導。
+
 ## v0.22.0（2026-12-16）— 點通知就更新、發佈後自動更新、間隔 1／2／5 分鐘（用電池放慢）、網站 🆕｜狀態：已推 pending
 
 - 使用者 2026-12-16 00:24 貼回上一版的「下一步可以改進的」四條，全部做成這一版。

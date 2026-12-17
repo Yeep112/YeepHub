@@ -281,3 +281,8 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     （`preflight` → 沒開著 `hub.update`；開著 `stage`＋`set_install_on_close`＋`start_close_watch`；看不出來 `stage`，下次從 Yeep Hub 打開時裝）；**不會替你關掉軟體**、開發資料夾和正在忙的不動、失敗就跳「點這裡再試一次」。
     間隔 `ui.quick_every`（`QUICK_CHOICES` 60／120／300 秒，看不懂的用 120）、`quick_interval(battery)`：用電池 2 倍、至少 `QUICK_BATTERY_MIN_S`（300）；`power.on_battery()`（ctypes `GetSystemPowerStatus`，Windows 以外 None＝當作插著電）每次排下一輪時看一次。
     「⋯」裡只有說明、按不了的一行寫成 `(文字, None)`（`_fill_menu` 灰掉）。網站：`isFresh(info, now)`（Release 用 `released_at` 的時間算 24 小時；只有日期的算今天、昨天），`renderCard` 加 `🆕`；`sw.js` CACHE 往上加。
+69. **收完就不等視窗**（v0.23.0，使用者 2026-12-17：「收更新跑很久但沒有實質性更新」＝早就收完，卡片還寫「收更新視窗執行中」好幾個小時）：開視窗收更新時
+    `owner.wait_receive` 每 `FINISH_POLL_S`（2 秒）問 `Hub.mark_done_since`（receivemark 是 done、而且 started 不早於開視窗前 `MARK_SLACK_S` 秒＝這一次的），
+    是就最多再等 `TAIL_WAIT_S` 讓視窗存最後幾行，然後回傳 None（`Hub.window_left` 記著，卡片寫「收更新視窗還開著，看完可以關掉」）；**不會替你關視窗**。
+    背景收（第 51 條）照舊等程式結束。`Hub.receiving`（{軟體: 開視窗時間}）期間，那個時間之後開始的紀錄都算 Yeep Hub 這一次（`_ours`）：
+    不寫「資料夾的收更新正在收」、`receive_news` 不說「從資料夾收了」（有的收更新程式沒讀到 `YEEP_RECEIVE_BY`，記成 folder）。收更新程式沒寫紀錄的，照舊等視窗關掉。

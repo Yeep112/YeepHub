@@ -5416,9 +5416,10 @@ class HubWindow:
             else:
                 ok, secs = res
                 why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
-                card.say(f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
-                         else f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
-                              + ("　（按「看紀錄」看最後幾行）" if why else ""), error=not ok)
+                left = ("　（收更新視窗還開著，看完可以關掉）" if card.app["id"] in self.hub.window_left else "")
+                card.say((f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
+                          else f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
+                          + ("　（按「看紀錄」看最後幾行）" if why else "")) + left, error=not ok)
                 if self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
                     self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
                                 + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),

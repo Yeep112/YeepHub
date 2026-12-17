@@ -51,6 +51,8 @@ class Hub:
         self.owners = {a["id"]: owner.detect(a, self.exists) for a in self.apps()}
         self._ai_owner = None
         self._mark_mtimes = None                          # 收更新紀錄檔的 mtime（有變才重畫卡片，v0.9.1）
+        self.receiving = {}                               # 正在從 Yeep Hub 收的：{軟體: 開視窗的時間}（v0.23.0）
+        self.window_left = set()                          # 收完了、收更新視窗還停在「按任意鍵」的軟體
         self.marks = True                                 # 讀寫開發資料夾的收更新紀錄（receivemark）；demo／測試關掉：
         #   示範資料的開發資料夾是真的路徑（D:\YeepHub…），在使用者電腦上收更新時跑測試會讀到「正在收」（2026-12-14 v0.9.1 收更新沒過）
 
@@ -1303,6 +1305,8 @@ class Hub:
         if own:                              # 兩邊收更新互相提醒（v0.9.0，yeep-core receivemark）
             mark = RM.read(own["clone"])
             busy = RM.busy(own["clone"]) if mark else None
+            if busy and self._ours(aid, busy):  # Yeep Hub 自己正在收的：卡片已經寫「執行中」，不要再說「別人正在收」（v0.23.0）
+                busy = None
             v["receive_busy"] = RM.describe(busy) if busy else ""
             v["receive_last"] = RM.describe(mark) if mark and not busy else ""
         if v["pending"]:
@@ -1852,6 +1856,30 @@ class Hub:
         return [aid for aid, info in self.owners.items() if info and RM.busy(info["clone"])]
 
     NEWS_MAX_AGE = 24 * 3600
+    MARK_SLACK_S = 5
+
+    def mark_done_since(self, app_id, since):
+        """這次從 Yeep Hub 開的收更新，收更新程式寫了「收完」沒有（v0.23.0）：紀錄是這次開了之後才開始的、而且是 done。
+        收更新程式比較晚才寫開始時間（先下載、檢查），所以只要 started 不早於開視窗前 5 秒就算這一次的。"""
+        info = self.owners.get(app_id)
+        if not info or not self.marks:
+            return False
+        mark = RM.read(info["clone"]) or {}
+        try:
+            started = float(mark.get("started") or 0)
+        except (TypeError, ValueError):
+            return False
+        return mark.get("state") == "done" and started >= since - self.MARK_SLACK_S
+
+    def _ours(self, app_id, mark):
+        """這筆收更新紀錄是不是 Yeep Hub 現在正在跑的那一次（有的收更新程式記成「資料夾」，v0.23.0）。"""
+        since = self.receiving.get(app_id)
+        if since is None or not mark:
+            return False
+        try:
+            return float(mark.get("started") or 0) >= since - self.MARK_SLACK_S
+        except (TypeError, ValueError):
+            return False
 
     def receive_news(self, now=None):
         """資料夾那邊（直接雙擊收更新 bat）剛收完的 → [(軟體 id, 一句話)]，每一次只說一次（記在 state.json 的 receive_seen）。
@@ -1871,6 +1899,8 @@ class Hub:
             except (TypeError, ValueError):
                 continue
             if fin <= float(seen.get(aid) or 0):
+                continue
+            if self._ours(aid, mark):          # Yeep Hub 正在收的這一次：收完由 receive() 記，不要說成「資料夾那邊收了」
                 continue
             seen[aid] = fin
             changed = True
@@ -1931,8 +1961,18 @@ class Hub:
             os.makedirs(os.path.dirname(log), exist_ok=True)
         except OSError:
             log = None
-        _code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks, log=log,
-                                        background=background, on_line=on_line, confirmed=confirmed)
+        launched = time.time()
+        self.receiving[app_id] = launched
+        self.window_left.discard(app_id)
+        finished = (lambda: self.mark_done_since(app_id, launched)) if self.marks and not background else None
+        try:
+            code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks, log=log,
+                                           background=background, on_line=on_line, confirmed=confirmed,
+                                           finished=finished)
+        finally:
+            self.receiving.pop(app_id, None)
+        if code is None:                       # 收完了、視窗還停在「按任意鍵」（v0.23.0）
+            self.window_left.add(app_id)
         mark = RM.read(info["clone"]) if self.marks else None
         if mark and mark.get("finished"):    # 這次是 Yeep Hub 自己收的：之後不再當成「資料夾那邊剛收了」提醒
             self.store.section("receive_seen")[app_id] = mark["finished"]

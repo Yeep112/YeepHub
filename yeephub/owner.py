@@ -185,11 +185,42 @@ def receive_command(info, platform=None, auto_close=False, log=None):
     return ["bash", bat], {}
 
 
+FINISH_POLL_S = 2.0      # 開視窗收更新時：每 2 秒看一下收更新程式是不是已經寫了「收完」（v0.23.0）
+TAIL_WAIT_S = 10.0       # 寫了「收完」之後最多再等 10 秒，讓視窗把最後幾行存成紀錄（沒發佈時看原因）
+
+
+def wait_receive(proc, finished=None, log=None, poll=FINISH_POLL_S, tail_wait=TAIL_WAIT_S,
+                 clock=time.monotonic, sleep=time.sleep):
+    """等收更新結束 → 結束代碼；收更新程式已經寫了「收完」（receivemark 的 done）、視窗還停在「按任意鍵」時回傳 None（v0.23.0）。
+
+    以前一定等到視窗關掉才算收完：收更新早就發佈了，你沒去按那個視窗，卡片和動態島就一直寫「收更新視窗執行中」，
+    看起來像跑了好幾個小時。現在看到「收完」就不等了，視窗留著讓你看，之後自己關（或按任意鍵）。"""
+    if finished is None:
+        return proc.wait()
+    while True:
+        try:
+            return proc.wait(timeout=poll)
+        except subprocess.TimeoutExpired:
+            pass
+        except TypeError:                # 測試用的假程式不收 timeout：照舊等它結束
+            return proc.wait()
+        try:
+            done = bool(finished())
+        except Exception:  # noqa: BLE001 — 讀不到紀錄就照舊等視窗關掉
+            done = False
+        if done:
+            end = clock() + tail_wait
+            while log and not os.path.exists(log) and clock() < end and proc.poll() is None:
+                sleep(0.5)
+            return proc.poll()
+
+
 def run_receive(info, popen=None, platform=None, auto_close=False, mark=True, log=None, background=False,
-                on_line=None, confirmed=False):
+                on_line=None, confirmed=False, finished=None):
     """在新的視窗執行收更新 bat（看得到、可以按 Y），等它結束。回傳 (結束代碼, 秒)。
     log：Windows 上把收更新視窗最後幾十行存到這個檔（v0.10.0）。
-    background（v0.12.0，只有 Windows）：不開視窗，整個輸出存到 log、每一行也交給 on_line（卡片顯示進度）。"""
+    background（v0.12.0，只有 Windows）：不開視窗，整個輸出存到 log、每一行也交給 on_line（卡片顯示進度）。
+    finished（v0.23.0）：開視窗時用；回傳 True＝收更新程式已經寫了「收完」，不用等你關視窗（見 wait_receive）。"""
     popen = popen or subprocess.Popen
     t0 = time.monotonic()
     background = bool(background and (platform or sys.platform).startswith("win"))
@@ -216,7 +247,7 @@ def run_receive(info, popen=None, platform=None, auto_close=False, mark=True, lo
         proc = popen(cmd, cwd=info["clone"], **extra)
         if background and getattr(proc, "stdout", None) is not None:
             pump_output(proc.stdout, log, on_line)
-        code = proc.wait()
+        code = proc.wait() if background else wait_receive(proc, finished, log)
     finally:
         if marked:
             RM.clear_hub_mark(info["clone"])     # 舊版的收更新不會刪：這裡收尾，之後在資料夾雙擊不會被誤記成 Yeep Hub
