@@ -157,3 +157,13 @@ def zip_bytes(files, top="repo-abc"):
     buf = io.BytesIO()
     make_zip(buf, files, top)
     return buf.getvalue()
+
+
+def isolate_marks(hub, root, keep=None):
+    """打開 hub.marks 之前呼叫（v0.23.1）：示範資料的開發資料夾是真的路徑（D:\\pennyworth…），
+    除了 keep 那一個，全部換成 root 底下不存在的資料夾，免得讀到使用者電腦上真的收更新紀錄
+    （v0.23.0 在使用者電腦收更新時就是讀到 Tallomi 14:32 真的收更新，5 個測試沒過）。"""
+    import os as _os
+    for aid, info in list(hub.owners.items()):
+        if info and aid != keep:
+            hub.owners[aid] = dict(info, clone=_os.path.join(root, "not-here", aid))

@@ -5,7 +5,7 @@ import sys
 import time
 import unittest
 
-from tests.helpers import tempdir
+from tests.helpers import isolate_marks, tempdir
 from yeephub import autostart, demo, instance, tray as TR
 from yeephub.yeep_core import receivemark as RM
 
@@ -220,6 +220,7 @@ class BackgroundV0110Test(unittest.TestCase):
         with tempdir() as clone:
             os.makedirs(os.path.join(clone, ".git"))
             hub.owners[aid] = dict(hub.owners[aid], clone=clone)
+            isolate_marks(hub, clone, keep=aid)
             hub.marks = True
             RM.start(clone, pend["version"], by="folder")
             RM.finish(clone, "not_published", pend["version"],

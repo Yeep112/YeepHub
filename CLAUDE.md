@@ -286,3 +286,7 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     是就最多再等 `TAIL_WAIT_S` 讓視窗存最後幾行，然後回傳 None（`Hub.window_left` 記著，卡片寫「收更新視窗還開著，看完可以關掉」）；**不會替你關視窗**。
     背景收（第 51 條）照舊等程式結束。`Hub.receiving`（{軟體: 開視窗時間}）期間，那個時間之後開始的紀錄都算 Yeep Hub 這一次（`_ours`）：
     不寫「資料夾的收更新正在收」、`receive_news` 不說「從資料夾收了」（有的收更新程式沒讀到 `YEEP_RECEIVE_BY`，記成 folder）。收更新程式沒寫紀錄的，照舊等視窗關掉。
+70. **主視窗的滾輪只管主視窗**（v0.23.1，使用者 2026-12-17 影片：在「上次收更新的紀錄」裡滾，後面主視窗也一起捲）：`ScrollFrame` 的 `bind_all` 一律先過 `_mine(e)`
+    （事件的元件 `winfo_toplevel()` 是主視窗才捲；元件名字是字串的先 `nametowidget`；找不到就不捲）。小視窗、選單、浮出說明自己處理滾輪。
+    **測試碰收更新紀錄**：`tests/__init__.py` 把 receivemark 的 `path`／`_hub_mark_path` 包起來，暫存資料夾以外的一律 AssertionError（雲端也抓得到）；
+    打開 `hub.marks` 前一定 `tests.helpers.isolate_marks(hub, 暫存, keep=那個軟體)`（v0.23.0 在使用者電腦讀到 Tallomi 真的紀錄，5 個測試沒過）。

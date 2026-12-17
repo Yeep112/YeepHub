@@ -793,9 +793,20 @@ class ScrollFrame(tk.Frame):
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win, width=e.width))
         # 整個視窗只有這一塊會捲：滑鼠在哪裡滾都捲它（游標在卡片上也可以）
-        self.canvas.bind_all("<MouseWheel>", self._on_wheel)
-        self.canvas.bind_all("<Button-4>", lambda e: self._scroll(-3))
-        self.canvas.bind_all("<Button-5>", lambda e: self._scroll(3))
+        # 只有游標在主視窗裡才捲（v0.23.1，使用者 2026-12-17 影片：在「上次收更新的紀錄」小視窗裡滾，後面的主視窗也一起動）
+        self.canvas.bind_all("<MouseWheel>", lambda e: self._mine(e) and self._on_wheel(e))
+        self.canvas.bind_all("<Button-4>", lambda e: self._mine(e) and self._scroll(-3))
+        self.canvas.bind_all("<Button-5>", lambda e: self._mine(e) and self._scroll(3))
+
+    def _mine(self, e):
+        """滾輪事件是不是發生在主視窗裡（小視窗、選單、浮出的說明自己處理，不要連主視窗一起捲）。"""
+        w = e.widget
+        try:
+            if isinstance(w, str):
+                w = self.canvas.nametowidget(w)
+            return w.winfo_toplevel() is self.canvas.winfo_toplevel()
+        except (KeyError, tk.TclError, AttributeError):
+            return False
 
     def _scroll(self, n):
         try:

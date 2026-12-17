@@ -30,6 +30,7 @@ def make_hub(d, net=None, owner=False, procs=None, offline_mode=False):
     hub = Hub(cfg=cfg, store=store, net=net or FakeNet(), inst=Installer(os.path.join(d, "data")),
               platform="windows", exists=exists, offline_mode=offline_mode,
               proc_runner=procs or (lambda *a, **k: None))
+    hub.marks = False          # 開發資料夾是真的 D:\MagicTool：不讀寫那裡的收更新紀錄（v0.23.1；要測紀錄的用 isolate_marks）
     return hub, folder
 
 

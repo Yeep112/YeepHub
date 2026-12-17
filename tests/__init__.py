@@ -20,3 +20,28 @@ os.environ.pop("YEEP_RECEIVE_BY", None)                              # 收更新
 from yeephub import fsutil  # noqa: E402  (要在設好資料夾之後才 import)
 
 atexit.register(fsutil.rmtree, _DATA)
+
+
+# 收更新紀錄（yeep-core receivemark）只能讀寫暫存資料夾裡的（v0.23.1）：示範資料的開發資料夾是使用者電腦上真的 D:\\…，
+# 讀到真的紀錄，測試結果就跟著那台電腦最近收了什麼變（v0.23.0 在使用者電腦 5 個沒過）。在雲端那些資料夾不存在、測試會過，
+# 所以這裡直接擋：碰到暫存以外的就失敗，在雲端也抓得到。
+from yeephub.yeep_core import receivemark as _RM  # noqa: E402
+
+_TMP = os.path.realpath(tempfile.gettempdir())
+
+
+def _only_temp(fn):
+    def guarded(folder):
+        real = os.path.realpath(folder)
+        try:
+            inside = os.path.commonpath([real, _TMP]) == _TMP
+        except ValueError:                     # Windows：不同磁碟（D:\\ 對 C:\\）
+            inside = False
+        if not inside:
+            raise AssertionError(f"測試碰到真的收更新紀錄：{folder}（打開 hub.marks 之前先用 tests.helpers.isolate_marks）")
+        return fn(folder)
+    return guarded
+
+
+_RM.path = _only_temp(_RM.path)
+_RM._hub_mark_path = _only_temp(_RM._hub_mark_path)

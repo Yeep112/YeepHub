@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.helpers import tempdir, write
+from tests.helpers import isolate_marks, tempdir, write
 from yeephub import demo, owner, plugins, shortcuts, status
 from yeephub.yeep_core import receivemark as RM
 
@@ -242,6 +242,7 @@ class ReceiveBothSidesTest(unittest.TestCase):
         self.clone = os.path.join(self.d, "clone")                            # 示範的 D:\ 路徑：換成暫存的資料夾
         os.makedirs(os.path.join(self.clone, ".git"))
         self.hub.owners[self.aid] = dict(self.hub.owners[self.aid], clone=self.clone)
+        isolate_marks(self.hub, self.d, keep=self.aid)                        # 其他軟體的 D:\… 換成不存在的暫存資料夾（v0.23.1）
         self.hub.marks = True                                                 # demo 預設不碰收更新紀錄；這裡用的是暫存的資料夾
 
     def test_busy_on_the_other_side_blocks_receive(self):

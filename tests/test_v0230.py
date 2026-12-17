@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 
+from tests.helpers import isolate_marks
 from yeephub import demo, owner
 from yeephub.yeep_core import receivemark as RM
 
@@ -67,6 +68,7 @@ class HubReceiveTest(unittest.TestCase):
         self.clone = os.path.join(self.d, "clone")
         os.makedirs(os.path.join(self.clone, ".git"))
         self.hub.owners[self.aid] = dict(self.hub.owners[self.aid], clone=self.clone)
+        isolate_marks(self.hub, self.d, keep=self.aid)
         self.hub.marks = True
         owner_poll = owner.FINISH_POLL_S
         owner.FINISH_POLL_S = 0.05
@@ -78,6 +80,7 @@ class HubReceiveTest(unittest.TestCase):
         def popen(cmd, cwd=None, env=None, **kw):
             p = HangingProc()
             procs.append(p)
+            threading.Timer(20, p.closed.set).start()     # 出錯時也不會一直卡著：20 秒後視窗自己「關掉」
 
             def program():                         # 收更新程式：開始、記成「資料夾」（有的收更新沒讀到環境變數）、收完、停在按任意鍵
                 time.sleep(0.2)
@@ -119,3 +122,53 @@ class HubReceiveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+try:
+    import tkinter as tk
+    _r = tk.Tk()
+    _r.destroy()
+    HAVE_TK = True
+except Exception:  # noqa: BLE001
+    HAVE_TK = False
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 tkinter")
+class WheelTest(unittest.TestCase):
+    """v0.23.1：在小視窗裡滾滑鼠，主視窗不能跟著捲（使用者 2026-12-17 的影片）。"""
+
+    def test_wheel_in_dialog_does_not_scroll_main(self):
+        from yeephub import gui
+        hub, d = demo.make(owner_mode=False, extra=20)
+        self.addCleanup(demo.cleanup, d)
+        root = tk.Tk()
+        root.geometry("900x500")
+        win = gui.HubWindow(root, hub)
+        self.addCleanup(lambda: (win.close() if not win._closed else None, root.destroy()))
+        gui._pump(root, 6)
+        sf = win.scroll
+        moved = []
+        sf._scroll = lambda n: moved.append(n)
+        top = tk.Toplevel(root)
+        txt = tk.Text(top)
+        txt.pack()
+        gui._pump(root, 2)
+
+        class Ev:
+            delta = -120
+        ev = Ev()
+        ev.widget = txt
+        self.assertFalse(sf._mine(ev))
+        ev.widget = str(txt)                       # Tk 有時候給的是元件名字
+        self.assertFalse(sf._mine(ev))
+        ev.widget = sf.canvas
+        self.assertTrue(sf._mine(ev))
+        txt.event_generate("<Button-5>")           # 在小視窗裡滾：主視窗不動
+        gui._pump(root, 1)
+        self.assertEqual(moved, [])
+        sf.canvas.event_generate("<Button-5>")     # 在主視窗裡滾：照常捲
+        gui._pump(root, 1)
+        self.assertEqual(moved, [3])
+        ev.widget = "no.such.widget"
+        self.assertFalse(sf._mine(ev))
+        top.destroy()
