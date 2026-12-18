@@ -314,8 +314,10 @@ class HomeWindowTest(unittest.TestCase):
                     pass
                 walk(c)
         walk(card)
-        self.assertIn("先不要這一版", texts)
-        self.assertIn("暫停更新 1 週", texts)
+        menu = [t for t, _fn in card.update_menu_items()]      # v0.24.0：收進「更新」旁邊的 ▾
+        self.assertIn("先不要這一版", menu)
+        self.assertIn("暫停更新 1 週", menu)
+        self.assertIn("▾", texts)
         card.on_pause()
         self.gui._pump(self.root, 3)
         self.assertEqual(self.gui.card_status(self.hub.view(self.hub.app("magpie"))), "paused")

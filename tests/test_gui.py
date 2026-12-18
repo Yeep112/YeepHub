@@ -70,9 +70,11 @@ class GuiTest(unittest.TestCase):
                 walk(root)
                 joined = "\n".join(texts)
                 self.assertIn("更新", joined)
-                self.assertIn("先不要這一版", joined)
-                self.assertIn("暫停更新 1 週", joined)
-                self.assertIn("稍後", joined)
+                menu = [t for c in win.cards.values() if c.update_btn is not None
+                        for t, _fn in c.update_menu_items()]        # v0.24.0：收進「更新」旁邊的 ▾
+                self.assertIn("先不要這一版", menu)
+                self.assertIn("暫停更新 1 週", menu)
+                self.assertIn("稍後", menu)
                 self.assertIn("前往 Tallomi 網站", joined)
                 self.assertIn("iPhone 捷徑", joined)
                 self.assertIn("著作權", joined)

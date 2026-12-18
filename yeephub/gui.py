@@ -63,7 +63,9 @@ THEMES = {
         "on_accent": "#0f1320", "good": "#49d18f", "good_bg": "#173326", "warn": "#f2b45a", "warn_bg": "#3a2b14",
         "bad": "#ff7a7a", "bad_bg": "#3a1c1f", "owner": "#b79bff", "owner_bg": "#2a2240",
         "info_bg": "#1f2742", "grad": ("#3046b8", "#6a3fc9"), "on_grad": "#ffffff", "on_grad2": "#d6dcff",
-        "glass": "#ffffff", "glass_fg": "#3046b8", "glass_hover": "#e9ecff",
+        # 標題列的按鈕和搜尋框也是深色底（v0.24.0，以前是亮白色，很刺眼）
+        "glass": "#1a1f2b", "glass_fg": "#d6dcff", "glass_hover": "#2a3347",
+        "field": "#1a1f2b", "field_fg": "#e8ecf4", "field_hint": "#8f9ab0",
         "band": "#6a3fc9", "deco": "orbs",
     },
     # 日系動漫：櫻花粉到天空藍，標題列有星星
@@ -649,7 +651,7 @@ class Btn(tk.Label):
             c = t["surface2"] if hover else parent
             return c, t["accent"], c
         if self.kind == "chip":
-            return (t["surface2"] if hover else t["surface"]), t["sub"], t["border"]
+            return (t["surface2"] if hover else t["surface"]), getattr(self, "fg_override", None) or t["sub"], t["border"]
         if self.kind == "chip_on":
             return t["accent"], t["on_accent"], t["accent"]
         if self.kind == "glass":
@@ -1089,6 +1091,13 @@ class Card(tk.Frame):
         lbl.bind("<Button-1>", lambda e: command())
         return lbl
 
+    def flow_link(self, parent, text, command):
+        """放在一排按鈕裡的連結：不換行、和按鈕垂直置中。"""
+        lbl = self.link(parent, text, command)
+        lbl.wrap = False
+        lbl.configure(pady=6)
+        return lbl
+
     def panel(self, row, tone):
         """有底色的區塊（更新、擁有者、下載中、開啟失敗）。"""
         bg = {"info": self.t["info_bg"], "owner": self.t["owner_bg"], "plain": self.t["surface2"],
@@ -1246,9 +1255,8 @@ class Card(tk.Frame):
         elif status == "update" and not (self.busy and self.stage):
             p = self.panel(r, "info")
             r += 1
-            self.label(p, f"有新版　v{v['installed'] or '?'} → v{pub['version']}　{pub.get('date', '')}", "accent",
-                       font=self.f.h3).grid(row=0, column=0, sticky="ew")
-            # 更新前先看改了什麼（v0.16.0）：跳過好幾版時，中間每一版的說明都列出來（不只最新那一版）
+            # v0.24.0：預設收成一行「有新版 v… → v…　[更新] [▾]　▾ N 條說明」；說明、下載大小、時間點開才展開，
+            # 「稍後／先不要這一版／暫停更新 1 週」收進 ▾ 選單（展開時照舊排出來）
             vers = [] if compact else sources.notes_between(pub, v["installed"])
             lines = []
             for ver, _date, ns in vers:
@@ -1256,51 +1264,55 @@ class Card(tk.Frame):
                     lines.append(("head", f"v{ver}"))
                 lines += [("item", n) for n in ns]
             n_items = sum(1 for k, _t in lines if k == "item")
-            shown, count = [], 0
-            for kind, text in lines:          # 收起時只放前 3 條（標題不算）
-                if kind == "item":
-                    count += 1
-                    if count > 3 and not self.notes_open:
-                        break
-                shown.append((kind, text))
+            opened = self.notes_open and not compact
+            head = tk.Frame(p, bg=p.cget("bg"))
+            head.grid(row=0, column=0, sticky="ew")
+            head.columnconfigure(0, weight=1)
+            self.label(head, f"有新版　v{v['installed'] or '?'} → v{pub['version']}"
+                             + (f"　{pub.get('date', '')}" if opened else ""), "accent",
+                       font=self.f.h3).grid(row=0, column=0, sticky="ew")
             rr = 1
-            if len(vers) > 1:
-                self.label(p, f"這次會跳過 {len(vers) - 1} 版，一起更新到 v{pub['version']}：", "sub").grid(
-                    row=rr, column=0, sticky="ew", pady=(4, 0))
-                rr += 1
-            # 項目符號後面不放空白：tk 只在空白斷行，中文長句會讓符號自己留在一行
-            if shown:
-                text = "\n".join(("　" + t if k == "head" else "・" + t) for k, t in shown)
-                self.label(p, text, "body").grid(row=rr, column=0, sticky="ew", pady=(4, 0))
-                rr += 1
-                if n_items > 3:
-                    self.link(p, "▴ 收起" if self.notes_open else f"▾ 這版改了什麼：還有 {n_items - 3} 條",
-                              self.toggle_notes).grid(row=rr, column=0, sticky="w")
+            if opened:
+                if len(vers) > 1:
+                    self.label(p, f"這次會跳過 {len(vers) - 1} 版，一起更新到 v{pub['version']}：", "sub").grid(
+                        row=rr, column=0, sticky="ew", pady=(4, 0))
                     rr += 1
-            size = estimate.fmt_bytes(v["download_size"]) if v["download_size"] else "?"
-            if v["download_size"] and not v["download_size_exact"]:
-                size = "約 " + size
-            lo, hi, basis = v["time"]
-            facts = [f"下載 {size}"]
-            if v["unpacked_size"]:
-                facts.append(f"裝好約 {estimate.fmt_bytes(v['unpacked_size'])}")
-            facts.append(f"時間：{estimate.fmt_range(lo, hi)}")
-            self.label(p, "　·　".join(facts), "sub").grid(row=rr, column=0, sticky="ew", pady=(6, 0))
-            if not compact:
+                # 項目符號後面不放空白：tk 只在空白斷行，中文長句會讓符號自己留在一行
+                if lines:
+                    text = "\n".join(("　" + t if k == "head" else "・" + t) for k, t in lines)
+                    self.label(p, text, "body").grid(row=rr, column=0, sticky="ew", pady=(4, 0))
+                    rr += 1
+                size = estimate.fmt_bytes(v["download_size"]) if v["download_size"] else "?"
+                if v["download_size"] and not v["download_size_exact"]:
+                    size = "約 " + size
+                lo, hi, basis = v["time"]
+                facts = [f"下載 {size}"]
+                if v["unpacked_size"]:
+                    facts.append(f"裝好約 {estimate.fmt_bytes(v['unpacked_size'])}")
+                facts.append(f"時間：{estimate.fmt_range(lo, hi)}")
+                self.label(p, "　·　".join(facts), "sub").grid(row=rr, column=0, sticky="ew", pady=(6, 0))
                 self.label(p, basis, "muted").grid(row=rr + 1, column=0, sticky="ew")
+                rr += 2
             if v["staged"]:
                 waiting = self.app["id"] in self.win.hub.install_on_close()
                 self.label(p, f"v{v['staged'].get('version')} 已經下載好："
                               + (f"你關掉 {self.app['name']} 之後會在背景自動裝好" if waiting
-                                 else "下次從這裡按「開啟」時先更新再開"), "muted").grid(row=rr + 2, column=0, sticky="ew")
+                                 else "下次從這裡按「開啟」時先更新再開"), "muted").grid(row=rr, column=0, sticky="ew")
+                rr += 1
             fl = Flow(p, p.cget("bg"))
-            fl.grid(row=rr + 3, column=0, sticky="ew", pady=(8, 0))
+            fl.grid(row=rr, column=0, sticky="ew", pady=(6 if not opened else 8, 0))
             self.update_btn = fl.add(Btn(fl, self.win, "更新", command=self.on_update, kind="primary"))
             if self.busy:
                 self.update_btn.off("正在忙：等這個動作做完")
-            fl.add(Btn(fl, self.win, "稍後", command=self.on_later))
-            fl.add(Btn(fl, self.win, "先不要這一版", command=self.on_skip))
-            fl.add(Btn(fl, self.win, "暫停更新 1 週", command=self.on_pause))
+            if opened:
+                fl.add(Btn(fl, self.win, "稍後", command=self.on_later))
+                fl.add(Btn(fl, self.win, "先不要這一版", command=self.on_skip))
+                fl.add(Btn(fl, self.win, "暫停更新 1 週", command=self.on_pause))
+                fl.add(self.flow_link(fl, "▴ 收起", self.toggle_notes))
+            else:
+                self.later_btn = fl.add(Btn(fl, self.win, "▾", command=self.update_menu))
+                if not compact:
+                    fl.add(self.flow_link(fl, f"▾ {n_items} 條說明" if n_items else "▾ 看大小和時間", self.toggle_notes))
         elif status in ("skipped", "paused"):
             row = tk.Frame(self.body, bg=self.t["surface"])
             row.grid(row=r, column=0, sticky="ew", pady=(4, 0))
@@ -1579,6 +1591,22 @@ class Card(tk.Frame):
     def toggle_notes(self):
         self.notes_open = not self.notes_open
         self.refresh(self.v)
+
+    UPDATE_MENU = (("稍後", "on_later"), ("先不要這一版", "on_skip"), ("暫停更新 1 週", "on_pause"))
+
+    def update_menu_items(self):
+        """「更新」旁邊 ▾ 的選項（v0.24.0）：[(字, 動作)]。"""
+        return [(text, getattr(self, fn)) for text, fn in self.UPDATE_MENU]
+
+    def update_menu(self):
+        m = tk.Menu(self, tearoff=0)
+        for text, fn in self.update_menu_items():
+            m.add_command(label=text, command=fn)
+        w = getattr(self, "later_btn", None) or self
+        try:
+            m.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+        finally:
+            m.grab_release()
 
     def toggle_owner_notes(self):
         self.owner_notes_open = not self.owner_notes_open
@@ -2064,6 +2092,9 @@ class HubWindow:
         self.header.grid(row=0, column=0, sticky="ew")
         self.header.bind("<Configure>", lambda e: self._queue_header())
         self.island = looks.Island(self.header, self.f.bold, self.f.small, on_resize=self._queue_header)
+        if int(t["bg"][1:3], 16) > 128:       # 淺色外觀：動態島改成白底強調色字（v0.24.0，以前黑底對比太重）
+            self.island.BG, self.island.FG = t["glass"], t["glass_fg"]
+            self.island.SUB, self.island.TRACK = t["muted"], t["border"]
         self.island.lines = self.island_lines()
         self.hdr_icon = self.img.fit(asset("icons/yeephub.png"), 44)
         self.hdr_btns = tk.Frame(self.header, bg=t["grad"][1])
@@ -2094,16 +2125,16 @@ class HubWindow:
                                     padx=8, pady=1, cursor="hand2")
         self.focus_badge.bind("<ButtonRelease-1>", lambda e: self.focus_off())
         self._schedule_focus_end()
-        self.search_box = tk.Frame(self.header, bg="#ffffff")
+        fbg, ffg, fhint = t.get("field", "#ffffff"), t.get("field_fg", "#111827"), t.get("field_hint", "#8a92a0")
+        self.search_box = tk.Frame(self.header, bg=fbg)
         self.search_box.columnconfigure(1, weight=1)
-        tk.Label(self.search_box, text="⌕", font=self.f.h3, fg="#6b7280", bg="#ffffff").grid(row=0, column=0,
-                                                                                           padx=(10, 4))
+        tk.Label(self.search_box, text="⌕", font=self.f.h3, fg=fhint, bg=fbg).grid(row=0, column=0, padx=(10, 4))
         self.search_entry = tk.Entry(self.search_box, textvariable=self.search, font=self.f.body, bd=0,
-                                     relief="flat", bg="#ffffff", fg="#111827", insertbackground="#111827",
+                                     relief="flat", bg=fbg, fg=ffg, insertbackground=ffg,
                                      highlightthickness=0)
         self.search_entry.grid(row=0, column=1, sticky="ew", ipady=7)
         self.search_hint = tk.Label(self.search_box, text="Enter 開啟・Ctrl+K 指令", font=self.f.small,
-                                    fg="#8a92a0", bg="#ffffff")
+                                    fg=fhint, bg=fbg)
         self.search_hint.grid(row=0, column=2, padx=(6, 10))
         self.search_entry.bind("<Return>", lambda e: self.open_first())
         self.search_entry.bind("<Escape>", lambda e: self.search.set(""))
@@ -3589,19 +3620,54 @@ class HubWindow:
         return [(k, names[k], items) for k, items in out]
 
     def update_highlight(self, app):
-        """「有新版」列的一句話重點（v0.10.0）：待收的看 worklog 那一段的標題或第一點，有新版的看更新說明第一條。"""
+        """「今天」裡有新版那格的小字（v0.24.0 起）：「3 條說明」，不放被切掉的第一句；點了跳到卡片看完整說明。
+        待收的看 worklog 那一段有幾點，有新版的看更新說明有幾條。"""
         if not self.hub.ui_get("shelf_highlight", True):
             return ""
         v = self.hub.view(app)
-        text = ""
+        n = 0
         if has_pending(v) and self.hub.owner_mode:
             wl = (v.get("pending") or {}).get("worklog") or {}
-            pts = wl.get("points") or []
-            text = wl.get("title") or (pts[0] if pts else "")
+            n = len(wl.get("points") or []) or (1 if wl.get("title") else 0)
         elif card_status(v) == "update":
-            notes = (v.get("published") or {}).get("notes") or []
-            text = notes[0] if notes else ""
-        return one_line(text)
+            n = len((v.get("published") or {}).get("notes") or [])
+        return f"{n} 條說明" if n else ""
+
+    PIN_HINT = ("按卡片右上角的 ☆，常用的軟體會排在這一列，點一下就打開；"
+                "鍵盤按 1 到 9 打開第幾個（軟體多的時候最好找）。")
+
+    def dock_rows(self):
+        """首頁上面實際畫的列（v0.24.0）：「有新版」和「最近開過」合成一列「今天」，有新版的排前面，
+        同一個軟體只出現一次；下面是「★ 常用」。每格 (軟體, 小字, 它原本是哪一列)。沒有東西的「今天」不顯示。"""
+        rows, seen, today = [], set(), []
+        pins = []
+        for key, _title, items in self.shelf_apps():
+            if key == "pins":
+                pins = [(a, s, "pins") for a, s in items]
+                continue
+            for a, sub in items:
+                if a["id"] in seen:
+                    continue
+                seen.add(a["id"])
+                today.append((a, sub, key))
+        if today:
+            rows.append(("today", "今天", today))
+        rows.append(("pins", "★ 常用", pins))
+        return rows
+
+    def empty_pin_hint(self, master):
+        """常用列沒有東西時：一個虛線小格「＋ 按卡片的 ☆ 釘選」，滑鼠停在上面看完整說明。"""
+        t = self.t
+        text = "＋ 按卡片的 ☆ 釘選"
+        w = self.f.small.measure(text) + 28
+        h = self.f.small.metrics("linespace") + 18
+        c = tk.Canvas(master, width=w, height=h, bg=t["bg"], highlightthickness=0, bd=0)
+        c.create_rectangle(1, 1, w - 2, h - 2, outline=t["muted"], dash=(4, 3))
+        c.create_text(w // 2, h // 2, text=text, font=self.f.small, fill=t["muted"])
+        c.bind("<Enter>", lambda e: self.show_tip(c, self.PIN_HINT))
+        c.bind("<Leave>", lambda e: self.hide_tip(c))
+        self.pin_hint = c
+        return c
 
     def draw_dock(self):
         d = self.dock
@@ -3618,7 +3684,7 @@ class HubWindow:
         self.shelf_tiles = {}
         self.shelf_more = {}
         r = 0
-        shelves = self.shelf_apps()
+        shelves = self.dock_rows()
         side = avail >= 760            # 寬的視窗：標題放左邊、同一行接軟體（少佔高度）；窄的放上面
         title_w = max(self.f.h3.measure(f"{title}　99") for _k, title, _i in shelves) + 16
         d.columnconfigure(0, weight=0 if side else 1, minsize=title_w if side else 0)
@@ -3629,14 +3695,14 @@ class HubWindow:
                      anchor="w").grid(row=r, column=0, sticky="nw", pady=(gap + (12 if side and items else 0), 0))
             if not side:
                 r += 1
+            fl = Flow(d, t["bg"], hgap=10, vgap=10)
+            fl.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 8, 0))
             if items:
-                fl = Flow(d, t["bg"], hgap=10, vgap=10)
-                fl.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 8, 0))
-                tiles = [DockTile(fl, self, app, name_px, sub=sub, shelf=key,
-                                  note=self.update_highlight(app) if key == "updates" else "")
-                         for app, sub in items]
+                tiles = [DockTile(fl, self, app, name_px, sub=sub, shelf=kind,
+                                  note=self.update_highlight(app) if kind == "updates" else "")
+                         for app, sub, kind in items]
                 if key != "pins" and self._dock_w > 1:      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
-                    # 「有新版」「最近開過」只排一行（v0.7.0）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
+                    # 「今天」只排一行（v0.7.0 起）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
                     row_w = (avail - (title_w if side else 0)) - 24
                     more_w = self.f.chip.measure("＋99 個") + 34
                     used, keep = 0, 0
@@ -3653,24 +3719,26 @@ class HubWindow:
                     tiles = tiles[:keep]
                 for tile in tiles:
                     fl.add(tile)
-                self.shelf_tiles[key] = tiles
-                hidden = len(items) - len(tiles)
-                if hidden > 0:
+                    self.shelf_tiles.setdefault(tile.shelf, []).append(tile)
+                shown = {id(x) for x in tiles}
+                hidden = [kind for (_a, _s, kind), tile in zip(items, tiles + [None] * len(items))
+                          if tile is None or id(tile) not in shown]
+                if hidden:
+                    has_up = "updates" in hidden
                     go = (lambda: self.set_filter("receive" if self.hub.owner_mode else "update")) \
-                        if key == "updates" else self.open_palette
-                    more = Btn(fl, self, f"＋{hidden} 個", kind="chip", command=go)
+                        if has_up else self.open_palette
+                    more = Btn(fl, self, f"＋{len(hidden)} 個", kind="chip", command=go)
                     more.configure(pady=12)
                     fl.add(more)
+                    for kind in set(hidden):
+                        self.shelf_more[kind] = more
                     self.shelf_more[key] = more
                 if key == "pins":
                     self.dock_tiles = fl
             else:
-                hint = tk.Label(d, text="按卡片右上角的 ☆，常用的軟體會排在這一列，點一下就打開；"
-                                        "鍵盤按 1 到 9 打開第幾個（軟體多的時候最好找）。",
-                                font=self.f.small, fg=t["muted"], bg=t["bg"], anchor="w", justify="left",
-                                wraplength=600)
-                hint.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 4, 0))
-                d.bind("<Configure>", lambda e, h=hint: _wrap(h, e.width - (title_w if side else 0) - 12))
+                # 常用列空的（v0.24.0）：一個虛線小格，完整說明在滑鼠停留時（以前一段兩行的字）
+                hint = self.empty_pin_hint(fl)
+                fl.add(hint)                    # dock_tiles 還是 None：沒有釘選的軟體
             r += 1
         self.set_btns = {}
         sets = [x for x in self.hub.app_sets() if x["apps"]]
@@ -4198,14 +4266,20 @@ class HubWindow:
                                  command=lambda k=key: self.set_filter(k)))
         self.filters.add(Btn(self.filters, self, dict(self.SORTS).get(self.sort, "排序：常用的在前"),
                              kind="chip", command=self.toggle_sort))
-        self.filters.add(Btn(self.filters, self, "☰ 版本紀錄", kind="chip", command=self.open_versions))
+        # v0.24.0：左邊是篩選和排序（chip），一條細線之後是動作（沒有框的 ghost），一眼分得出來；
+        # 體檢沒事時只是一顆淡淡的「♥ 體檢」，有要注意的才變橘色、寫幾個
+        sep = tk.Frame(self.filters, bg=self.t["border"], width=1, height=self.f.chip.metrics("linespace") + 8)
+        sep.wrap = False
+        self.filters.add(sep)
+        self.filters.add(Btn(self.filters, self, "☰ 版本紀錄", kind="ghost", command=self.open_versions))
         issues = self.health_issues()
-        self.health_btn = Btn(self.filters, self, ("♥ 體檢：全部正常" if not issues else f"♥ 體檢：{len(issues)} 個要注意"),
-                              kind="chip", command=self.open_health)
+        self.health_btn = Btn(self.filters, self, ("♥ 體檢" if not issues else f"♥ 體檢：{len(issues)} 個要注意"),
+                              kind="ghost" if not issues else "chip", command=self.open_health)
         if issues:
             self.health_btn.configure(fg=self.t["warn"])
+            self.health_btn.fg_override = self.t["warn"]        # 滑鼠移過去也維持橘色
         self.filters.add(self.health_btn)
-        self.filters.add(Btn(self.filters, self, "⌘ 指令　Ctrl+K", kind="chip", command=self.open_palette))
+        self.filters.add(Btn(self.filters, self, "⌘ 指令　Ctrl+K", kind="ghost", command=self.open_palette))
 
     def set_filter(self, key):
         self.filter = key
@@ -5870,7 +5944,9 @@ class VersionsDialog:
             tx.insert("end", r["version"], ("owner" if tab == "pending" else "ver",))
             if r.get("date"):
                 tx.insert("end", "　" + r["date"], ("muted",))
-            tx.insert("end", "　跳到卡片\n", ("link", tag))
+            tx.insert("end", "　")                       # 空白不畫底線（v0.24.0：以前看起來像多一截線）
+            tx.insert("end", "跳到卡片", ("link", tag))
+            tx.insert("end", "\n")
             tx.tag_bind(tag, "<ButtonRelease-1>", lambda e, a=r["id"]: self.go(a))
             if r.get("title"):
                 tx.insert("end", r["title"] + "\n", ("title",))

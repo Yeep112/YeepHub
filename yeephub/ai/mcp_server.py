@@ -17,7 +17,8 @@ INSTRUCTIONS = (
     "Magpie…）的入口，看版本、更新、打開軟體。先用 get_state 了解目前畫面再回答；連不上或想知道設定時用 get_connection。"
     "收更新、打開軟體只有擁有者本人的電腦能用，而且要使用者開放；收更新一定會跳確認視窗，發佈前要使用者自己按 Y，"
     "AI 不能代替。其他人的電腦上 AI 只能看、回答問題、給建議。"
-    "名字是 lta__ 開頭的工具是轉給開著的 LowTempAnalysis 的（只轉只能看的工具；要修改請用 LowTempAnalysis 自己的連線）。")
+    "名字是 lta__ 開頭的工具是轉給開著的 LowTempAnalysis 的、mt__ 開頭的是轉給開著的 Magic Tool 的"
+    "（只轉只能看的工具；要修改請用那個軟體自己的連線）。")
 
 
 # ---- 一個 AI 連線看全部（v0.17.0）：把其他開著的 Yeep 軟體「只能看」的工具也列出來，轉過去 ----
@@ -25,6 +26,10 @@ INSTRUCTIONS = (
 PEERS = (
     {"id": "lowtempanalysis", "name": "LowTempAnalysis", "prefix": "lta__", "header": "X-LTA-Token",
      "folder": "LowTempAnalysis", "env": "YEEP_PEER_LTA_INFO"},
+    # Magic Tool（v0.24.0）：它的 AI 連線是一行 JSON 的本機連線（不是 HTTP），連線資訊檔是 ai_link.json；
+    # Linux 放在 ~/.magictool（和 Magic Tool 的 core/settings.data_dir 一樣）。要 Magic Tool v0.75.0 起才答得出工具清單。
+    {"id": "magictool", "name": "Magic Tool", "prefix": "mt__", "proto": "line", "file": "ai_link.json",
+     "folder": "MagicTool", "unix_dir": ".magictool", "env": "YEEP_PEER_MT_INFO"},
 )
 
 
@@ -38,13 +43,65 @@ def peer_info_path(peer, env=None, platform=None, home=None):
         base = os.path.join(env["LOCALAPPDATA"], peer["folder"])
     elif (platform or sys.platform) == "darwin":
         base = os.path.join(home, "Library", "Application Support", peer["folder"])
+    elif peer.get("unix_dir"):
+        base = os.path.join(home, peer["unix_dir"])
     else:
         base = os.path.join(home, ".local", "share", peer["folder"])
-    return os.path.join(base, "ai_bridge.json")
+    return os.path.join(base, peer.get("file") or "ai_bridge.json")
+
+
+LINE_MAX = 64 << 20          # Magic Tool 回覆（含截圖）最多 64 MB
+
+
+def _peer_line(peer, info, req, timeout):
+    """Magic Tool 的連線：送一行 {"token", "op"…}，收一行 {"ok", "result"|"error"}；換成和 HTTP 那種一樣的回覆。"""
+    import socket
+    msg = dict(req, token=str(info.get("token", "")))
+    if req.get("op") == "call":
+        msg["content"] = True              # 請 Magic Tool 直接回 MCP 的 content（文字、截圖）
+    try:
+        s = socket.create_connection(("127.0.0.1", int(info["port"])), timeout=min(3.0, timeout))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    try:
+        with s:
+            s.settimeout(timeout)
+            s.sendall(json.dumps(msg, ensure_ascii=False).encode("utf-8") + b"\n")
+            buf = bytearray()
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                i = chunk.find(b"\n")
+                if i >= 0:
+                    buf += chunk[:i]
+                    break
+                buf += chunk
+                if len(buf) > LINE_MAX:
+                    return None
+        rep = json.loads(bytes(buf).decode("utf-8")) if buf else None
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(rep, dict):
+        return None
+    if not rep.get("ok"):
+        return {"ok": False, "error": str(rep.get("error") or "")}
+    res = rep.get("result")
+    if req.get("op") == "list":
+        return {"ok": True, "tools": res if isinstance(res, list) else []}
+    return {"ok": True, "content": res if isinstance(res, list) else
+            [{"type": "text", "text": res if isinstance(res, str) else json.dumps(res, ensure_ascii=False)}]}
 
 
 def _peer_post(peer, req, timeout=30):
     """送到對方的 AI 連線；對方沒開 → None。"""
+    if peer.get("proto") == "line":
+        try:
+            with open(peer_info_path(peer), encoding="utf-8") as f:
+                info = json.load(f)
+        except (OSError, ValueError):
+            return None
+        return _peer_line(peer, info if isinstance(info, dict) else {}, req, timeout)
     try:
         with open(peer_info_path(peer), encoding="utf-8") as f:
             info = json.load(f)
@@ -84,7 +141,7 @@ def peer_tools(peer, timeout=5):
 
 
 def peer_call(name, args):
-    """lta__xxx → 轉給 LowTempAnalysis 的 xxx。不是只能看的、對方沒開 → 說明（isError）。"""
+    """lta__xxx → 轉給 LowTempAnalysis 的 xxx（mt__xxx → Magic Tool）。不是只能看的、對方沒開 → 說明（isError）。"""
     for peer in PEERS:
         if not name.startswith(peer["prefix"]):
             continue

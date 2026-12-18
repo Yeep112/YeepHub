@@ -290,3 +290,7 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     （事件的元件 `winfo_toplevel()` 是主視窗才捲；元件名字是字串的先 `nametowidget`；找不到就不捲）。小視窗、選單、浮出說明自己處理滾輪。
     **測試碰收更新紀錄**：`tests/__init__.py` 把 receivemark 的 `path`／`_hub_mark_path` 包起來，暫存資料夾以外的一律 AssertionError（雲端也抓得到）；
     打開 `hub.marks` 前一定 `tests.helpers.isolate_marks(hub, 暫存, keep=那個軟體)`（v0.23.0 在使用者電腦讀到 Tallomi 真的紀錄，5 個測試沒過）。
+71. **首頁「今天」一列、有新版收成一行、AI 連線轉 Magic Tool**（v0.24.0，使用者 2026-12-18 要「做你給的所有改善建議」）：
+    `dock_rows()` 把有新版（updates）和最近用過（recent）合成「今天」一列，同一個軟體只出現一次，有新版的在前；第二列「★ 常用」，沒釘選時畫虛線提示 `empty_pin_hint`（`dock_tiles` 維持 None）。
+    卡片的有新版預設一行：「更新」＋「▾」（`update_menu_items()`：稍後／先不要這一版／暫停更新 1 週）＋「▾ N 條說明」；展開才列全部說明和按鈕。測試改查 `update_menu_items()`，不查卡片上的按鈕字。
+    深色主題有 glass／field 顏色；淺色主題的動態島用 glass。`PEERS` 加 Magic Tool：`proto: "line"`（一行 JSON，`ai_link.json`，op list／content），要 Magic Tool v0.75.0。

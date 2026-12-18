@@ -10,6 +10,21 @@
 
 ---
 
+## v0.24.0（2026-12-18）— 首頁「今天」一列、有新版收成一行、深色標題列、AI 連線也轉 Magic Tool｜狀態：已推 pending
+
+- 使用者 2026-12-18 14:01：「做你給的所有改善建議」（建議在 Claude Doc「Yeep Hub 與 Magic Tool 改善建議（2026-12-18）」）。這一版做排版／美觀／整合的幾項，其他排在下一版。
+- 首頁：`dock_rows()` 把「有新版」「最近用過」合成「今天」一列（有新版的在前、同軟體只一次），第二列「★ 常用」；沒釘選時虛線提示「＋ 按卡片的 ☆ 釘選」。
+  磚塊下面的說明改成「N 條說明」（以前截斷第一條，看不懂）。
+- 卡片的有新版：預設一行（版本、「更新」、「▾」選單、「▾ N 條說明」）；展開才列說明、大小時間、稍後／先不要這一版／暫停 1 週、「▴ 收起」。
+- 外觀：深色主題加 glass／field 顏色，上方按鈕、搜尋框、動態島不再是白的；淺色主題動態島用白底。篩選列後面加分隔線，
+  「版本紀錄」「指令」改 ghost，「體檢」沒事是 ghost、有要注意的才是彩色 chip（`fg_override`）。版本紀錄的「跳到卡片」連結不再底線到前面的空白。
+- AI 連線：`yeephub/ai/mcp_server.py` 的 `PEERS` 加 Magic Tool（`proto: "line"`、`ai_link.json`、Linux `~/.magictool`），`_peer_line` 送 token，清單 op list、呼叫加 content。
+  Magic Tool 那邊 v0.75.0 才回 op list（同一天推 pending）。
+- 改的檔：`yeephub/gui.py`、`yeephub/ai/mcp_server.py`、`tests/__init__.py`（YEEP_PEER_MT_INFO 指到暫存）、`tests/test_home.py`、`tests/test_gui.py`、新 `tests/test_v0240.py`、README、CLAUDE.md 第 71 條。
+- 測試：全部 unittest 過；排版自我測試全部通過（125 張截圖，深色、560×420 都看過，沒有切掉、超出會捲）。
+  完整跑時印出的「invalid command name …_bg_tick」在 origin/pending 原本就有（基準跑 8 行），不是這版造成的。
+- 還沒做（下一版）：樣品編號 Ctrl+K、apps.json 以 yeep.json 為準、展示模式、設定備份到資料夾、收更新健康度、每週回顧「多久沒用」、截圖用到才載入、gui.py 拆檔。
+
 ## v0.23.1（2026-12-17）— 小視窗裡滾滑鼠主視窗不跟著動；修好 v0.23.0 在使用者電腦沒過的測試｜狀態：已推 pending
 
 - 使用者 15:07 影片：在「上次收更新的紀錄」小視窗裡滾，後面的主視窗也一起捲。原因：主視窗 `ScrollFrame` 的滾輪是 `bind_all`，
