@@ -170,7 +170,7 @@ def to_app(man, folder):
 def example(app):
     """把 apps.json 裡的一個軟體寫成 yeep.json 的樣子（tools/make_yeep_json.py 用：各軟體的 repo 放一份）。"""
     out = {"yeep": FORMAT, "id": app["id"], "name": app["name"]}
-    for k in ("tagline", "color", "group", "repo"):
+    for k in ("tagline", "color", "group", "repo", "accepts"):
         if app.get(k):
             out[k] = app[k]
     out["launch"] = list(app["install"].get("launch", []))
@@ -178,6 +178,41 @@ def example(app):
     if probes:
         out["version"] = {k: v for k, v in probes[0].items() if k in ("file", "json", "regex")}
     return out
+
+
+# apps.json 和各軟體自己的 yeep.json 都有的欄位（v0.26.0）：以 yeep.json 為準，apps.json 跟著改
+SHARED = ("name", "tagline", "color", "group", "repo", "accepts", "launch", "version")
+
+
+def compare(app, man):
+    """apps.json 的一個軟體 vs 那個軟體 repo 裡的 yeep.json（原始 dict，沒經過 validate）→ [(欄位, apps.json 的, yeep.json 的)]。
+    只比 yeep.json 有寫的欄位（apps.json 可以多寫 install、owner 這些 yeep.json 沒有的）；id 不同直接回一筆。"""
+    if not isinstance(man, dict):
+        return [("yeep.json", None, man)]
+    if man.get("id") != app.get("id"):
+        return [("id", app.get("id"), man.get("id"))]
+    ex = example(app)
+    out = []
+    for k in SHARED:
+        if k not in man:
+            continue
+        mine, theirs = ex.get(k), man[k]
+        if k == "launch" and isinstance(theirs, str):
+            theirs = [theirs]
+        if k == "version" and isinstance(theirs, dict):
+            theirs = {a: b for a, b in theirs.items() if a in ("file", "json", "regex")}
+        if k == "accepts" and isinstance(theirs, list) and isinstance(mine, list):
+            mine, theirs = sorted(mine), sorted(theirs)
+        if mine != theirs:
+            out.append((k, mine, theirs))
+    return out
+
+
+def compare_text(diffs):
+    """compare 的結果 → 一行給人看的字（例如「name：apps.json 寫 A，yeep.json 寫 B」）。"""
+    def show(x):
+        return "沒寫" if x is None else json.dumps(x, ensure_ascii=False)
+    return "；".join(f"{k}：apps.json {show(a)}，yeep.json {show(b)}" for k, a, b in diffs)
 
 
 def candidates(roots):

@@ -405,6 +405,18 @@ class Images:
                 out.append((w, p))
         return sorted(out)
 
+    def best_size(self, path, max_w, max_h=None):
+        """best() 會給多大的圖，不用讀檔（截圖都是 16:10：480×300、640×400、800×500）；要縮小（fit）的 → None。"""
+        fits = [w for w, _p in self.variants(path) if w <= max_w and (not max_h or w * 400 // 640 <= max_h)]
+        return (fits[-1], fits[-1] * 400 // 640) if fits else None
+
+    def blank(self, w, h):
+        """空白的圖（截圖還沒讀時先佔位，卡片高度不會跳），同樣大小只做一張。"""
+        key = ("blank", w, h)
+        if key not in self.small:
+            self.small[key] = tk.PhotoImage(width=w, height=h)
+        return self.small[key]
+
     def best(self, path, max_w, max_h=None):
         """挑放得進 max_w×max_h 的最大一張、原尺寸顯示（不用 tk 的 subsample：它只會跳著取點，字會糊）；
         全部都太大才退回 fit() 縮小。"""
@@ -787,7 +799,8 @@ class ScrollFrame(tk.Frame):
         self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview, style="Hub.Vertical.TScrollbar")
         self.inner = tk.Frame(self.canvas, bg=tall_bg(self.canvas, win.t["bg"]))
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
-        self.canvas.configure(yscrollcommand=self.bar.set)
+        self.on_view = None             # 捲動、內容變了都叫一次（v0.26.0：截圖捲進畫面才讀）
+        self.canvas.configure(yscrollcommand=self._yset)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         self.bar.grid(row=0, column=1, sticky="ns")
         self.columnconfigure(0, weight=1)
@@ -799,6 +812,11 @@ class ScrollFrame(tk.Frame):
         self.canvas.bind_all("<MouseWheel>", lambda e: self._mine(e) and self._on_wheel(e))
         self.canvas.bind_all("<Button-4>", lambda e: self._mine(e) and self._scroll(-3))
         self.canvas.bind_all("<Button-5>", lambda e: self._mine(e) and self._scroll(3))
+
+    def _yset(self, a, b):
+        self.bar.set(a, b)
+        if self.on_view is not None:
+            self.on_view()
 
     def _mine(self, e):
         """滾輪事件是不是發生在主視窗裡（小視窗、選單、浮出的說明自己處理，不要連主視窗一起捲）。"""
@@ -1034,7 +1052,11 @@ class Card(tk.Frame):
                 self.thumb.image = frames[0]
             self.thumb.grid(row=1, column=0, sticky="ew")
         elif self.shot_path:
-            img = self.win.img.best(self.shot_path, width - 2, int(width * 0.63))
+            size = self.win.img.best_size(self.shot_path, width - 2, int(width * 0.63))
+            self._shot_waiting = bool(size) and not self.win.shot_in_view(self)
+            # 截圖捲進畫面才讀（v0.26.0，改善建議「流暢度」）：還沒看到的先放一樣大的空白，捲到了 HubWindow 再叫 fit()
+            img = self.win.img.blank(*size) if self._shot_waiting else \
+                self.win.img.best(self.shot_path, width - 2, int(width * 0.63))
             if img is not None:
                 self.thumb.configure(image=img, text="")
                 self.thumb.grid(row=1, column=0, sticky="ew")
@@ -1923,7 +1945,7 @@ class DockTile(tk.Frame):
         v = win.hub.view(app)
         st = card_status(v)
         dot = {"update": t["warn"], "missing": t["muted"]}.get(st)
-        if has_pending(v) and win.hub.owner_mode:
+        if has_pending(v) and win.hub.show_owner:
             dot = t["owner"]
         self.dot = tk.Canvas(self, width=8, height=8, bg=t["surface"], highlightthickness=0, bd=0)
         if dot:
@@ -2085,6 +2107,7 @@ class HubWindow:
         # 整個畫面（標題列、篩選、卡片）都在可以捲動的區域裡：視窗再矮也不會把卡片擠不見
         self.scroll = ScrollFrame(self.root, self)
         self.scroll.grid(row=0, column=0, sticky="nsew")
+        self.scroll.on_view = self._lazy_shots_soon
         self.inner = self.scroll.inner
         self.inner.columnconfigure(0, weight=1)
         # 漸層標題列
@@ -2111,15 +2134,19 @@ class HubWindow:
         self.more_btn.grid(row=0, column=4, padx=(6, 0))
         # 收更新的地方（v0.15.0，使用者：「除了幫各個軟體更新外，也要有地方可以收更新」）：擁有者的電腦上，標題列第一顆
         self.recv_btn = None
-        if self.hub.owner_mode:
+        if self.hub.show_owner:
             for i, b in enumerate((self.check_btn, self.view_btn, self.looks_btn, self.ai_btn, self.more_btn)):
                 b.grid_configure(column=i + 1, padx=(6, 0))
             self.recv_btn = Btn(self.hdr_btns, self, "⇩ 收更新", command=self.open_receive_batch, kind="glass")
             self.recv_btn.grid(row=0, column=0)
         self.badge = None
-        if self.hub.owner_mode:
+        if self.hub.show_owner:
             self.badge = tk.Label(self.header, text="擁有者模式", font=self.f.chip, fg=t["grad"][1], bg="#ffffff",
                                   padx=8, pady=1)
+        elif self.hub.present:     # 展示模式（v0.26.0）：標題旁一個小標籤，點一下結束
+            self.badge = tk.Label(self.header, text="展示模式 ✕", font=self.f.chip, fg="#ffffff", bg="#7c3aed",
+                                  padx=8, pady=1, cursor="hand2")
+            self.badge.bind("<ButtonRelease-1>", lambda e: self.toggle_present())
         # 專注中：標題旁邊一個小標籤，點一下結束
         self.focus_badge = tk.Label(self.header, text="", font=self.f.chip, fg="#ffffff", bg="#1f2937",
                                     padx=8, pady=1, cursor="hand2")
@@ -2883,11 +2910,13 @@ class HubWindow:
                 ("加入既有資料夾…（yeep.json）", self.on_add_folder),
                 ("外掛…", self.open_plugins),
                 ("隱藏卡片上的即時數據" if data_on else "顯示卡片上的即時數據", self.toggle_all_card_data),
+                (("✓ " if self.hub.present else "　") + "展示模式（投影、給別人看：藏起路徑、即時數據、擁有者按鈕）",
+                 self.toggle_present),
                 None,
                 ("這週小結（收了哪些版本、打開了哪些軟體）", self.open_activity),
                 ("動態（所有軟體發生過的事）", self.open_activity),
                 ("體檢", self.open_health),
-            ] + ([("收更新前檢查（GitHub ＋ 這台電腦）", self.open_receive_check)] if self.hub.owner_mode else []) + [
+            ] + ([("收更新前檢查（GitHub ＋ 這台電腦）", self.open_receive_check)] if self.hub.show_owner else []) + [
                 ("整理空間（清掉更新用完的暫存）", self.do_housekeep),
                 None,
                 ("sub", "整包搬家、設定備份", move),
@@ -2970,6 +2999,54 @@ class HubWindow:
         card = self.cards.get(aid)
         if card is not None:
             self.after_change(card)
+
+    # ---- 截圖捲進畫面才讀（v0.26.0） ----
+    def shot_in_view(self, card):
+        """這張卡片在畫面上（或差半個畫面就到）嗎？量不出來的時候當作在（直接讀圖，不會少）。"""
+        try:
+            c = self.scroll.canvas
+            ch = c.winfo_height()
+            if ch <= 1 or not card.winfo_ismapped():
+                return True
+            top, y = c.winfo_rooty(), card.winfo_rooty()
+            return y < top + ch + ch // 2 and y + card.winfo_height() > top - ch // 2
+        except (tk.TclError, AttributeError):
+            return True
+
+    def _lazy_shots_soon(self):
+        if getattr(self, "_lazy_job", None) is None and not getattr(self, "_closed", False):
+            try:
+                self._lazy_job = self.root.after(80, self._lazy_fire)
+            except tk.TclError:
+                self._lazy_job = None
+
+    def _lazy_fire(self):
+        self._lazy_job = None
+        self._lazy_shots()
+
+    def _lazy_shots(self):
+        job, self._lazy_job = getattr(self, "_lazy_job", None), None
+        if job:                                      # 直接叫的（測試）：排著的那個取消，免得視窗關了還跑
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+        for card in list(self.cards.values()):
+            try:
+                if getattr(card, "_shot_waiting", False) and card.winfo_exists() and self.shot_in_view(card):
+                    card._shot_waiting = False
+                    card.fit()
+            except tk.TclError:
+                continue
+
+    def toggle_present(self):
+        """展示模式（v0.26.0，改善建議「整合：展示模式」）：投影或給別人看時，卡片只寫資料夾名稱（不寫整條路徑）、
+        不顯示即時數據（例如 Tallomi 的金額）、不顯示擁有者的收更新按鈕和待收的版本。只改畫面，背景的檢查照常。"""
+        on = not self.hub.present
+        self.hub.ui_set("present", on)
+        self.build()
+        self.show_flash("展示模式：路徑、即時數據、擁有者按鈕都藏起來了（標題旁的「展示模式 ✕」按一下結束）" if on
+                        else "結束展示模式")
 
     def toggle_all_card_data(self):
         self.hub.ui_set("card_data", not self.hub.ui_get("card_data", True))
@@ -3083,7 +3160,7 @@ class HubWindow:
 
     def open_receive_check(self):
         """收更新前檢查（v0.9.1，擁有者）：GitHub ＋ 這台電腦，和 Claude 跑的 tools/check_receive.py 同一套判斷。"""
-        if not self.hub.owner_mode:
+        if not self.hub.show_owner:
             return None
         if getattr(self, "check_dlg", None) is not None:
             self.check_dlg.close()
@@ -3465,7 +3542,7 @@ class HubWindow:
     def receive_cards(self):
         """等你收的卡片：等最久的排前面（v0.10.0，免得某個軟體的 pending 一直卡著），一樣久的照畫面上的順序；
         不是擁有者 → []。"""
-        if not self.hub.owner_mode:
+        if not self.hub.show_owner:
             return []
         order = [a["id"] for _g, _l, apps in self.groups()[0] for a in apps]
         order += [aid for aid in self.cards if aid not in order]
@@ -3521,7 +3598,7 @@ class HubWindow:
     # ---- 一次選好、照順序收（v0.9.0）：開始前勾一次，之後只在有一個沒發佈時停下來 ----
     def open_receive_batch(self):
         """「一個一個收」：先列出要收哪幾個、各要多久，勾好按一次開始。不是擁有者 → None。"""
-        if not self.hub.owner_mode:
+        if not self.hub.show_owner:
             return None
         if self.receive_dlg is not None:
             self.receive_dlg.top.lift()
@@ -3707,7 +3784,7 @@ class HubWindow:
         for a in self.hub.apps():
             v = self.hub.view(a)
             st = card_status(v)
-            if has_pending(v) and self.hub.owner_mode:
+            if has_pending(v) and self.hub.show_owner:
                 ups.append((a, f"待收 v{v['pending']['version']}"))
             elif st == "update":
                 ups.append((a, f"v{v['installed'] or '?'} → v{(v.get('published') or {}).get('version')}"))
@@ -3727,7 +3804,7 @@ class HubWindow:
             return ""
         v = self.hub.view(app)
         n = 0
-        if has_pending(v) and self.hub.owner_mode:
+        if has_pending(v) and self.hub.show_owner:
             wl = (v.get("pending") or {}).get("worklog") or {}
             n = len(wl.get("points") or []) or (1 if wl.get("title") else 0)
         elif card_status(v) == "update":
@@ -3826,7 +3903,7 @@ class HubWindow:
                           if tile is None or id(tile) not in shown]
                 if hidden:
                     has_up = "updates" in hidden
-                    go = (lambda: self.set_filter("receive" if self.hub.owner_mode else "update")) \
+                    go = (lambda: self.set_filter("receive" if self.hub.show_owner else "update")) \
                         if has_up else self.open_palette
                     more = Btn(fl, self, f"＋{len(hidden)} 個", kind="chip", command=go)
                     more.configure(pady=12)
@@ -4005,7 +4082,7 @@ class HubWindow:
         n_recv = sum(1 for v in views if has_pending(v))
         n_inst = sum(1 for v in views if v["is_installed"])
         parts = [f"{len(views)} 個軟體", f"{n_inst} 個已安裝", f"{n_up} 個有新版" if n_up else "都是最新版"]
-        if self.hub.owner_mode:
+        if self.hub.show_owner:
             parts.append(f"{n_recv} 個等你收" if n_recv else "沒有等你收的")
         return "　·　".join(parts)
 
@@ -4271,7 +4348,7 @@ class HubWindow:
                 grid.grid(row=1, column=0, sticky="ew")
                 sec = self.sections[gid] = {"frame": frame, "head": head, "grid": grid}
             shut = gid in closed
-            sec["head"].configure(text=group_title(label, apps, views, shut, self.hub.owner_mode),
+            sec["head"].configure(text=group_title(label, apps, views, shut, self.hub.show_owner),
                                   wraplength=self._head_wrap(), justify="left")
             sec["frame"].grid(row=r, column=0, sticky="ew", padx=PAD, pady=(4, 6))
             r += 1
@@ -4358,7 +4435,7 @@ class HubWindow:
                   "installed": sum(1 for v in views if v["is_installed"]),
                   "missing": sum(1 for v in views if not v["is_installed"])}
         for key, name in self.FILTERS:
-            if key == "receive" and not self.hub.owner_mode:
+            if key == "receive" and not self.hub.show_owner:
                 continue
             if key not in ("all",) and not counts[key] and self.filter != key:
                 continue        # 沒有東西的篩選不顯示，免得一排都是 0
@@ -5092,7 +5169,7 @@ class HubWindow:
                              "run": self._card_do(aid, lambda c: self.start_update(c))})
                 acts.append({"text": f"暫停更新 {name} 1 週", "keys": f"{aid} pause 暫停 略過", "hint": "",
                              "run": self._card_do(aid, lambda c: c.on_pause())})
-            if has_pending(v) and self.hub.owner_mode and v.get("owner"):
+            if has_pending(v) and self.hub.show_owner and v.get("owner"):
                 acts.append({"text": f"收更新 {name} v{v['pending']['version']}", "keys": f"{aid} receive 收",
                              "hint": "擁有者・會先確認", "run": self._card_do(aid, lambda c: c.on_receive())})
         acts += [
@@ -5100,7 +5177,7 @@ class HubWindow:
             {"text": "版本紀錄：已發佈", "keys": "versions notes worklog 版本 紀錄", "hint": "",
              "run": lambda: self.open_versions("released")},
         ]
-        if self.hub.owner_mode:
+        if self.hub.show_owner:
             acts.append({"text": "版本紀錄：待收", "keys": "versions pending worklog 版本 待收", "hint": "擁有者",
                          "run": lambda: self.open_versions("pending")})
             if self.receive_cards():
@@ -5116,11 +5193,13 @@ class HubWindow:
             {"text": "加入既有資料夾…", "keys": "add folder yeep.json 加入 資料夾 locate", "hint": "", "run": self.on_add_folder},
             {"text": "動態", "keys": "activity history timeline 動態 紀錄 發生", "hint": "", "run": self.open_activity},
             {"text": "這週小結", "keys": "weekly review week 週 回顧 統計 小結 summary", "hint": "", "run": self.open_activity},
+            {"text": "結束展示模式" if self.hub.present else "展示模式（藏起路徑、即時數據、擁有者按鈕）",
+             "keys": "present demo projector 展示 投影 簡報 隱私 藏", "hint": "", "run": self.toggle_present},
             {"text": "結束 Yeep Hub", "keys": "quit exit close 結束 關閉 離開", "hint": "（按 ✕ 只會縮到工作列）",
              "run": self.quit_app},
             {"text": "體檢", "keys": "health doctor check 體檢 問題 健康", "hint": "", "run": self.open_health},
         ] + ([{"text": "收更新前檢查", "keys": "receive check 收更新 檢查 能不能收", "hint": "擁有者",
-               "run": self.open_receive_check}] if self.hub.owner_mode else []) + [
+               "run": self.open_receive_check}] if self.hub.show_owner else []) + [
             {"text": "迷你列", "keys": "mini dock bar 迷你 邊緣 小工具列", "hint": "", "run": self.open_minibar},
             {"text": "外掛…", "keys": "plugin extension 外掛 擴充", "hint": "", "run": self.open_plugins},
             {"text": "匯出設定…", "keys": "export backup 匯出 備份 設定", "hint": "", "run": self.on_export},
@@ -5142,7 +5221,7 @@ class HubWindow:
                              "hint": "＋".join(self.hub.app(a)["name"] for a in x["apps"]),
                              "run": lambda n=x["name"]: self.open_app_set(n)})
         for key, nm in self.FILTERS:
-            if key == "receive" and not self.hub.owner_mode:
+            if key == "receive" and not self.hub.show_owner:
                 continue
             acts.append({"text": f"只看：{nm}" if key != "all" else "看全部", "keys": f"filter 篩選 {key}", "hint": "",
                          "run": lambda k=key: self.set_filter(k)})
@@ -5176,7 +5255,7 @@ class HubWindow:
             pub, _ = self.hub.store.get_cache(app["id"], "published")
             pend, _ = self.hub.store.get_cache(app["id"], "pending")
             rows = []
-            if pend and self.hub.owner_mode:
+            if pend and self.hub.show_owner:
                 pts = (pend.get("worklog") or {}).get("points") or []
                 rows.append((pend.get("version"), "待收", pts))
             if pub:
@@ -5236,7 +5315,8 @@ class HubWindow:
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
                     self._settle_job, self._live_job, self._desk_job, self._bg_job, self._auto_job,
-                    self._close_job, getattr(self, "_remind_job", None), getattr(self, "_quick_job", None)):
+                    self._close_job, getattr(self, "_remind_job", None), getattr(self, "_quick_job", None),
+                    getattr(self, "_lazy_job", None)):
             if job:
                 try:
                     self.root.after_cancel(job)
@@ -5244,7 +5324,7 @@ class HubWindow:
                     pass
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
         self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
-        self._settle_job = self._live_job = self._desk_job = self._bg_job = None
+        self._settle_job = self._live_job = self._desk_job = self._bg_job = self._lazy_job = None
         self._auto_job = self._close_job = self._remind_job = self._quick_job = None
         self._deferred = {}
         if self.tray is not None:
@@ -6046,7 +6126,7 @@ class VersionsDialog:
         self.txt.tag_configure("muted", font=f.small, foreground=t["muted"])
         self.txt.tag_configure("point", lmargin1=14, lmargin2=28)
         self.txt.tag_configure("link", foreground=t["accent"], underline=True)
-        self.show(tab if tab == "released" or win.hub.owner_mode else "released")
+        self.show(tab if tab == "released" or win.hub.show_owner else "released")
 
     def show(self, tab):
         self.tab = tab
@@ -6056,7 +6136,7 @@ class VersionsDialog:
         rel, pend = self.rows()
         Btn(self.tabs, win, f"已發佈　{len(rel)}", kind="chip_on" if tab == "released" else "chip",
             command=lambda: self.show("released")).grid(row=0, column=0)
-        if win.hub.owner_mode:
+        if win.hub.show_owner:
             Btn(self.tabs, win, f"待收　{len(pend)}", kind="chip_on" if tab == "pending" else "chip",
                 command=lambda: self.show("pending")).grid(row=0, column=1, padx=(6, 0))
         tx = self.txt
@@ -6979,7 +7059,7 @@ class HealthDialog(_Dialog):
     def show_receive_stats(self, row):
         """收更新健康度（v0.25.0，擁有者）：每個軟體最近 10 次收更新，成功幾次、沒過的原因分類、平均花多久，沒過多的排前面。"""
         win, t, f = self.win, self.t, self.f
-        if not win.hub.owner_mode:
+        if not win.hub.show_owner:
             return []
         try:
             stats = win.hub.receive_stats()

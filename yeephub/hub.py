@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -475,7 +476,7 @@ class Hub:
 
     # ---- 卡片上的即時數據（v0.7.0，見 status.py） ----
     def card_data(self, app):
-        if not self.store.section("ui").get("card_data", True) or app["id"] in self.store.section("ui").get(
+        if self.present or not self.store.section("ui").get("card_data", True) or app["id"] in self.store.section("ui").get(
                 "card_data_hidden", []):
             return None
         override = self._status_override(app)
@@ -866,6 +867,11 @@ class Hub:
             if free is not None and free < 500 * 1024 * 1024:
                 out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
                             "text": f"它所在的磁碟只剩 {estimate.fmt_bytes(free)}"})
+            diff = self.yeep_json_diff(app, folder) if self.owner_mode else ""
+            if diff:
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                            "text": "Yeep Hub 的 apps.json 和它資料夾裡的 yeep.json 不一樣（以 yeep.json 為準，"
+                                    "請 Claude 照著改 apps.json）：" + diff})
             if v.get("staged") and not os.path.isfile(v["staged"].get("zip", "")):
                 out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
                             "text": "排好的「下次開啟時更新」檔案不見了（按「整理空間」會清掉）"})
@@ -988,6 +994,22 @@ class Hub:
                     "text": f"上次打開花了 {last:.1f} 秒，比平常（{mid:.1f} 秒）慢很多；可能是電腦正忙、或暫存太多"
                             "（可以按「整理空間」；一直這樣請把動態「複製全部」貼給 Claude）"}
         return None
+
+    def yeep_json_diff(self, app, folder):
+        """擁有者（v0.26.0）：軟體資料夾裡有 yeep.json、id 一樣，和 apps.json 不一樣的欄位 → 一行字；一樣或沒有 → ""。"""
+        if app.get("local") or not folder:
+            return ""
+        path = os.path.join(folder, localapps.MANIFEST)
+        try:
+            if not os.path.isfile(path) or os.path.getsize(path) > localapps.MAX_BYTES:
+                return ""
+            with open(path, encoding="utf-8-sig") as f:
+                man = json.load(f)
+        except (OSError, ValueError):
+            return ""
+        if not isinstance(man, dict) or man.get("id") != app["id"]:
+            return ""
+        return localapps.compare_text(localapps.compare(app, man))
 
     def health_ok(self):
         """體檢裡「正常」的那幾行（v0.9.1，使用者：體檢只列問題，加一行「收更新按鈕：6 個軟體都有 ✓」一眼就知道）。
@@ -1230,6 +1252,16 @@ class Hub:
         return any(self.owners.values())
 
     @property
+    def present(self):
+        """展示模式（v0.26.0）：投影或給別人看。畫面上藏起路徑、即時數據、擁有者按鈕；背景的檢查、收更新紀錄照常。"""
+        return bool(self.store.section("ui").get("present"))
+
+    @property
+    def show_owner(self):
+        """畫面上要不要出現擁有者的東西（收更新按鈕、待收的版本、擁有者模式標籤）：擁有者、而且不在展示模式。"""
+        return self.owner_mode and not self.present
+
+    @property
     def ai_owner(self):
         """AI 連線用的「擁有者的電腦」：有開發資料夾，而且有一個軟體的發佈私鑰是真的（見 owner.key_verified）。
         只有這樣 AI 才能打開軟體、收更新；其他電腦的 AI 只能看。算一次就記住（私鑰換了要重開 Yeep Hub）。"""
@@ -1294,6 +1326,8 @@ class Hub:
 
     def display_folder(self, path):
         """卡片上顯示的資料夾文字。"""
+        if path and self.present:            # 展示模式只寫資料夾名稱（路徑裡常有使用者名稱）
+            return os.path.basename(os.path.normpath(path)) or path
         if path and self.folder_alias:
             return self.folder_alias.get(os.path.normcase(os.path.abspath(path)), path)
         return path
@@ -1428,6 +1462,9 @@ class Hub:
             v["ahead"] = False
         v["receive_fail"] = self.receive_fail(aid, v["pending"]) if self.owners.get(aid) else None
         v["pending_since"] = self.pending_since(aid, v["pending"]) if v["pending"] else None
+        if self.present:                     # 展示模式（v0.26.0）：卡片上不出現擁有者的東西
+            v.update(owner=None, pending=None, queued=None, receive_fail=None, pending_since=None,
+                     receive_busy="", receive_last="", can_receive=False)
         return v
 
     def note_pending(self, app_id, pend, now=None):

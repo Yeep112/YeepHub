@@ -71,6 +71,10 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m unittest discover -s tests -t . -v
 
+      - name: apps.json 和各軟體的 yeep.json 一樣（以各軟體的 yeep.json 為準，v0.26.0）
+        if: runner.os == 'Linux'
+        run: python tools/make_yeep_json.py --github
+
       - name: 視窗自我測試（雙擊 YeepHub.pyw --selftest 一樣的檢查）
         if: runner.os != 'Linux'
         run: python YeepHub.pyw --selftest shots
