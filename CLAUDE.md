@@ -294,3 +294,9 @@ Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main
     `dock_rows()` 把有新版（updates）和最近用過（recent）合成「今天」一列，同一個軟體只出現一次，有新版的在前；第二列「★ 常用」，沒釘選時畫虛線提示 `empty_pin_hint`（`dock_tiles` 維持 None）。
     卡片的有新版預設一行：「更新」＋「▾」（`update_menu_items()`：稍後／先不要這一版／暫停更新 1 週）＋「▾ N 條說明」；展開才列全部說明和按鈕。測試改查 `update_menu_items()`，不查卡片上的按鈕字。
     深色主題有 glass／field 顏色；淺色主題的動態島用 glass。`PEERS` 加 Magic Tool：`proto: "line"`（一行 JSON，`ai_link.json`，op list／content），要 Magic Tool v0.75.0。
+72. **樣品編號、收更新健康度、多久沒用、設定同步資料夾**（v0.25.0）：`HubWindow.palette_sample_items(q)`（像樣品編號：3 字以上、有數字、沒空白）
+    → 每個 `accepts` 有 `sample` 的軟體一列，按下去 `handoff(None, 對方, {"sample": q})`；`Palette.matches` 用沒轉小寫的原字。
+    `hub.receive_stats()` 從動態的 receive 那幾筆算（每個軟體最近 10 次），原因用 `RECEIVE_GROUPS` 分類；`HealthDialog.show_receive_stats` 只給擁有者。
+    `hub.unused_apps()`：`installed_seen`（view() 時記下第一次看到裝好）＋`opens`，超過 14 天沒開的進 `weekly_lines` 的「多久沒用」。
+    `prefs.sync_*`：同步資料夾放 `YeepHub 設定.yeephub.json`，`digest` 只算設定本身；別台存的還沒問過你（`sync_seen` 不同）就不蓋掉（'waiting'）。
+    `sync_dir`／`sync_seen` 是這台電腦自己的，不進 UI_KEYS、不匯出。

@@ -329,7 +329,106 @@ class Hub:
             out.append(("還原", f"{w['rollbacks']} 次"))
         if w["fails"]:
             out.append(("沒開起來", f"{w['fails']} 次（看「動態」）"))
+        if not weeks_ago:
+            un = self.unused_text(now)
+            if un:
+                out.append(("多久沒用", un + "：用不到可以從常用拿掉，或收進比較下面的分組"))
         return out
+
+    # ---- 收更新健康度（v0.25.0）：每個軟體最近幾次收更新，成功幾次、沒過的原因分類 ----
+    RECEIVE_GROUPS = (("tests", "本機測試"), ("cloud_fail", "雲端測試"), ("cloud_wait", "雲端測試"),
+                      ("network", "網路"), ("rate", "網路"), ("busy", "另一邊在收"),
+                      ("version", "版本對不上"), ("diverged", "版本對不上"), ("changed", "檔案對不上"),
+                      ("missing", "少了東西"), ("cancel", "取消"), ("nothing", "沒有東西可收"))
+
+    def receive_stats(self, per_app=10):
+        """[{app, name, n, ok, fails:[(分類, 次數)], avg_secs, last_at}]，沒過的多的排前面。
+        從動態（收更新那幾筆，留最近 400 筆動態）算；花多久用收更新紀錄（最近 20 次）。只讀這台電腦的資料。"""
+        title_code = {r[2]: r[0] for r in RL.REASONS}
+        group = dict(self.RECEIVE_GROUPS)
+        rows = {}
+        for e in reversed(self.events(kinds=("receive",))):      # 舊的在前
+            aid = e.get("app")
+            if not aid:
+                continue
+            txt = str(e.get("text", ""))
+            ok = "已發佈" in txt
+            m = re.search(r"沒有發佈（(.+?)）", txt)
+            cat = "" if ok else group.get(title_code.get(m.group(1) if m else "", ""), "其他")
+            rows.setdefault(aid, []).append((float(e.get("t", 0) or 0), ok, cat))
+        secs = {}
+        for it in self.receive_log():
+            if isinstance(it, dict) and it.get("done") and it.get("secs"):
+                secs.setdefault(it.get("app"), []).append(float(it["secs"]))
+        out = []
+        for aid, rs in rows.items():
+            rs = rs[-per_app:]
+            fails = {}
+            for _t, ok, cat in rs:
+                if not ok:
+                    fails[cat] = fails.get(cat, 0) + 1
+            sx = secs.get(aid) or []
+            out.append({"app": aid, "name": self._name(aid), "n": len(rs), "ok": sum(1 for r in rs if r[1]),
+                        "fails": sorted(fails.items(), key=lambda kv: -kv[1]),
+                        "avg_secs": round(sum(sx) / len(sx), 1) if sx else None, "last_at": rs[-1][0]})
+        out.sort(key=lambda r: (-(r["n"] - r["ok"]), r["name"]))
+        return out
+
+    @staticmethod
+    def receive_stats_line(r):
+        """一行給人看的：「Magic Tool：10 次裡 7 次發佈；沒過：本機測試 2、雲端測試 1；平均 2 分 10 秒」。"""
+        text = f"{r['name']}：{r['n']} 次裡 {r['ok']} 次發佈"
+        if r["fails"]:
+            text += "；沒過：" + "、".join(f"{c} {n}" for c, n in r["fails"])
+        if r["avg_secs"]:
+            m, s = divmod(int(round(r["avg_secs"])), 60)
+            text += "；收完平均 " + (f"{m} 分 {s} 秒" if m else f"{s} 秒")
+        return text
+
+    # ---- 多久沒用（v0.25.0）：每週回顧列出超過兩週沒打開的軟體 ----
+    UNUSED_DAYS = 14
+
+    def unused_apps(self, now=None, days=None):
+        """[(id, 幾天沒開（沒開過 → None）, 在常用裡嗎)]：這台電腦裝了、超過 days 天沒從 Yeep Hub 打開的。
+        沒開過的只算裝了超過 days 天的（剛裝的不算）。"""
+        now = now or time.time()
+        days = self.UNUSED_DAYS if days is None else days
+        pins = set(self.pins())
+        out = []
+        for app in self.apps(include_hub=False):
+            v = self.view(app)
+            if not v.get("is_installed") or v.get("website_only"):
+                continue
+            last = self.last_opened(app["id"])
+            if last:
+                d = int((now - float(last)) // 86400)
+                if d >= days:
+                    out.append((app["id"], d, app["id"] in pins))
+            else:
+                since = self.installed_since(app["id"])
+                if since and now - since >= days * 86400:
+                    out.append((app["id"], None, app["id"] in pins))
+        out.sort(key=lambda x: -(x[1] if x[1] is not None else 10 ** 6))
+        return out
+
+    def installed_since(self, app_id):
+        """這台電腦第一次看到這個軟體裝好的時間（v0.25.0；沒記過 → None）。"""
+        try:
+            return float(self.store.section("installed_seen").get(app_id))
+        except (TypeError, ValueError):
+            return None
+
+    def note_installed(self, app_id, now=None):
+        seen = self.store.section("installed_seen")
+        if app_id not in seen:
+            seen[app_id] = now or time.time()
+
+    def unused_text(self, now=None):
+        rows = self.unused_apps(now)
+        if not rows:
+            return ""
+        return "、 ".join(self._name(a) + ("（沒開過）" if d is None else f" {d} 天") + ("・在常用裡" if pin else "")
+                         for a, d, pin in rows)
 
     def _name(self, aid):
         try:
@@ -1283,6 +1382,8 @@ class Hub:
              "pending": pend if self.owners.get(aid) else None, "pending_at": pend_at,
              "rollback": self.inst.rollback_info(aid), "backups": self.inst.backups(aid), "staged": self.store.section("staged").get(aid),
              "skipped": self.store.section("skip").get(aid), "website_only": False}
+        if v["is_installed"]:
+            self.note_installed(aid)          # 「多久沒用」：沒開過的從這時候開始算（v0.25.0）
         latest = (pub or {}).get("version")
         dl = (pub or {}).get("download") or {}
         v["website_only"] = dl.get("kind") == "website"

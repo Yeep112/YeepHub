@@ -3336,6 +3336,107 @@ class HubWindow:
         self.set_notice("\n".join(lines), [("知道了", lambda: self.set_notice(None), "secondary")])
         return res
 
+    # ---- 設定同步資料夾（v0.25.0）----
+    SYNC_EVERY_MS = 20 * 60 * 1000
+
+    def sync_text(self):
+        from . import prefs
+        d = prefs.sync_dir(self.hub)
+        if not d:
+            return ("沒有設定：設定只存在這台電腦。選一個會同步的資料夾（例如 Synology Drive），"
+                    "Yeep Hub 會把釘選、外觀、排序、名字和圖片存在那裡，另一台電腦打開時問你要不要套用。沒網路時照樣存在本機。")
+        if not os.path.isdir(d):
+            return f"{d}\n找不到這個資料夾（隨身碟沒插、或同步軟體還沒建好）：先不存，找到了再存。"
+        return f"{d}\n每 20 分鐘和結束 Yeep Hub 時存一次（設定沒變就不寫）。不放安裝資料夾、AI 權限、擁有者的東西。"
+
+    def choose_sync_dir(self):
+        d = filedialog.askdirectory(title="設定要同步到哪個資料夾", parent=self.root)
+        if d:
+            return self.set_sync_dir(d)
+        return None
+
+    def set_sync_dir(self, d):
+        from . import prefs
+        inc = prefs.set_sync_dir(self.hub, d)
+        if not d:
+            self.show_flash("設定不同步了：只存在這台電腦", force=True)
+            return None
+        if inc:
+            self.ask_sync(inc)
+        else:
+            self.sync_now()
+        self.schedule_sync()
+        return inc
+
+    def sync_now(self, quiet=False):
+        from . import prefs
+        try:
+            res = prefs.sync_save(self.hub)
+        except Exception:  # noqa: BLE001 — 存不了不能讓畫面壞掉
+            res = "error"
+        if not quiet:
+            msg = {"saved": "設定存到同步資料夾了", "same": "同步資料夾裡已經是一樣的設定",
+                   "missing": "找不到同步資料夾：先不存", "error": "同步資料夾寫不進去",
+                   "waiting": "另一台電腦存了不一樣的設定，先決定要不要套用"}.get(res)
+            if msg:
+                self.show_flash(msg, force=True)
+        if res == "waiting" and not quiet:
+            from . import prefs as P
+            inc = P.sync_incoming(self.hub)
+            if inc:
+                self.ask_sync(inc)
+        return res
+
+    def ask_sync(self, inc):
+        """另一台電腦存了不一樣的設定：問要不要套用（不問不會蓋掉任何一邊）。"""
+        from . import prefs
+
+        def apply():
+            self.set_notice(None)
+            res = self.on_import(inc["path"])
+            if res is not None:
+                prefs.sync_seen(self.hub, inc["digest"])
+
+        def keep():
+            self.set_notice(None)
+            prefs.sync_seen(self.hub, inc["digest"])
+            self.sync_now()
+
+        self.set_notice(f"{inc['machine']} 在 {inc['at'][5:16] if inc.get('at') else '之前'} 把不一樣的設定存到同步資料夾了"
+                        f"（釘選、外觀、排序、名字、圖片）：要套用到這台嗎？",
+                        [("套用", apply, "primary"), ("不要，用這台的", keep, "secondary")])
+
+    def sync_check(self):
+        """打開 Yeep Hub 時：同步資料夾裡有別台存的就問；沒有就把這台的存上去。"""
+        from . import prefs
+        if not prefs.sync_dir(self.hub):
+            return None
+        try:
+            inc = prefs.sync_incoming(self.hub)
+        except Exception:  # noqa: BLE001
+            inc = None
+        if inc:
+            self.ask_sync(inc)
+        else:
+            self.sync_now(quiet=True)
+        self.schedule_sync()
+        return inc
+
+    def schedule_sync(self):
+        if getattr(self, "_sync_job", None) is not None:
+            return
+
+        def tick():
+            self._sync_job = None
+            from . import prefs
+            if prefs.sync_dir(self.hub):
+                self.sync_now(quiet=True)
+                self.schedule_sync()
+        try:
+            self._sync_job = self.root.after(self.SYNC_EVERY_MS, tick)
+        except tk.TclError:
+            self._sync_job = None
+
     def health_issues(self, fresh=False):
         """體檢結果（篩選列常常重畫：3 秒內用同一份）。"""
         hit = getattr(self, "_health_cache", None)
@@ -4915,6 +5016,11 @@ class HubWindow:
     def quit_app(self):
         """真的結束 Yeep Hub（關掉 AI 連線、全域快捷鍵、背景開著的位置）。"""
         try:
+            if self.hub.ui_get("sync_dir"):
+                self.sync_now(quiet=True)      # 設定存到同步資料夾（v0.25.0；沒變就不寫）
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             self.close()
         finally:
             if self.on_quit is not None:
@@ -5044,6 +5150,24 @@ class HubWindow:
         urgent = [x for x in acts if x["hint"] in ("有新版", "擁有者・會先確認")]
         rest = [x for x in acts if x not in urgent]
         return urgent + items + rest
+
+    SAMPLE_RE = re.compile(r"^[A-Za-z]{0,8}[-_]?\d[A-Za-z0-9_\-]{0,23}$")
+    SAMPLE_WHERE = {"magictool": "樣品頁", "lowtempanalysis": "資料庫裡這顆的量測", "notebook": "這顆的 Notebook"}
+
+    def palette_sample_items(self, q):
+        """指令面板打樣品編號（例如 901、P038）→ 每個認得 sample 的軟體一列「用 X 打開」（v0.25.0）。
+        只放一封帶 sample 的訊息（和卡片的「帶資料打開」一樣），對方沒開就幫你打開。"""
+        q = (q or "").strip()
+        if len(q) < 3 or " " in q or not self.SAMPLE_RE.match(q):
+            return []
+        out = []
+        for b in self.hub.apps():
+            if "sample" in (b.get("accepts") or []):
+                where = self.SAMPLE_WHERE.get(b["id"], "")
+                out.append({"text": f"樣品 {q}：用 {b['name']} 打開" + (f"（{where}）" if where else ""),
+                            "keys": "", "hint": "樣品編號",
+                            "run": lambda to=b["id"]: self.handoff(None, to, {"sample": q})})
+        return out
 
     def palette_deep_items(self):
         """指令面板找得到的「更新說明」和「動態」（v0.16.0，例如打「背景」找到哪一版加了背景收更新）。只讀這台電腦存的資料。"""
@@ -5782,7 +5906,7 @@ class Palette:
                 w.bind("<ButtonRelease-1>", lambda e, k=i: self.run(k))
                 w.bind("<Enter>", lambda e, k=i: self.select(k))
             self.rows.append((fr, num, main, hint))
-        self.empty = tk.Label(self.list, text="找不到。可以打軟體名字，或「收更新」「更新」「外觀」「版本」「AI」。",
+        self.empty = tk.Label(self.list, text="找不到。可以打軟體名字、樣品編號，或「收更新」「更新」「外觀」「版本」「AI」。",
                               font=f.small, fg=t["muted"], bg=t["surface"], wraplength=420, justify="left")
         foot = "↑↓ 選・Enter 執行・Esc 關"
         hk = win.hotkey
@@ -5806,7 +5930,8 @@ class Palette:
         self.entry.focus_force()
 
     def matches(self, q):
-        q = q.strip().lower()
+        raw = q.strip()
+        q = raw.lower()
         if not q:
             return list(self.items)
         words = q.split()
@@ -5816,6 +5941,9 @@ class Palette:
             if all(w in hay for w in words):
                 out.append((0 if it["text"].lower().startswith(words[0]) or
                             (" " + words[0]) in (" " + it["text"].lower()) else 1, it))
+        # 樣品編號（v0.25.0）：打得像樣品編號就列出「用 Magic Tool／LowTempAnalysis／Notebook 打開」
+        if getattr(self, "win", None) is not None and hasattr(self.win, "palette_sample_items"):
+            out += [(1, it) for it in self.win.palette_sample_items(raw)]
         # 打了字才找更新說明和動態（v0.16.0）：排在軟體和動作後面，最多 20 筆
         if len(q) >= 2 and getattr(self, "win", None) is not None:
             if getattr(self, "deep", None) is None:
@@ -6352,6 +6480,18 @@ class SettingsDialog(_Dialog):
         for k, text in win.VIEW_MODES:
             fl.add(Btn(fl, win, text, kind="chip_on" if win.view_mode() == k else "chip",
                        command=lambda k=k: (win.set_view_mode(k), self.show())))
+        fr = self.row_frame(r + 3, t["surface2"])
+        tk.Label(fr, text="設定同步資料夾（換電腦也一樣）", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+            row=0, column=1, sticky="w")
+        self.sync_lbl = tk.Label(fr, text=win.sync_text(), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
+                                 justify="left", wraplength=int(440 * win.ui_scale()))
+        self.sync_lbl.grid(row=1, column=1, sticky="w")
+        fl = Flow(fr, t["surface2"])
+        fl.grid(row=2, column=1, sticky="ew", pady=(6, 0))
+        fl.add(Btn(fl, win, "選資料夾…", kind="chip", command=lambda: (win.choose_sync_dir(), self.show())))
+        if win.hub.ui_get("sync_dir"):
+            fl.add(Btn(fl, win, "現在存一次", kind="chip", command=lambda: (win.sync_now(), self.show())))
+            fl.add(Btn(fl, win, "不同步", kind="chip", command=lambda: (win.set_sync_dir(""), self.show())))
 
 
 class RollbackDialog(_Dialog):
@@ -6832,8 +6972,34 @@ class HealthDialog(_Dialog):
             label, fn = self.fix(it)
             if label:
                 Btn(fr, win, label, command=fn).grid(row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
+        self.receive_rows = self.show_receive_stats(top + len(issues))
         win.draw_filters()
         return issues
+
+    def show_receive_stats(self, row):
+        """收更新健康度（v0.25.0，擁有者）：每個軟體最近 10 次收更新，成功幾次、沒過的原因分類、平均花多久，沒過多的排前面。"""
+        win, t, f = self.win, self.t, self.f
+        if not win.hub.owner_mode:
+            return []
+        try:
+            stats = win.hub.receive_stats()
+        except Exception:  # noqa: BLE001 — 體檢壞掉不能讓畫面壞掉
+            stats = []
+        if not stats:
+            return []
+        tk.Label(self.inner, text="收更新（每個軟體最近 10 次，從 Yeep Hub 收的）", font=f.bold, fg=t["text"],
+                 bg=t["surface"], anchor="w").grid(row=row, column=0, sticky="w", padx=8, pady=(14, 2))
+        out = []
+        for i, r in enumerate(stats):
+            bad = r["n"] - r["ok"]
+            fr = self.row_frame(row + 1 + i, t["warn_bg"] if bad * 2 > r["n"] else t["surface2"])
+            tk.Label(fr, text=f"{r['ok']}/{r['n']}", font=f.bold, fg=t["warn"] if bad else t["good"], bg=fr.cget("bg"),
+                     width=5, anchor="w").grid(row=0, column=0, sticky="nw")
+            lbl = tk.Label(fr, text=win.hub.receive_stats_line(r), font=f.body, fg=t["text"], bg=fr.cget("bg"),
+                           anchor="w", justify="left", wraplength=int(470 * win.ui_scale()))
+            lbl.grid(row=0, column=1, sticky="w")
+            out.append(lbl)
+        return out
 
     def fix(self, it):
         win, aid = self.win, it.get("app")
@@ -7257,6 +7423,7 @@ def main(argv=None, hub=None):
         root.after(1500, lambda: win.do_housekeep(auto=True))
     root.after(2500, win.discover)          # 旁邊有新的 yeep.json 軟體就自動加進來（v0.7.0；只看一層，很快）
     root.after(4000, win.weekly_hello)      # 新的一週第一次打開：動態島說一句上週回顧（v0.8.0）
+    root.after(3000, win.sync_check)        # 設定同步資料夾：另一台存了不一樣的就問（v0.25.0）
     try:
         root.mainloop()
     finally:

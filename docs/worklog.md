@@ -10,6 +10,18 @@
 
 ---
 
+## v0.25.0（2026-12-18）— Ctrl+K 樣品編號、收更新健康度、多久沒用、設定同步資料夾｜狀態：已推 pending
+
+- 改善建議 Doc 的「整合：樣品編號跨軟體搜尋」「整合：設定備份到私人地方」「分析：收更新健康度」「分析：每週回顧加多久沒用」。
+- Ctrl+K：`palette_sample_items`，打 901、P038 這種就列出 Magic Tool（樣品頁）／LowTempAnalysis／Notebook 打開；用的是 v0.17.0 的帶資料打開（收件匣訊息），對方沒開就幫你打開。
+- 體檢：擁有者多「收更新（最近 10 次）」表，`hub.receive_stats`／`receive_stats_line`；沒過一半以上的那列用橘底。
+- 這週小結：`hub.unused_apps`／`unused_text`；以前沒記安裝時間，所以從這一版開始算（沒開過的要裝滿 14 天才列）。
+- 設定：「設定同步資料夾」一列（選資料夾…／現在存一次／不同步）。`prefs.build`（加 digest、machine）、`sync_save`、`sync_incoming`；
+  打開 3 秒後 `sync_check`，每 20 分鐘和結束時存。另一台存的不一樣 → 通知列「要套用到這台嗎？」（套用／不要，用這台的）。
+- 改的檔：`yeephub/gui.py`、`yeephub/hub.py`、`yeephub/prefs.py`、新 `tests/test_v0250.py`、README、CLAUDE.md 第 72 條。
+- 測試：457 個 unittest 過；排版自我測試全部通過。
+- 還沒做（下一版）：展示模式、apps.json 以 yeep.json 為準、截圖用到才讀、CLAUDE.md 分節、worklog 整理。
+
 ## v0.24.0（2026-12-18）— 首頁「今天」一列、有新版收成一行、深色標題列、AI 連線也轉 Magic Tool｜狀態：已推 pending
 
 - 使用者 2026-12-18 14:01：「做你給的所有改善建議」（建議在 Claude Doc「Yeep Hub 與 Magic Tool 改善建議（2026-12-18）」）。這一版做排版／美觀／整合的幾項，其他排在下一版。
