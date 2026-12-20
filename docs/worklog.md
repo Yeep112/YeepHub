@@ -10,6 +10,18 @@
 
 ---
 
+## v0.27.0（2026-12-20）— 收更新前檢查：預設分支要是 main｜狀態：已推 pending
+
+- 起因：2026-12-20 量測整合的對話發現 YeepHub 在 GitHub 上的預設分支被設成 `pending`（repo 一開始是空的、第一次推的是 pending），
+  網頁、下載 ZIP、新的 clone 都會拿到還沒簽章的版本；原本的四項檢查都看不出來。使用者已在 Settings 改回 main，並同意加這項檢查。
+- `yeephub/net.py`：`Net.default_branch(repo)`、`parse_default_branch(data)`：從 info/refs 第一行的 `symref=HEAD:refs/heads/<名字>` 讀（不算 API 額度）。
+- `yeephub/receivecheck.py`：`default_branch_problem(app, net)`，`check()` 一開始先看；不是 main → `bad`（沒有待收也說）。
+  只看 `owner.pending.kind == "branch"` 的軟體（Tallomi 的更新包不看）；讀不到（沒網路、私人 repo、舊的 Net）就跳過，不擋收更新。
+  Yeep Hub「⋯」→「收更新前檢查」和 `tools/check_receive.py` 共用，所以兩邊都有。體檢（`Hub.health`）照第 30 條只看本機、不連網，所以沒加在體檢。
+- 測試：`tests/test_check_receive.py` 的 `DefaultBranchTest`（解析、不是 main → bad、main／讀不到 → 照舊、Tallomi 不看）。
+- 還沒做：量測引擎私人 repo（`Yeep112/LowTempAnalysis-Measure`）的卡片和「🔒 私人」標記，等那個 repo 第一版（有 yeep.json、收更新 bat）推上去再加；
+  網站要跳過私人 repo 的卡片（不在公開網站露出私人 repo 的名字）。「預設分支／雜湊演算法」的判斷之後要搬進 yeep-core 讓各軟體共用（要先有 yeep-core 的推送授權）。
+
 ## v0.26.0（2026-12-18）— 展示模式、apps.json 以 yeep.json 為準、截圖捲到才讀、規則分節、紀錄狀態整理｜狀態：已推 pending
 
 - 改善建議 Doc 的「隱私：展示模式」「整合：apps.json 以各軟體的 yeep.json 為準」「流暢度：截圖用到才讀」「收納：CLAUDE.md 分節、worklog 整理、清掉沒用的檔」。

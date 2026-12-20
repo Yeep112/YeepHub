@@ -9,6 +9,7 @@
   3. pending 接在 main 後面（GitHub compare：ahead）；分岔了收更新會停下來
      （LowTempAnalysis 收完 main 會多一個簽章 commit，下一版要接在它後面）
   4. pending 上有收更新的 bat（Yeep Hub 按收更新就是跑這個）
+  0. （v0.27.0）repo 的預設分支是 main（不是的話網頁、下載 ZIP 會拿到還沒簽章的 pending）
 Tallomi 的 pending 是更新包（update.json），只看 1、2。
 結果：每個軟體一行；有任何一個「不能收」→ 結束碼 1。只讀 GitHub，不改任何東西。
 這裡只看 GitHub（Claude 在雲端跑）；使用者在 Yeep Hub「⋯」→「收更新前檢查」另外看這台電腦（v0.9.1）。

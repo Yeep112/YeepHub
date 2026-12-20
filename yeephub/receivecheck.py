@@ -10,6 +10,8 @@ GitHub 的部分（和卡片上的收更新按鈕一樣：sources.pending、owne
   2. 雲端測試：全部通過才算「可以收」；還在跑 → 等；沒過 → 不能收
   3. pending 接在 main 後面（GitHub compare：ahead）；分岔了收更新會停下來
   4. pending 上有收更新的 bat（Yeep Hub 按收更新就是跑這個）
+  0. （v0.27.0）repo 的預設分支要是 main：不是的話網頁、下載 ZIP、新的 clone 都會拿到還沒簽章的 pending
+     （2026-12-20 YeepHub 的預設分支被設成 pending，只看上面四項看不出來）。讀不到就跳過這一項。
   Tallomi 的 pending 是更新包（update.json），只看 1、2。
 這台電腦的部分（local_reason）：開發資料夾在不在、是不是 git 副本（Tallomi 不用）、收更新 bat、簽章金鑰、另一邊正在收。
 只讀，不改任何東西。
@@ -27,6 +29,9 @@ MARK = {"ready": "✓ 可以收", "wait": "… 等雲端", "none": "－ 不用�
 
 def check(app, net):
     """GitHub 的部分 → (狀態, 說明)。狀態：ready（可以收）/ wait（雲端還在跑，等一下）/ none（沒有待收）/ bad（不能收）。"""
+    bad_head = default_branch_problem(app, net)
+    if bad_head:
+        return "bad", bad_head
     try:
         pend = sources.pending(app, net)
     except NetError as e:
@@ -61,6 +66,24 @@ def check(app, net):
     if state == "no_cloud":
         return "ready", f"v{ver}：{text}"
     return "wait", f"v{ver}：{text or why}"
+
+
+def default_branch_problem(app, net):
+    """預設分支不是 main → 說明（v0.27.0）；是 main、讀不到（沒網路、私人 repo、假的 Net）→ None。只讀。"""
+    spec = (app.get("owner") or {}).get("pending") or {}
+    if spec.get("kind") != "branch" or not app.get("repo"):
+        return None
+    get = getattr(net, "default_branch", None)
+    if get is None:
+        return None
+    try:
+        head = get(app["repo"])
+    except NetError:
+        return None
+    if head and head != "main":
+        return (f"GitHub 上的預設分支是「{head}」，不是 main：網頁、下載 ZIP、新的 clone 都會拿到還沒簽章的版本。"
+                f"到 repo 的 Settings → General → Default branch 按 ⇄ 改成 main")
+    return None
 
 
 def local_reason(app, exists=os.path.exists, marks=True):

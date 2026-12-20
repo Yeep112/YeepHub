@@ -114,6 +114,11 @@ class Net:
         data = self.get(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", timeout=15)
         return parse_refs(data), parse_tags(data)
 
+    def default_branch(self, repo):
+        """GitHub 上的預設分支（v0.27.0）：從 info/refs 第一行的 symref=HEAD:refs/heads/<名字> 讀（不算 API 額度）。讀不到 → None。"""
+        data = self.get(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", timeout=15)
+        return parse_default_branch(data)
+
     def raw(self, repo, ref, path, timeout=15):
         return self.get(f"{RAW}/{repo}/{ref}/{urllib.parse.quote(path)}", timeout)
 
@@ -247,6 +252,15 @@ _REF_RE = re.compile(rb"([0-9a-f]{40}) refs/heads/([^\x00\n]+)")
 
 def parse_refs(data):
     return {m.group(2).decode("utf-8", "replace"): m.group(1).decode("ascii") for m in _REF_RE.finditer(data)}
+
+
+_HEAD_RE = re.compile(rb"symref=HEAD:refs/heads/([^\s\x00]+)")
+
+
+def parse_default_branch(data):
+    """info/refs → 預設分支名稱（v0.27.0）；沒有 symref（空的 repo、舊伺服器）→ None。"""
+    m = _HEAD_RE.search(data or b"")
+    return m.group(1).decode("utf-8", "replace") if m else None
 
 
 _TAG_RE = re.compile(rb"([0-9a-f]{40}) refs/tags/([^\x00\n^ ]+)(?=[\x00\n])")   # 附註標籤的「^{}」那一行不算

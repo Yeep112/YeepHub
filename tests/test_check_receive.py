@@ -35,6 +35,18 @@ class FakeNet:
         return self.rel
 
 
+class HeadNet(FakeNet):
+    """v0.27.0：會回答預設分支的假 Net。"""
+    def __init__(self, head="main", **kw):
+        super().__init__(**kw)
+        self.head = head
+
+    def default_branch(self, repo):
+        if self.head is NetError:
+            raise NetError("沒有網路")
+        return self.head
+
+
 class CheckReceiveTest(unittest.TestCase):
     def app(self, aid="magictool"):
         return config.find(config.load(), aid)
@@ -63,6 +75,36 @@ class CheckReceiveTest(unittest.TestCase):
         self.assertEqual(check_receive.main(["magictool"], net=FakeNet(), out=lines.append), 0)
         self.assertIn("✓ 可以收", lines[0])
         self.assertEqual(check_receive.main(["magictool"], net=FakeNet(ci="failure"), out=lines.append), 1)
+
+
+class DefaultBranchTest(unittest.TestCase):
+    """v0.27.0：預設分支不是 main 要說（2026-12-20 YeepHub 的預設分支被設成 pending）。"""
+    def app(self, aid="magictool"):
+        return config.find(config.load(), aid)
+
+    def test_parse(self):
+        from yeephub.net import parse_default_branch
+        data = (b"001e# service=git-upload-pack\n0000"
+                b"0155" + b"a" * 40 + b" HEAD\x00multi_ack side-band-64k symref=HEAD:refs/heads/pending agent=git/github\n")
+        self.assertEqual(parse_default_branch(data), "pending")
+        self.assertIsNone(parse_default_branch(b"0000"))
+        self.assertIsNone(parse_default_branch(None))
+
+    def test_wrong_default_is_bad(self):
+        st, why = check_receive.check(self.app(), HeadNet(head="pending"))
+        self.assertEqual(st, "bad")
+        self.assertIn("預設分支", why)
+        self.assertIn("main", why)
+        st, _ = check_receive.check(self.app(), HeadNet(head="pending", main="bbb"))   # 沒有待收也要說
+        self.assertEqual(st, "bad")
+
+    def test_main_or_unknown_is_fine(self):
+        self.assertEqual(check_receive.check(self.app(), HeadNet(head="main"))[0], "ready")
+        self.assertEqual(check_receive.check(self.app(), HeadNet(head=None))[0], "ready")
+        self.assertEqual(check_receive.check(self.app(), HeadNet(head=NetError))[0], "ready")   # 讀不到就跳過
+
+    def test_tallomi_not_checked(self):
+        self.assertEqual(check_receive.check(self.app("tallomi"), HeadNet(head="pending", ci="no_cloud"))[0], "ready")
 
 
 if __name__ == "__main__":
