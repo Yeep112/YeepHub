@@ -46,3 +46,23 @@ def _only_temp(fn):
 
 _RM.path = _only_temp(_RM.path)
 _RM._hub_mark_path = _only_temp(_RM._hub_mark_path)
+
+
+# 收更新程式認不認得 YEEP_RECEIVE_CONFIRMED（owner.honors_confirm）也一樣（v0.28.0）：暫存以外的開發資料夾一律當「不認得」，
+# 和雲端（那些資料夾不存在）一樣；不然使用者電腦上的 Tallomi／LowTempAnalysis 一更新，測試結果就跟著變。
+from yeephub import owner as _owner  # noqa: E402
+
+_real_honors = _owner.honors_confirm
+
+
+def _honors_only_temp(clone, marker):
+    if not clone:
+        return False
+    try:
+        inside = os.path.commonpath([os.path.realpath(clone), _TMP]) == _TMP
+    except ValueError:
+        inside = False
+    return _real_honors(clone, marker) if inside else False
+
+
+_owner.honors_confirm = _honors_only_temp

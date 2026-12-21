@@ -10,6 +10,17 @@
 
 ---
 
+## v0.28.0（2026-12-21）— Tallomi 也在背景收更新｜狀態：已推 pending
+
+- 使用者 2026-12-21 10:10 貼回改善建議清單＋「並且我希望收更新時在背景執行」。清單的 1～5 條和大部分細項 v0.24.0～v0.27.0 已經做完（其他對話）；
+  還沒做的只剩 gui.py 拆檔、測試檔依功能命名（大，單獨一版）、主題的卡片圓角陰影（v0.26.0 說明過 Tk 做不好）。
+- 背景收：Magic Tool、Magpie、Yeep Hub 本來就在背景；LowTempAnalysis、Inspectr、Notebook Launcher 認得 `YEEP_RECEIVE_CONFIRMED` 也在背景；
+  只剩 Tallomi 一定開視窗。這版在 `docs/apps.json` 給 Tallomi 加 `confirm_marker: tools/receive_update.py`：Tallomi 的收更新加上那一行之後自動改成背景收。
+- 要 Tallomi 的對話做（tallomi-dev `tools/receive_update.py`）：`CONFIRMED = os.environ.get("YEEP_RECEIVE_CONFIRMED") == "1"`，
+  只用在「套用 Tallomi X？」和「要測試並發佈 X 嗎？」（`a.yes or CONFIRMED or ask(...)`）；沒有雲端、還原、再跑一次測試那幾題不動（背景時 EOF → 否）。
+- 測試：`tests/test_v0120.py`、`tests/test_v0130.py` 不再讀真的 `D:\pennyworth`；`tests/__init__.py` 包住 `owner.honors_confirm`（暫存以外一律 False）；新 `TallomiBackgroundTest`。
+- 改的檔：docs/apps.json、tests/__init__.py、tests/test_v0120.py、tests/test_v0130.py、release.json、README、CLAUDE.md 第 74 條。
+
 ## v0.27.0（2026-12-20）— 收更新前檢查：預設分支要是 main｜狀態：已推 pending
 
 - 起因：2026-12-20 量測整合的對話發現 YeepHub 在 GitHub 上的預設分支被設成 `pending`（repo 一開始是空的、第一次推的是 pending），

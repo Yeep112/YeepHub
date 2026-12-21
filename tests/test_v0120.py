@@ -84,13 +84,15 @@ class HubBackgroundTest(unittest.TestCase):
         hub.ui_set("receive_bg", True)                                               # 示範資料預設關著
         self.assertFalse(hub.receive_in_background("magictool", platform="linux")[0])
         self.assertTrue(hub.receive_in_background("magictool", platform="win32")[0])
-        ok, why = hub.receive_in_background("tallomi", platform="win32")
-        self.assertFalse(ok)
-        self.assertIn("問你問題", why)                                                # Tallomi 要你按 Y
+        with tempdir() as d:                                                          # 不讀真的 D:\pennyworth（v0.28.0 起 Tallomi 也有 confirm_marker）
+            hub.owners["tallomi"] = dict(hub.owners.get("tallomi") or {}, clone=d)
+            ok, why = hub.receive_in_background("tallomi", platform="win32")
+            self.assertFalse(ok)
+            self.assertIn("問你問題", why)                                            # 舊版的 Tallomi 收更新要你按 Y
         # 示範資料的開發資料夾是真的路徑（D:\LowTempAnalysis…）：在使用者電腦上那裡的收更新已經認得 YEEP_RECEIVE_CONFIRMED，
         # 這個測試以前就在那裡沒過（v0.16～v0.18 收不了）。v0.19.0：一律換成暫存資料夾，不讀真的開發資料夾（第 10 條）。
         with tempdir() as d:
-            for aid in ("inspectr", "notebook", "lowtempanalysis"):
+            for aid in ("inspectr", "notebook", "lowtempanalysis", "tallomi"):
                 hub.owners[aid] = dict(hub.owners.get(aid) or {}, clone=d)
                 self.assertFalse(hub.receive_in_background(aid, platform="win32")[0])         # 舊版的收更新：開視窗問
                 marker = (hub.app(aid).get("owner") or {}).get("confirm_marker")
@@ -287,3 +289,25 @@ class GuiV0120Test(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TallomiBackgroundTest(unittest.TestCase):
+    """v0.28.0（使用者 2026-12-21「收更新時在背景執行」）：Tallomi 的收更新認得 YEEP_RECEIVE_CONFIRMED 之後也在背景收；
+    沒跑雲端（要你親自按 Y）、AI 叫的照舊開視窗。"""
+
+    def test_tallomi_marker(self):
+        from yeephub import demo
+        hub, dd = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, dd)
+        self.assertEqual(hub.app("tallomi")["owner"]["confirm_marker"], "tools/receive_update.py")
+        with tempdir() as d:
+            hub.owners["tallomi"] = dict(hub.owners.get("tallomi") or {}, clone=d)
+            os.makedirs(os.path.join(d, "tools"))
+            with open(os.path.join(d, "tools", "receive_update.py"), "w", encoding="utf-8") as f:
+                f.write('CONFIRMED = os.environ.get("YEEP_RECEIVE_CONFIRMED") == "1"\n')
+            hub.ui_set("receive_bg", True)
+            self.assertEqual(hub.receive_in_background("tallomi", platform="win32"), (True, ""))
+            self.assertFalse(hub.receive_in_background("tallomi", platform="win32", confirmed=False)[0])   # AI 叫的
+            pend, _ = hub.store.get_cache("tallomi", "pending")
+            hub.store.put_cache("tallomi", "pending", dict(pend or {}, version="9.9.9", ci_state="no_cloud"))
+            self.assertIn("按 Y", hub.receive_in_background("tallomi", platform="win32")[1])              # 沒跑雲端

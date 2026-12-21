@@ -98,6 +98,7 @@
    "owner": {
     "clone": "D:\\pennyworth",
     "receive_asks": true,
+    "confirm_marker": "tools/receive_update.py",
     "receive": "receive_update.bat",
     "signing_key": "D:\\pennyworth\\app\\owner_profile.json",
     "pending": {

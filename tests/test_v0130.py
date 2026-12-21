@@ -144,7 +144,8 @@ class ConfirmTest(unittest.TestCase):
                 self.assertIn("AI", why)                                             # AI 叫的：視窗裡自己確認
                 write(os.path.join(d, "lta", "updater.py"), "input()")
                 self.assertFalse(hub.receive_in_background("lowtempanalysis", platform="win32")[0])
-            self.assertFalse(hub.receive_in_background("tallomi", platform="win32")[0])    # Tallomi 還沒接
+                hub.owners["tallomi"] = dict(hub.owners.get("tallomi") or {}, clone=d)   # 不讀真的 D:\pennyworth（v0.28.0）
+                self.assertFalse(hub.receive_in_background("tallomi", platform="win32")[0])    # 還沒認得的 Tallomi：開視窗
         finally:
             demo.cleanup(dd)
 

@@ -171,6 +171,10 @@
     是就最多再等 `TAIL_WAIT_S` 讓視窗存最後幾行，然後回傳 None（`Hub.window_left` 記著，卡片寫「收更新視窗還開著，看完可以關掉」）；**不會替你關視窗**。
     背景收（第 51 條）照舊等程式結束。`Hub.receiving`（{軟體: 開視窗時間}）期間，那個時間之後開始的紀錄都算 Yeep Hub 這一次（`_ours`）：
     不寫「資料夾的收更新正在收」、`receive_news` 不說「從資料夾收了」（有的收更新程式沒讀到 `YEEP_RECEIVE_BY`，記成 folder）。收更新程式沒寫紀錄的，照舊等視窗關掉。
+74. **Tallomi 也在背景收**（v0.28.0，使用者 2026-12-21「收更新時在背景執行」）：apps.json Tallomi `owner.confirm_marker = tools/receive_update.py`；
+    Tallomi 的收更新只有「套用？」「要測試並發佈？」這兩題在 `YEEP_RECEIVE_CONFIRMED=1` 時當成已經答「是」（Tallomi 那邊改），
+    「沒有雲端測試，要繼續嗎」「要還原嗎」「要再跑一次完整測試嗎」照舊要問：背景時 stdin 是空的會當成「否」，所以 no_cloud 一定開視窗（第 51 條）。
+    測試：`tests/__init__.py` 讓 `owner.honors_confirm` 對暫存以外的資料夾一律回 False（和雲端一樣；不讀使用者真的 `D:\pennyworth`）。
 
 ### 畫面、排版、外觀
 
