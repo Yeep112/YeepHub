@@ -1,5 +1,9 @@
-"""v0.8.0：每週回顧、卡片拖曳換位置（自訂順序）、外掛「我的資料夾」帶樣品編號、迷你列左右／高度／記住位置、
-體檢查 Python 和捷徑、網站的「接上 Yeep Hub」頁（tests/site.test.js）。"""
+"""收更新的流程：體檢查收不收得了、兩邊互相提醒、一個一個收、整批收、收更新前檢查。（紀錄檔本身在 test_receive.py）
+
+從 test_v080.py 搬來（v0.39.0：測試檔依功能命名，內容沒改）。原本的說明：
+v0.8.0：每週回顧、卡片拖曳換位置（自訂順序）、外掛「我的資料夾」帶樣品編號、迷你列左右／高度／記住位置、
+體檢查 Python 和捷徑、網站的「接上 Yeep Hub」頁（tests/site.test.js）。
+"""
 import os
 import struct
 import time
@@ -9,6 +13,7 @@ from unittest import mock
 from tests.helpers import isolate_marks, tempdir, write
 from yeephub import demo, owner, plugins, shortcuts, status
 from yeephub.yeep_core import receivemark as RM
+
 
 try:
     import tkinter as tk
@@ -44,97 +49,6 @@ def make_lnk(target, unicode_path=False, workdir=None):
     header = struct.pack("<I", 0x4C) + bytes.fromhex("0114020000000000C000000000000046") + struct.pack("<I", flags)
     header += b"\x00" * (0x4C - len(header))
     return header + body + b"\x00\x00\x00\x00"
-
-
-class ShortcutTargetTest(unittest.TestCase):
-    def test_read_targets(self):
-        self.assertEqual(shortcuts.target_of(make_lnk("C:\\Old\\MagicTool\\run.bat")), "C:\\Old\\MagicTool\\run.bat")
-        self.assertEqual(shortcuts.target_of(make_lnk("D:\\量測\\run.bat", unicode_path=True)), "D:\\量測\\run.bat")
-        self.assertEqual(shortcuts.target_of(make_lnk("", workdir="D:\\Tool")), "D:\\Tool")
-        self.assertIsNone(shortcuts.target_of(b"nope"))
-        self.assertIsNone(shortcuts.target_of(make_lnk("C:\\x")[:0x50]))
-
-
-class HubV080Test(unittest.TestCase):
-    def setUp(self):
-        self.hub, self.d = demo.make(owner_mode=False)
-        self.addCleanup(demo.cleanup, self.d)
-
-    def test_weekly(self):
-        hub = self.hub
-        now = time.mktime((2026, 12, 16, 12, 0, 0, 0, 0, -1))          # 星期三
-        start = hub.week_start(now)
-        self.assertEqual(time.localtime(start).tm_wday, 0)
-        self.assertEqual(time.localtime(start).tm_hour, 0)
-        hub.store.section("events")["items"] = []
-        for t, k, a, text in [(start + 10, "open", "magictool", "打開"), (start + 20, "open", "magictool", "打開"),
-                              (start + 30, "open", "tallomi", "打開"), (start + 40, "update", "magpie", "更新到 v1"),
-                              (start + 50, "receive", "magictool", "收更新 v1：已發佈"),
-                              (start - 100, "open", "inspectr", "上週")]:
-            hub.log_event(k, a, text, now=t, save=False)
-        w = hub.weekly(now)
-        self.assertEqual(w["opens"], {"magictool": 2, "tallomi": 1})
-        self.assertEqual(w["top"], ("magictool", 2))
-        self.assertEqual((w["updates"], w["receives"], w["published"]), (1, 1, 1))
-        self.assertIn("最常用 Magic Tool（2 次）", hub.weekly_text(now))
-        self.assertEqual(hub.weekly(now, weeks_ago=1)["opens"], {"inspectr": 1})
-        self.assertEqual(hub.weekly_text(now - 30 * 86400), "")
-
-    def test_custom_order(self):
-        hub = self.hub
-        ids = [a["id"] for a in hub.apps()]
-        order = hub.move_card(ids[-1], ids[0])
-        self.assertEqual(order[0], ids[-1])
-        self.assertEqual(hub.ui_get("sort"), "custom")
-        order = hub.move_card(ids[-1], None)
-        self.assertEqual(order[-1], ids[-1])
-        self.assertEqual(hub.move_card("magictool", "magictool"), order)
-
-    def test_placeholders_and_context(self):
-        hub = self.hub
-        status.write("magictool", [("樣品", "18 片")], base=os.path.join(self.d, "status"), context={"sample": "P038"})
-        app = hub.app("magictool")
-        self.assertEqual(hub.action_context(app)["sample"], "P038")
-        a = {"label": "量測（{sample}）", "open": "D:\\Data\\{sample}"}
-        self.assertEqual(plugins.placeholders(a), ["sample"])
-        filled, miss = plugins.fill(a, hub.action_context(app))
-        self.assertEqual((filled["open"], miss), ("D:\\Data\\P038", []))
-        with self.assertRaises(plugins.PluginError):
-            plugins.fill(a, {"sample": "..\\..\\Windows"})
-        hub.remember_context({"sample": "P099"})
-        self.assertEqual(hub.action_context(hub.app("inspectr"))["sample"], "P099")      # 沒有 context 的用上次填的
-        self.assertEqual(hub.action_context(app)["sample"], "P038")                     # 軟體自己的優先
-
-    def test_context_history(self):
-        hub = self.hub
-        self.assertEqual(hub.context_history("sample"), [])
-        for v in ("P030", "P031", "P032", "P031", "P033", "P034", "P035"):
-            hub.remember_context({"sample": v})
-        self.assertEqual(hub.context_history("sample"), ["P035", "P034", "P033", "P031", "P032"])   # 新的在前、不重複、最多 5 個
-        self.assertEqual(hub.live_context(hub.app("inspectr")), {})
-        hub.remember_context({"sample": ""})                                                       # 空的不記
-        self.assertEqual(hub.context_history("sample")[0], "P035")
-
-    def test_health_python_and_shortcuts(self):
-        hub = self.hub
-        app = hub.app("magictool")
-        folder = hub.folder(app)
-        bat = os.path.join(folder, app["install"]["launch"][0])
-        write(bat, "@echo off\r\npython -m magic\r\n")
-        hub.python_finder = lambda: False
-        self.assertIn("找不到 Python", hub._python_problem(app, folder, platform="windows"))
-        hub.python_finder = lambda: True
-        self.assertIsNone(hub._python_problem(app, folder, platform="windows"))
-        self.assertIsNone(hub._python_problem(app, folder, platform="linux"))
-        with tempdir() as desk:
-            with open(os.path.join(desk, "Magic Tool.lnk"), "wb") as f:
-                f.write(make_lnk("C:\\Gone\\MagicTool\\run_magic.bat"))
-            with open(os.path.join(desk, "Magpie.lnk"), "wb") as f:
-                f.write(make_lnk(os.path.join(hub.folder(hub.app("magpie")), "Magpie.bat")))
-            hub.shortcut_places = [("桌面", desk)]
-            issues = [i for i in hub.health() if "捷徑" in i["text"]]
-            self.assertEqual([i["app"] for i in issues], ["magictool"])
-            self.assertIn("C:\\Gone", issues[0]["text"])
 
 
 class ReceiveHealthTest(unittest.TestCase):
@@ -289,234 +203,6 @@ class ReceiveBothSidesTest(unittest.TestCase):
         RM.start(self.clone, "1.0.0", by="folder", pid=os.getpid(), now=1000)
         RM.finish(self.clone, "published", "1.0.0", now=1000)
         self.assertEqual(self.hub.receive_news(), [])
-
-
-class MacBundleTest(unittest.TestCase):
-    """Mac 的 .app 裡的 yeep.json（Contents/Resources/yeep.json，v0.8.0）。"""
-
-    def setUp(self):
-        self.hub, self.d = demo.make(owner_mode=False)
-        self.addCleanup(demo.cleanup, self.d)
-        self.apps_dir = os.path.join(self.d, "Applications")
-
-    def bundle(self, name, aid, version="1.2.3"):
-        app = os.path.join(self.apps_dir, name + ".app")
-        res = os.path.join(app, "Contents", "Resources")
-        write(os.path.join(res, "tool.py"), f'VERSION = "{version}"\n')
-        write(os.path.join(app, "Contents", "MacOS", "Tool"), "#!/bin/sh\n")
-        import json
-        write(os.path.join(res, "yeep.json"), json.dumps(
-            {"yeep": 1, "id": aid, "name": name, "launch": ["Contents/MacOS/Tool"],
-             "version": {"file": "Contents/Resources/tool.py", "regex": r'^VERSION = "([0-9.]+)"'}}))
-        return app
-
-    def test_read_bundle(self):
-        from yeephub import localapps
-        app = self.bundle("My Tool", "my-mac-tool")
-        man = localapps.read(app)
-        self.assertEqual(man["_bundle"], "My Tool.app")
-        self.assertEqual(localapps.install_folder(app, man), self.apps_dir)
-        a = localapps.to_app(man, app)
-        self.assertEqual(a["install"]["launch"], ["My Tool.app"])              # 用 .app 本身打開
-        self.assertEqual(a["install"]["version_probe"][0]["file"], "My Tool.app/Contents/Resources/tool.py")
-        self.assertEqual(a["local_folder"], os.path.abspath(self.apps_dir))
-        self.assertIsNone(localapps.read(self.apps_dir))                       # .app 所在的資料夾本身沒有
-        self.assertEqual(localapps.candidates([self.apps_dir]), [app])
-
-    def test_known_app_in_bundle(self):
-        app = self.bundle("Notebook Launcher", "notebook")
-        kind, aid = self.hub.add_folder(app)
-        self.assertEqual((kind, aid), ("known", "notebook"))
-        self.assertEqual(self.hub.folder(self.hub.app("notebook")), os.path.abspath(self.apps_dir))
-        n = len(self.hub.events())
-        self.assertEqual(self.hub.discover(roots=[self.apps_dir]), [])             # 已經是它：不再加、不再記
-        self.assertEqual(len(self.hub.events()), n)
-
-    def test_local_bundle_gets_card(self):
-        app = self.bundle("Lab Clock", "lab-clock", "2.0.1")
-        self.assertEqual(self.hub.discover(roots=[self.apps_dir]), ["lab-clock"])
-        a = self.hub.app("lab-clock")
-        self.assertEqual(self.hub.installed_version(a), "2.0.1")
-
-
-@unittest.skipUnless(HAVE_TK, "沒有螢幕可以開視窗")
-class WindowV080Test(unittest.TestCase):
-    def setUp(self):
-        from yeephub import gui
-        self.gui = gui
-        self.hub, self.d = demo.make(owner_mode=False)
-        self.root = tk.Tk()
-        self.root.geometry("1100x760")
-        self.win = gui.HubWindow(self.root, self.hub)
-        gui._pump(self.root, 6)
-
-    def tearDown(self):
-        self.win.close()
-        self.root.destroy()
-        demo.cleanup(self.d)
-
-    def test_drag_and_nudge(self):
-        win = self.win
-        a, b = win.cards["inspectr"], win.cards["magictool"]
-        ev = lambda w: type("E", (), {"x_root": w.winfo_rootx() + 20, "y_root": w.winfo_rooty() + 20})()
-        with mock.patch.object(win, "card_at", return_value=b):
-            win.drag_start(a, ev(a))
-            win.drag_move(type("E", (), {"x_root": ev(a).x_root + 200, "y_root": ev(a).y_root + 50})())
-            self.assertTrue(win.drag_end(ev(b)))
-        order = self.hub.custom_order()
-        self.assertLess(order.index("inspectr"), order.index("magictool"))
-        self.assertEqual(win.sort, "custom")
-        seq = [x["id"] for _g, _l, apps in win.groups()[0] for x in apps]
-        self.assertLess(seq.index("inspectr"), seq.index("magictool"))
-        # 沒拖動（只是點一下名字）不算
-        win.drag_start(a, ev(a))
-        self.assertFalse(win.drag_end(ev(a)))
-        # 鍵盤：往後一格
-        before = [x["id"] for _g, _l, apps in win.groups()[0] for x in apps]
-        win.nudge_card(before[0], 1)
-        after = [x["id"] for _g, _l, apps in win.groups()[0] for x in apps]
-        self.assertEqual(after[1], before[0])
-        texts = [x for x, _n in win.SORTS]
-        self.assertEqual(texts, ["used", "name", "custom"])
-
-    def test_placeholder_button(self):
-        win = self.win
-        pdir = plugins.folder(self.hub.data_dir)
-        data = os.path.join(self.d, "Data")
-        os.makedirs(os.path.join(data, "P038"))
-        import json
-        write(os.path.join(pdir, "mine.json"), json.dumps(
-            {"yeep_plugin": 1, "name": "我的資料夾", "for": ["magictool"],
-             "actions": [{"label": "量測資料夾（{sample}）", "open": data + os.sep + "{sample}"}]}, ensure_ascii=False))
-        self.hub.reload_plugins()
-        win.refresh_cards()
-        card = win.cards["magictool"]
-        texts = [b.cget("text") for b in card.actions.items]
-        self.assertIn("▤ 量測資料夾（樣品編號）", texts)            # 還不知道樣品：顯示「樣品編號」
-        act = self.hub.actions(card.app)[0]
-        opened = []
-        with mock.patch.object(self.gui, "open_path", side_effect=opened.append):
-            self.assertTrue(win.run_action(card, act, ask=lambda *a, **k: "P038"))
-            self.assertFalse(win.run_action(card, act, ask=lambda *a, **k: None) and False)
-        self.assertEqual(opened[0], os.path.join(data, "P038"))
-        self.assertEqual(self.hub.action_context(card.app)["sample"], "P038")      # 記住了
-        status.write("magictool", [("樣品", "1")], base=os.path.join(self.d, "status"), context={"sample": "P038"})
-        os.utime(os.path.join(self.d, "status", "magictool.json"), (time.time() + 5, time.time() + 5))
-        win.refresh_data()
-        texts = [b.cget("text") for b in win.cards["magictool"].actions.items]
-        self.assertIn("▤ 量測資料夾（P038）", texts)
-
-    def test_placeholder_asks_with_recent_choices(self):
-        win = self.win
-        card = win.cards["inspectr"]
-        data = os.path.join(self.d, "Data2")
-        for v in ("P001", "P002"):
-            os.makedirs(os.path.join(data, v))
-        act = {"label": "量測（{sample}）", "open": data + os.sep + "{sample}"}
-        seen = []
-
-        def ask(_w, _title, _desc, value="", max_len=80, choices=None):
-            seen.append((value, list(choices or [])))
-            return seen and ("P001" if len(seen) == 1 else "P002")
-        with mock.patch.object(self.gui, "open_path"):
-            win.run_action(card, act, ask=ask)
-            win.run_action(card, act, ask=ask)        # 記住的值不會直接用：還是問，下拉有最近的
-        self.assertEqual(seen[0], ("", []))
-        self.assertEqual(seen[1], ("P001", ["P001"]))
-        self.assertEqual(self.hub.context_history("sample"), ["P002", "P001"])
-
-    def test_ask_text_dropdown(self):
-        got = []
-
-        def pick(top, entry, ok):
-            got.append(entry.winfo_class())
-            got.append(tuple(entry.cget("values")))
-            entry.set("P099")
-            ok()
-        v = self.gui.ask_text(self.win, "樣品編號？", "說明", "P001", choices=["P001", "P002"], on_open=pick)
-        self.assertEqual(v, "P099")
-        self.assertEqual(got[0], "TCombobox")
-        self.assertEqual(got[1], ("P001", "P002"))
-
-    def test_minibar_side_and_memory(self):
-        win = self.win
-        win.pin("magictool")
-        mb = win.open_minibar()
-        self.gui._pump(self.root, 3)
-        mb.set_side("left")
-        w, h, x, y = mb.geometry()
-        self.assertEqual(x, 0)
-        ev = type("E", (), {"y_root": 100})()
-        mb.drag_start(ev, "size")
-        mb.drag_move(type("E", (), {"y_root": 160})())
-        mb.drag_end()
-        self.assertEqual(self.hub.ui_get("minibar")["h"], h + 60)
-        mb.drag_start(ev, "move")
-        mb.drag_move(type("E", (), {"y_root": 90})())
-        mb.drag_end()
-        saved = self.hub.ui_get("minibar")
-        self.assertEqual((saved["side"], saved["y"]), ("left", y - 10))
-        win.close_minibar()
-        mb2 = win.open_minibar()                 # 下次打開還在原處
-        self.gui._pump(self.root, 2)
-        self.assertEqual(mb2.geometry()[3], saved["y"])
-        self.assertEqual(mb2.side, "left")
-        mb2.reset()
-        self.assertNotIn("y", self.hub.ui_get("minibar"))
-        win.close_minibar()
-
-    def test_screenshot_picks_native_size(self):
-        d = os.path.join(self.d, "shots")
-        os.makedirs(d)
-        base = os.path.join(d, "x.png")
-        for w, name in ((640, "x.png"), (480, "x-w480.png"), (960, "x-w960.png")):
-            tk.PhotoImage(master=self.root, width=w, height=w * 400 // 640).write(os.path.join(d, name), format="png")
-        img = self.gui.Images()
-        self.assertEqual([w for w, _p in img.variants(base)], [480, 640, 960])
-        self.assertEqual(img.best(base, 1000, 630).width(), 960)          # 放得下最大的、原尺寸
-        self.assertEqual(img.best(base, 700, 440).width(), 640)
-        self.assertEqual(img.best(base, 500, 315).width(), 480)
-        self.assertLessEqual(img.best(base, 300, 190).width(), 300)        # 全部太大：退回縮小（tk 的整數倍）
-        self.assertEqual(img.variants(None), [])
-
-    def test_moved_to_other_monitor(self):
-        win = self.win
-        self.root.tk.call("tk", "scaling", 96 / 72)
-        self.gui._pump(self.root, 3)
-        real = win.dpi_finder(self.root)                                  # Windows 會查到真的（雲端 96），其他系統 None
-        self.assertTrue(real is None or 72 <= real <= 480, real)
-        win.dpi_finder = lambda root: None
-        self.assertFalse(win.check_dpi())                                  # 查不到就不動
-        before = win.f.body.metrics("linespace")
-        self.assertTrue(win.check_dpi(dpi=144))                            # 拖到 150% 的螢幕
-        self.gui._pump(self.root, 4)
-        self.assertAlmostEqual(win.ui_scale(), 1.5, places=2)
-        self.assertGreaterEqual(win.f.body.metrics("linespace"), before)  # 字用新的縮放重算（沒有向量字型的環境量不出差別）
-        self.assertAlmostEqual(float(self.root.tk.call("tk", "scaling")), 2.0, places=2)
-        self.assertFalse(win.check_dpi(dpi=144))                           # 同一個螢幕不再重排
-        self.assertIn("magictool", win.cards)                              # 重排完卡片都還在
-        win.dpi_finder = lambda root: 96
-        win._on_root_conf(type("E", (), {"widget": self.root, "width": 1100})())
-        self.assertIsNotNone(win._dpi_job)                                 # 移動後排一次查（不是每次 Configure 都查）
-        self.gui._pump(self.root, 2)
-        time.sleep(0.45)
-        self.gui._pump(self.root, 3)
-        self.assertIsNone(win._dpi_job)
-        self.assertAlmostEqual(win.ui_scale(), 1.0, places=2)              # 拖回 100%
-
-    def test_weekly_hello_once_a_week(self):
-        win = self.win
-        now = time.time()
-        self.hub.log_event("open", "magictool", "打開", now=self.hub.week_start(now) - 3600)
-        self.assertIn("Magic Tool", win.weekly_hello(now))
-        self.assertIsNone(win.weekly_hello(now))                   # 同一週不再說
-        dlg = win.open_activity()
-        self.assertTrue(dlg.week_lbl.cget("text"))
-        dlg.close()
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 @unittest.skipUnless(HAVE_TK, "沒有螢幕可以開視窗")
@@ -781,3 +467,7 @@ class ReceiveChainTest(unittest.TestCase):
         from yeephub.hub import Hub
         with mock.patch.object(Hub, "owner_mode", new_callable=mock.PropertyMock, return_value=False):
             self.assertIsNone(self.win.open_receive_batch())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -83,7 +83,7 @@
 23. **定期清理更新用完的暫存**（使用者 2026-12-14）：`yeephub/housekeep.py`。打開 Yeep Hub 時離上次超過一天才清一次（背景執行緒、一次就結束，不常駐、不排程），
     「⋯」→「整理空間」馬上清。只清 Yeep Hub 自己的東西：`downloads/` 沒被用到的暫存、過期的 staged、30 天以上的紀錄、沒在用的 `media/`、
     清單裡沒有的軟體的備份、更新當掉留下的 `*.yeephub-new`、系統暫存裡 `yeephub-*` 超過 2 天的。**每個軟體的上一版備份一定留著**；
-    正在下載的（1 小時內動過）不碰；開發資料夾不碰。新增會產生暫存的功能時，要把它加進 `housekeep.sweep`，並在 `tests/test_v060.py` 加測試。
+    正在下載的（1 小時內動過）不碰；開發資料夾不碰。新增會產生暫存的功能時，要把它加進 `housekeep.sweep`，並在 `tests/test_housekeep.py` 加測試。
     測試呼叫 `housekeep` 一定傳 `temp_root`（不能碰這台電腦真的暫存資料夾）。
 26. **離線排隊收更新**：收更新前先問有沒有網路（`hub.online()`，測試一律當沒有網路，要測收更新的就把 `hub.online` 換掉）；
     沒有網路就問要不要排隊。排隊的**只提醒、不自動執行**（發佈前一定要使用者自己確認），一次提醒一個。
@@ -220,7 +220,7 @@
 30. **動態**（`Hub.log_event`／`events`，最多 400 筆）：打開、更新、還原、收更新、整理空間、加／拿掉軟體都記；加新的動作時一起記。
     **體檢**（`Hub.health`）只看這台電腦的檔案、不連網，每一項要給修的方法（`fix`）。
 32. **迷你列、閒置休眠**：迷你列（`MiniBar`）收起主視窗、縮成螢幕邊一條線；閒置休眠只停 Yeep Hub 自己的動畫，**不關任何軟體**。
-    直接呼叫的函式（`_draw_header`、`refresh_data`、`MiniBar.collapse`）要先取消排著的那一次（第 13 條；`tests/test_v070.py` 關視窗後會檢查有沒有留下）。
+    直接呼叫的函式（`_draw_header`、`refresh_data`、`MiniBar.collapse`）要先取消排著的那一次（第 13 條；`tests/test_localapps.py` 關視窗後會檢查有沒有留下）。
 33. 小視窗用 `_Dialog`（自己的捲動，滾輪綁在那個視窗上）：**不要在小視窗裡用 `ScrollFrame`**，它的滾輪是 `bind_all`，會搶走主視窗的滾輪。
 35. **自訂順序**（`Hub.move_card`、`ui.order`、`sort = custom`）：拖曳只綁在卡片的名字、圖示、標題列（不影響按鈕）；拖不到 10 px 不算。
     要有不用滑鼠的方法（卡片「⋯ 更多」→ 往前／往後移一格）。
@@ -310,7 +310,7 @@
 
 81. **v0.37.0**：上次做到哪＝`Hub.resume_of(aid)`（那個軟體即時數據的 context ∩ 它自己的 `accepts`；走 `card_data`，所以展示模式、關掉即時數據時是空的）；
     `DockTile(resume=)` 把值寫在小字、`dock_open(aid, resume=)` 走 `handoff(None, aid, ctx)`（和卡片「帶到…」同一條路，第 63 條的限制照舊）；
-    數字鍵、右鍵「打開（不帶資料）」不帶。「有新版」那格不帶（點了是跳到卡片）。
+    數字鍵、右鍵「打開（不帶資料）」不帶。「有新版」那格不帶（點了是跳到卡片）。v0.39.0：有資料的格子小字寬度 `name_px × 1.6`，完整的在 `DockTile.resume_tip`（滑鼠停留，`on_enter`／`on_leave`）。
     引導第四步 `WelcomeDialog.pick_theme`：換外觀會 `build()` 重畫（卡片是新的），所以引導關掉再開；`ui.pin_hinted`：新裝成功而且沒有釘選時說一次。
 
 ### Windows、工作列、背景執行、設定
@@ -357,6 +357,8 @@
 82. **測試檔依功能命名**（v0.37.0）：新的測試寫進依功能命名的檔（`tests/test_dock.py`、`tests/test_welcome.py`…，沒有合適的就開一個），
     **不再開新的 `test_v0xxx.py`**（`tests/test_repo.py` 的 `OLD_VERSION_TESTS` 是現有的清單，多一個就不過）。
     舊的 `test_v0xxx.py` 碰到要改時順手把那幾個測試搬到功能檔、整個搬空就刪掉並從清單拿掉；不要為了搬而搬。
+    v0.39.0 拆了最舊的三個（照類別搬、內容沒改）：`test_housekeep`、`test_customize`（改名字／啟動參數／專注／設定備份）、`test_localapps`（yeep.json／外掛／迷你列）、
+    `test_status`、`test_health`、`test_portable`、`test_shortcut_targets`、`test_cards_order`（自訂順序／{名字}／每週回顧）、`test_receive_flow`（體檢、互相提醒、一個一個收；紀錄檔本身在 `test_receive`）、`test_mac_bundle`。
 
 7. 不放個人資料（公開 repo）：`owner_profile.json`、`credentials.json`、`token.json`、`.db`、備份永遠不進 repo（測試會檢查）。
 10. 測試不能連網（`YEEPHUB_TEST_NO_NETWORK`），不能碰使用者真的軟體或正在跑的程式。

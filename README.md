@@ -76,6 +76,12 @@
 - **閒置休眠**：Yeep Hub 不在前面 5 分鐘就停掉會動的圖片，回到前面再繼續；不會關任何軟體。
 - 上面「有新版」「最近開過」只排一行，放不下的收成「＋N 個」：卡片早點出現。
 
+### v0.39.0
+
+- 「上次做到哪」的小字放寬（名字寬度的 1.6 倍），滑鼠停在格子上顯示完整的資料。
+- 測試檔依功能命名：`test_v060`／`test_v070`／`test_v080` 拆成 `test_housekeep`、`test_customize`、`test_localapps`、`test_status`、`test_health`、
+  `test_portable`、`test_shortcut_targets`、`test_cards_order`、`test_receive_flow`、`test_mac_bundle`（內容沒改；搬之前、搬之後都是 511 項）。
+
 ### v0.38.0
 
 - 只整理測試、功能不變：測試防護改用 yeep-core 1.13.0 的 `testguard`（LowTempAnalysis v2.109.0、Magic Tool v0.82.0 也用同一份）。

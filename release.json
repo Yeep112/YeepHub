@@ -1,12 +1,20 @@
 {
-  "version": "0.38.0",
+  "version": "0.39.0",
   "repo": "Yeep112/YeepHub",
   "branch": "main",
   "date": "2026-12-22",
   "notes": [
-    "這版畫面和功能都沒有變：測試用的防護（測試不能碰這台電腦真的開發資料夾）搬到各軟體共用的 yeep-core，LowTempAnalysis 和 Magic Tool 也接上了"
+    "「今天」「常用」格子上「上次做到哪」的小字放寬了，長的樣品名字比較不會被截掉；滑鼠停在格子上會顯示完整的（例如 sample P038、db P038_RT）",
+    "程式整理（畫面不變）：三個舊的測試檔依功能拆成十個檔"
   ],
   "history": [
+    {
+      "version": "0.38.0",
+      "date": "2026-12-22",
+      "notes": [
+        "這版畫面和功能都沒有變：測試用的防護（測試不能碰這台電腦真的開發資料夾）搬到各軟體共用的 yeep-core，LowTempAnalysis 和 Magic Tool 也接上了"
+      ]
+    },
     {
       "version": "0.37.0",
       "date": "2026-12-22",

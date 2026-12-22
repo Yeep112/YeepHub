@@ -969,9 +969,15 @@ class DockTile(tk.Frame):
     def __init__(self, master, win, app, name_px=200, sub="", shelf="pins", note="", resume=None):
         t = win.t
         self.resume = dict(resume or {})      # 上次做到哪（v0.37.0）：點了帶著它打開
+        self.resume_tip = ""
+        sub_px = name_px
         if self.resume:
             keys = sorted(self.resume, key=lambda k: k != "sample")       # 樣品排最前面（格子窄，後面的會被截掉）
+            ago = sub
             sub = "、".join(str(self.resume[k]) for k in keys[:2]) + (f" · {sub}" if sub else "")
+            sub_px = int(name_px * 1.6)       # v0.39.0：有資料的格子小字放寬一點；完整的在滑鼠停留時
+            self.resume_tip = ("上次做到：" + "、".join(f"{k} {self.resume[k]}" for k in keys)
+                               + (f"（{ago}）" if ago else "") + "。點一下帶著它打開；右鍵可以不帶資料打開。")
         super().__init__(master, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"],
                          cursor="hand2")
         self.win, self.app, self.shelf, self.sub = win, app, shelf, sub
@@ -990,7 +996,7 @@ class DockTile(tk.Frame):
                            padx=(0, 6), pady=(6, 0) if sub else 0)
         self.sub_lbl = None
         if sub:
-            self.sub_lbl = tk.Label(self, text=looks.clip_text(win.f.small, sub, name_px), font=win.f.small,
+            self.sub_lbl = tk.Label(self, text=looks.clip_text(win.f.small, sub, sub_px), font=win.f.small,
                                     fg=t["muted"], bg=t["surface"], anchor="w")
             self.sub_lbl.grid(row=1, column=2, sticky="nw", padx=(0, 6), pady=(0, 0 if note else 6))
         self.note_lbl = None
@@ -1015,8 +1021,18 @@ class DockTile(tk.Frame):
             w.bind("<ButtonRelease-1>", lambda e: self.on_click())
             w.bind("<Button-3>", self.on_menu)
             w.bind("<Button-2>", self.on_menu)        # Mac 的右鍵
-            w.bind("<Enter>", lambda e: self.configure(highlightbackground=self.win.t["accent"]))
-            w.bind("<Leave>", lambda e: self.configure(highlightbackground=self.win.t["border"]))
+            w.bind("<Enter>", self.on_enter)
+            w.bind("<Leave>", self.on_leave)
+
+    def on_enter(self, e=None):
+        self.configure(highlightbackground=self.win.t["accent"])
+        if self.resume_tip:
+            self.win.show_tip(self, self.resume_tip)
+
+    def on_leave(self, e=None):
+        self.configure(highlightbackground=self.win.t["border"])
+        if self.resume_tip:
+            self.win.hide_tip(self)
 
     def est_width(self):
         """不用等 Tk 排版就算得出來的寬度（v0.10.0）：各個子元件自己要的寬度＋間距。

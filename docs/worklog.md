@@ -18,6 +18,17 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
+## v0.39.0（2026-12-22）— 上次做到哪的小字放寬＋滑鼠停留看完整的；三個舊測試檔依功能拆開｜狀態：已推 pending
+
+- 使用者 20:00 貼回 6 條清單。這個 repo 做第 5、6 條；第 2、3 條在 yeep-core 1.14.0、LowTempAnalysis v2.109.0、Magic Tool v0.82.0（見那三邊的 worklog）。
+- 6：`DockTile`：有資料時小字寬度 `name_px × 1.6`、`resume_tip`（`on_enter`／`on_leave` 走主視窗的 `show_tip`）；`est_width` 本來就看小字的寬度，排版照算。
+- 5：`tests/test_v060.py`、`test_v070.py`、`test_v080.py` 照類別拆成十個功能檔（腳本搬的，類別內容一個字沒改；每個新檔帶原檔全部的 import 和小工具函式）。前後都是 511 項。
+  `test_repo.OLD_VERSION_TESTS` 拿掉這三個；CLAUDE.md 第 23、32、82 條的檔名跟著改。
+- Yeep Hub 沒有複製 identity／sampletags／telegram，所以 `yeep_core/` 留在 1.13.0（1.14.0 只多管這三個）。
+- **第 1 條（Tallomi 接上 testguard）沒在這裡做**：Tallomi 在別的對話，而且它的測試在使用者電腦的 runner 上跑（會卡）；給使用者一段話貼過去。
+- **第 4 條（yeep-core 雲端補跑）還不能做**：額度還沒重置（1.13.0、1.14.0 都沒開跑）。
+- 接在還沒收的 v0.37.0、v0.38.0 後面（收一次就是 v0.39.0）。
+
 ## v0.38.0（2026-12-22）— 測試防護改用 yeep-core 1.13.0 的 testguard（功能不變）｜狀態：已推 pending
 
 - 使用者 19:12「更新都收完了」→ 做清單第 1 條。yeep-core 1.13.0 新模組 `testguard`（從這個 repo 的 `tests/__init__.py` 搬過去）。

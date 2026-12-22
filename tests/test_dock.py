@@ -84,6 +84,13 @@ class DockGuiTest(unittest.TestCase):
         tile = next(t for t in self.tiles() if t.app["id"] == "lowtempanalysis" and t.shelf != "updates")
         self.assertEqual(tile.resume, {"sample": "P038"})
         self.assertIn("P038", tile.sub_lbl.cget("text"))
+        self.assertIn("sample P038", tile.resume_tip)                    # v0.39.0：完整的在滑鼠停留時
+        shown = []
+        win.show_tip = lambda w, text, secs=None: shown.append(text)
+        win.hide_tip = lambda w=None: shown.append(None)
+        tile.on_enter()
+        tile.on_leave()
+        self.assertEqual(shown, [tile.resume_tip, None])
         opened = []
         win.open_app = lambda card: opened.append(card.app["id"])
         tile.on_click()
@@ -102,6 +109,21 @@ class DockGuiTest(unittest.TestCase):
         for t in self.tiles():
             if t.shelf == "updates" or t.app["id"] == "magictool":
                 self.assertEqual(t.resume, {})
+                self.assertEqual(t.resume_tip, "")
+                t.on_enter()                                             # 沒資料的格子：不跳說明、不出錯
+                t.on_leave()
+
+    def test_long_values_get_a_wider_line_than_the_name(self):
+        win, hub = self.win, self.hub
+        write_status(hub, "lowtempanalysis", {"sample": "P038-very-long-sample-name-2026", "db": "P038_RT_cooldown_3"})
+        win.pin("lowtempanalysis")
+        win.draw_dock()
+        tile = next(t for t in self.tiles() if t.app["id"] == "lowtempanalysis" and t.shelf != "updates")
+        self.gui._pump(self.root, 2)
+        self.assertGreater(tile.sub_lbl.winfo_reqwidth(), tile.name_lbl.winfo_reqwidth())
+        self.assertGreaterEqual(tile.est_width(), tile.sub_lbl.winfo_reqwidth())      # 寬度有算進去：不會被切掉
+        self.assertIn("P038-very-long-sample-name-2026", tile.resume_tip)
+        self.assertIn("P038_RT_cooldown_3", tile.resume_tip)
 
     def test_first_install_says_how_to_pin_once(self):
         win, hub = self.win, self.hub
