@@ -108,6 +108,21 @@ def diagnose(lines, published=False):
     return _pack(UNKNOWN)
 
 
+def local_only(why, ci_state):
+    """雲端測試過了、只有這台電腦上的測試沒過（v0.29.0）：說清楚「不用做別的，把紀錄給 Claude」。其他原因照舊。"""
+    if not why or why.get("key") != "tests" or ci_state != "success":
+        return why
+    return dict(why, key="tests_local", title="雲端測試過了，只有這台電腦上的測試沒過",
+                next="你不用做別的：按「看紀錄」→「複製給 Claude」貼給它，修好會推新的 pending")
+
+
+def for_claude(name, version, why, lines, keep=40):
+    """貼給 Claude 的一段：哪個軟體、哪一版、原因、收更新最後 keep 行（v0.29.0）。"""
+    lines = [ln.rstrip() for ln in (lines or []) if not ln.startswith("(console_tail:")]
+    head = f"{name} v{version} 收更新沒有發佈" + (f"：{why['title']}" if why else "")
+    return head + f"\n收更新最後 {min(keep, len(lines))} 行：\n" + "\n".join(lines[-keep:])
+
+
 def _pack(item):
     key, _pat, title, nxt, action = item
     return {"key": key, "title": title, "next": nxt, "action": action}

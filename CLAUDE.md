@@ -175,6 +175,11 @@
     Tallomi 的收更新只有「套用？」「要測試並發佈？」這兩題在 `YEEP_RECEIVE_CONFIRMED=1` 時當成已經答「是」（Tallomi 那邊改），
     「沒有雲端測試，要繼續嗎」「要還原嗎」「要再跑一次完整測試嗎」照舊要問：背景時 stdin 是空的會當成「否」，所以 no_cloud 一定開視窗（第 51 條）。
     測試：`tests/__init__.py` 讓 `owner.honors_confirm` 對暫存以外的資料夾一律回 False（和雲端一樣；不讀使用者真的 `D:\pennyworth`）。
+75. **v0.29.0 收更新小項**（使用者 2026-12-22「都做，並且要保持輕量化」：新功能只用標準函式庫、不加輪詢、不增加打開時要做的事）：
+    花多久＝收更新程式記的 `finished` − 開視窗的時間（`Hub._started_after`），`estimate.typical` 拿掉比中位數久 `OUTLIER`（4）倍的；
+    `receivelog.local_only`（雲端 success＋本機 tests → `tests_local`「你不用做別的」）、`for_claude`＋`LogDialog.copy_for_claude`；
+    `Hub.pending_stack`（state 的 `pending_stack`；`pending_seen` 是「等了幾天」用的，不要混）；`Hub.pending_summary`＋AI `get_pending_summary`（read、`OFFLINE_OK`）；
+    `tell_news` 超過 3 個只寫數量；`start_receive` 對 no_cloud 多一段說明。
 
 ### 畫面、排版、外觀
 

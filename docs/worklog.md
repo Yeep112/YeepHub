@@ -10,7 +10,22 @@
 
 ---
 
-## v0.28.0（2026-12-21）— Tallomi 也在背景收更新｜狀態：已推 pending
+## 2026-12-22 的 35 條建議（使用者：「都做，並且要保持輕量化、不要太重」）— 進度
+
+- 分批做，每版小、各自測過。輕量的原則：只用標準函式庫、不加輪詢、對話框用到才載入、不增加打開時要做的事。
+- v0.29.0：7、9、10、12、24、28（下面）。
+- 接下來 v0.30.0 畫面操作：1～4、17、19、21～23。v0.31.0 速度和網站：8、20、25～27、29～31。
+- 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
+
+## v0.29.0（2026-12-22）— 收更新時間估得準、只有本機沒過會直接說、疊版提示、get_pending_summary｜狀態：已推 pending
+
+- 7：`hub.receive` 用收更新紀錄的 finished 算花多久；`estimate.typical` 拿掉特別久的（使用者電腦上 Tallomi 有 8215、3847 秒兩筆是等按鍵）。
+- 10：`receivelog.local_only`、`for_claude`；`LogDialog` 多「複製給 Claude」。
+- 12：`Hub.pending_stack`、卡片標題。9：`start_receive` 的 no_cloud 說明。24：`tell_news` 多於 3 個只寫數量。
+- 28：`Hub.pending_summary`、`ai/tools.py` 的 `get_pending_summary`。
+- 測試：`tests/test_v0290.py`（7 個）。改的檔：yeephub/hub.py、gui.py、estimate.py、receivelog.py、ai/tools.py、release.json、README、CLAUDE.md 第 75 條。
+
+## v0.28.0（2026-12-21）— Tallomi 也在背景收更新｜狀態：已發佈
 
 - 使用者 2026-12-21 10:10 貼回改善建議清單＋「並且我希望收更新時在背景執行」。清單的 1～5 條和大部分細項 v0.24.0～v0.27.0 已經做完（其他對話）；
   還沒做的只剩 gui.py 拆檔、測試檔依功能命名（大，單獨一版）、主題的卡片圓角陰影（v0.26.0 說明過 Tk 做不好）。

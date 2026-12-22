@@ -1368,7 +1368,9 @@ class Card(tk.Frame):
                 r += 1
                 ci = {"success": "✓", "failure": "✗", "running": "…", "none": "？", "no_cloud": "!"}.get(
                     pend.get("ci_state"), "？")
-                self.label(p, f"Claude 準備好 v{pend['version']}　雲端測試 {ci} {pend.get('ci_text', '')}", "owner",
+                stack = v.get("pending_stack") or []
+                many = f"（疊了 {len(stack)} 版：v{stack[0]} → v{stack[-1]}，收一次就好）" if len(stack) > 1 else ""
+                self.label(p, f"Claude 準備好 v{pend['version']}{many}　雲端測試 {ci} {pend.get('ci_text', '')}", "owner",
                            font=self.f.bold).grid(row=0, column=0, sticky="ew")
                 lo, hi, basis = v.get("receive_time") or (None, None, "")
                 note = v.get("receive_note") or ""
@@ -4879,6 +4881,8 @@ class HubWindow:
         if rec:
             parts.append("可以收：" + "、".join(rec))
         text = "；".join(parts)
+        if len(new) > 3:                               # v0.29.0：很多個一起來時只說幾個、點了看「今天」那一列
+            text = "；".join(([f"{len(ups)} 個軟體有新版"] if ups else []) + ([f"{len(rec)} 個可以收"] if rec else []))
         one_update = len(new) == 1 and new[0][0] == "update"
         if one_update:
             text += "（點這裡就更新）"
@@ -5672,6 +5676,11 @@ class HubWindow:
                "進度寫在卡片上，跑完跳通知。" if bg else
                "會開一個新視窗跑收更新（和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈）。"
                + (f"\n（{why_not}）" if why_not and sys.platform.startswith("win") else ""))
+        if pend.get("ci_state") == "no_cloud":     # v0.29.0：先講清楚這一版會怎麼收，視窗才不會突然跳出來
+            lo, hi, _b = card.v.get("receive_time") or (None, None, "")
+            how += ("\n\n這一版沒有跑雲端測試：收更新會開視窗、在這台電腦跑完整測試"
+                    + (f"（{estimate.fmt_range(lo, hi)}）" if lo is not None else "（Tallomi 約 20 分鐘）")
+                    + "，開始前要你在視窗裡按 Y。")
         if not messagebox.askokcancel(self.hub.name, f"收 {card.app['name']} v{pend.get('version')}？\n" + how,
                                       parent=self.root):
             return
@@ -6320,6 +6329,8 @@ class LogDialog:
         self.find.trace_add("write", lambda *a: self.highlight())
         fl.add(Btn(fl, win, "複製全部", command=self.copy))
         fl.add(Btn(fl, win, "打開紀錄資料夾", command=lambda: open_path(os.path.dirname(info["path"]))))
+        if kind == "receive" and not live:
+            fl.add(Btn(fl, win, "複製給 Claude", command=self.copy_for_claude))
         if kind == "receive":
             card = win.cards.get(app["id"])
             if card is not None and card.receive_btn is not None and not card.receive_btn.instate(["disabled"]):
@@ -6408,6 +6419,22 @@ class LogDialog:
             self.note.configure(text="已複製：可以貼給 Claude 看是什麼問題")
         except tk.TclError:
             pass
+
+    def copy_for_claude(self):
+        """收更新沒過時貼給 Claude 的一段：軟體、版本、原因、最後 40 行（v0.29.0）。"""
+        from . import receivelog as RL
+        hub, aid = self.win.hub, self.app["id"]
+        fail = hub.receive_fail(aid) or {}
+        it = hub.last_receive(aid) or {}
+        text = RL.for_claude(self.app["name"], fail.get("version") or it.get("version") or "?", fail.get("why"),
+                             (self.info.get("text") or "").splitlines())
+        try:
+            self.win.root.clipboard_clear()
+            self.win.root.clipboard_append(text)
+            self.note.configure(text=f"已複製 {text.count(chr(10)) - 1} 行：貼給 Claude 就好")
+        except tk.TclError:
+            pass
+        return text
 
     def close(self):
         if self in self.win.log_dlgs:

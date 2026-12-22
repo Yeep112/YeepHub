@@ -259,7 +259,7 @@ class GuiV0120Test(unittest.TestCase):
         hub.store.section("notified").clear()
         text = win.tell_news()
         self.assertTrue(text)
-        self.assertTrue(text.startswith("有新版：") or text.startswith("可以收："))
+        self.assertTrue(text.startswith("有新版：") or text.startswith("可以收：") or "個軟體有新版" in text or "個可以收" in text)
         self.assertEqual(win.tray.notes[-1][1], text)
         self.assertIsNone(win.tell_news())                                           # 說過就不再說
         labels = [it[1] if it[0] == "sub" else it[0] for it in win.settings_items() if it]

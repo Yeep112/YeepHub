@@ -1453,6 +1453,7 @@ class Hub:
             v["pending_newer"] = newer_than_pub
             v["receive_time"] = estimate.receive_range(self.store.timings(aid, "receive_s"),
                                                        v["pending"].get("ci_seconds"))
+            v["pending_stack"] = self.pending_stack(aid, v["pending"])
         # 這台電腦的檔案比網站（main）上的新：收更新套用了、還沒發佈完成，同事拿不到（v0.10.0）
         v["ahead"] = bool(cur and latest and v["is_installed"] and sources.newer(cur, latest))
         # v0.20.0：剛發佈的那一版，網站幾分鐘後才看得到（GitHub 的快取、launcher 的 Release 要 Actions 建）：30 分鐘內不算「還沒發佈」
@@ -2009,6 +2010,44 @@ class Hub:
             return False
         return mark.get("state") == "done" and started >= since - self.MARK_SLACK_S
 
+    def _started_after(self, mark, since):
+        try:
+            return float(mark.get("started") or 0) >= since - self.MARK_SLACK_S
+        except (TypeError, ValueError):
+            return False
+
+    def pending_stack(self, app_id, pending):
+        """這個軟體從上次發佈到現在，pending 上出現過哪幾版（v0.29.0）：Claude 疊了好幾版時卡片寫「一次收 N 版」。
+        只記在這台電腦；沒有待收的就清掉。"""
+        sec = self.store.section("pending_stack")        # （"pending_seen" 是 v0.10.0「等了幾天」用的，不要混）
+        ver = str((pending or {}).get("version") or "")
+        if not ver or (pending or {}).get("same_as_main"):
+            sec.pop(app_id, None)
+            return []
+        lst = [str(x) for x in sec.get(app_id) or []]
+        if ver not in lst:
+            lst = (lst + [ver])[-8:]
+            sec[app_id] = lst
+        return lst
+
+    def pending_summary(self):
+        """每個有開發資料夾的軟體：待收哪一版、雲端狀態、能不能收、不能收的原因（v0.29.0；AI 的 get_pending_summary、只讀存著的資料）。"""
+        rows = []
+        for app in self.apps():
+            v = self.view(app)
+            if not v.get("owner"):
+                continue
+            pend = v.get("pending") or {}
+            if not pend or pend.get("same_as_main"):
+                rows.append({"app": app["name"], "id": app["id"], "pending": None})
+                continue
+            fail = self.receive_fail(app["id"], pend)
+            rows.append({"app": app["name"], "id": app["id"], "pending": pend.get("version"),
+                         "stack": v.get("pending_stack") or [], "ci": pend.get("ci_state"), "ci_text": pend.get("ci_text", ""),
+                         "can_receive": bool(v.get("can_receive")), "why_not": "" if v.get("can_receive") else v.get("receive_note", ""),
+                         "last_failed": RL.describe(fail["why"]) if fail else ""})
+        return rows
+
     def _ours(self, app_id, mark):
         """這筆收更新紀錄是不是 Yeep Hub 現在正在跑的那一次（有的收更新程式記成「資料夾」，v0.23.0）。"""
         since = self.receiving.get(app_id)
@@ -2117,10 +2156,13 @@ class Hub:
         self.refresh(auto=False, only={app_id})
         after, _ = self.store.get_cache(app_id, "pending")
         done = bool(before) and (not after or bool(after.get("same_as_main")))
+        # 花多久：收更新程式自己記的「收完」時間（v0.29.0），不算視窗停在「按任意鍵」等你的那一段
+        if mark and mark.get("finished") and self._started_after(mark, launched):
+            secs = max(1.0, min(secs, float(mark["finished"]) - launched))
         if done:
             self.store.add_timing(app_id, "receive_s", secs)
         tail = RL.read_tail(app_id)
-        why = RL.diagnose(tail, done)
+        why = RL.local_only(RL.diagnose(tail, done), (before or {}).get("ci_state"))
         items = self.store.section("receive_log").setdefault("items", [])
         items.append({"app": app_id, "version": (before or {}).get("version"), "at": time.time(), "done": done,
                       "secs": round(secs, 1), "still_pending": bool(after and not after.get("same_as_main")),

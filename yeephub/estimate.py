@@ -31,8 +31,20 @@ def update_range(download_bytes, unpacked_bytes, bps_history, install_history):
 RECENT = 5                # 收更新只看最近 5 次（v0.16.0：電腦、測試變了以後，很久以前的不準）
 
 
+OUTLIER = 4               # 比中位數大 4 倍以上的不算（v0.29.0：以前視窗停在「按任意鍵」的時間也算進去，一次 2 小時就把範圍拉得很寬）
+
+
+def typical(history):
+    """最近 5 次裡拿掉特別久的（> 中位數 × OUTLIER）。"""
+    recent = list(history or [])[-RECENT:]
+    if len(recent) < 3:
+        return recent
+    mid = sorted(recent)[len(recent) // 2]
+    return [x for x in recent if x <= mid * OUTLIER] or recent
+
+
 def receive_range(receive_history, ci_seconds):
-    recent = list(receive_history or [])[-RECENT:]
+    recent = typical(receive_history)
     if recent:
         return min(recent), max(recent) * 1.2, f"依這台電腦最近 {len(recent)} 次收更新"
     if ci_seconds:
@@ -72,7 +84,7 @@ def fmt_bytes(n):
 
 def expected(history, fallback=None):
     """這次大概要多久：最近 5 次的中位數（一次特別慢不會把估計拉走）；沒有紀錄 → fallback。"""
-    recent = sorted(list(history or [])[-RECENT:])
+    recent = sorted(typical(history))
     if not recent:
         return fallback
     mid = len(recent) // 2

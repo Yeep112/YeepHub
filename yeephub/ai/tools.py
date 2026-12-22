@@ -157,7 +157,7 @@ def t_connection(ctx, args):
     return _text(ctx.main(lambda: connection(ctx.win)))
 
 
-OFFLINE_OK = ("get_state", "get_app", "get_receive_log", "get_receive_tail", "get_open_log", "get_health",
+OFFLINE_OK = ("get_state", "get_app", "get_receive_log", "get_receive_tail", "get_pending_summary", "get_open_log", "get_health",
               "get_activity")       # Yeep Hub 沒開（或 AI 連線沒開）時，直接讀這台電腦存的資料也能回答的
 
 
@@ -207,6 +207,27 @@ def t_receive_log(ctx, args):
         if not rows:
             return "還沒有收更新的紀錄（從 Yeep Hub 按過「收更新」之後才有）。"
         return [_log_line(hub, r) for r in rows[-10:]]
+    return _text(ctx.main(go))
+
+
+def t_pending_summary(ctx, args):
+    def go():
+        rows = ctx.hub.pending_summary()
+        if not rows:
+            return "這台電腦沒有開發資料夾（不是擁有者的電腦），沒有待收的資料。"
+        out = []
+        for r in rows:
+            if not r["pending"]:
+                out.append(f"{r['app']}：沒有待收")
+                continue
+            line = f"{r['app']}：待收 v{r['pending']}"
+            if len(r["stack"]) > 1:
+                line += f"（疊了 {len(r['stack'])} 版，從 v{r['stack'][0]}）"
+            line += f"　雲端 {r['ci']} {r['ci_text']}　" + ("可以收" if r["can_receive"] else f"不能收：{r['why_not']}")
+            if r["last_failed"]:
+                line += f"　上次沒發佈：{r['last_failed']}"
+            out.append(line)
+        return out
     return _text(ctx.main(go))
 
 
@@ -323,6 +344,8 @@ TOOLS = {
     "get_receive_log": {"perm": "read", "run": t_receive_log,
                         "schema": _schema({"app_id": dict(APP_ID["app_id"], description="只看這個軟體（可以不填）")}),
                         "desc": "最近從 Yeep Hub 收更新的紀錄（哪一版、有沒有發佈、花多久；沒發佈的原因和下一步）。"},
+    "get_pending_summary": {"perm": "read", "run": t_pending_summary, "schema": _schema(),
+                            "desc": "每個軟體待收哪一版、雲端測試狀態、能不能收、不能收或上次沒發佈的原因（開工前看一次就知道全局）。只讀這台電腦存的資料。"},
     "get_receive_tail": {"perm": "read", "run": t_receive_tail, "schema": _schema(APP_ID, ["app_id"]),
                          "desc": "一個軟體最近一次從 Yeep Hub 收更新時，收更新視窗最後幾行（沒發佈時看真正的原因）。只讀。"},
     "get_open_log": {"perm": "read", "run": t_open_log,
