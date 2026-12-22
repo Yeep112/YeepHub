@@ -219,6 +219,7 @@ test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
   const info = { version: "0.4.0", date: "2026-12-20", notes: ["新的"], history: hist, downloads: [] };
   const html = S.renderPage(cfg, "magpie", () => info, {});
   assert.ok(html.includes("← 全部軟體"));
+  assert.ok(html.includes("data-copy-url") && html.includes("data-share-url hidden"));   // v0.35.0：複製網址、手機的分享
   assert.ok(html.includes("怎麼裝"));
   assert.ok(html.includes("<details open>"));
   assert.ok(html.includes("v0.2.0") && !html.includes("最舊的"));        // 只放最近三版

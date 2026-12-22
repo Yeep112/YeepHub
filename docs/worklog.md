@@ -18,6 +18,15 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
+## v0.35.0（2026-12-22）— 設定分頁、第一次使用引導、網站複製網址／分享｜狀態：已推 pending
+
+- 使用者 17:01 貼回清單。做了 3（設定分頁）、4（第一次使用）、6（複製網址、分享）。
+- 查過、本來就有，不用做：1（launcher 的 SHA-256：GitHub Release 資產自帶 sha256 digest，Yeep Hub 下載後本來就比對；兩個 launcher 的 repo 不用改）、
+  7（AI 連線視窗的「最近 AI 做了什麼」、體檢的收更新健康度）。
+- 改的檔：`gui_dialogs.py`（SettingsDialog 的 TABS／set_tab／draw_tabs、WelcomeDialog）、`gui.py`（should_welcome、open_welcome、maybe_welcome、指令面板）、`prefs.py`、`docs/app.js`、`docs/sw.js`。
+- 測試：`tests/test_v0350.py`（2 個）、site.test.js 多一行。
+- 還沒做：2（HubWindow 拆 mixin）；5（yeep-core 測試防護＋各 repo CLAUDE.md，等 Magic Tool 的 pending 收完）。
+
 ## v0.34.0（2026-12-22）— 網站每軟體一頁、每軟體自動更新＋這版改了什麼、體檢一次修好、設定找字｜狀態：已推 pending
 
 - 使用者 16:45「好 那做其他的吧」（RSS 討論後決定不做，從清單拿掉）。35 條裡的 13、16（只做找字，沒做分頁）、18、25。

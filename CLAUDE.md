@@ -299,6 +299,13 @@
     網站每軟體一頁：`appFromHash`（`#app/<id>`，id 只收英數、底線、減號）、`renderPage`、`howToInstall`；`renderCard(opts.page)` 只放最近三版；
     `hashchange` 只綁一次、叫 `root._yeepDraw`。沒有新的 html 檔，所以 sw.js 的 SHELL 不用加，只把 CACHE 往上加。
 
+80. **v0.35.0**：設定分頁 `SettingsDialog.TABS`（照每一列的字裡有沒有那幾個詞歸類；新設定的標題、說明寫到那些詞就會自己進對的分頁，都沒有的只在「全部」；有打字時不管分頁）。
+    第一次使用 `WelcomeDialog`（`HubWindow.should_welcome`：不是擁有者、不是示範資料、`ui.welcomed` 沒設、一個軟體都沒裝；`maybe_welcome` 在打開和 `show_window` 後各排一次）：
+    裡面的按鈕只叫卡片的 `on_install_new` 和 `switch_rows` 的開關，**不要在引導裡放別的地方沒有的動作**；關掉就算看過。
+    網站：`data-copy-url`／`data-share-url`（`navigator.share` 有才顯示），事件綁在 `#apps` 上一次。
+    查過不用做的：launcher 的 Release 資產 GitHub 本來就給 `digest`（sha256），`sources` 讀、`Net.download` 比對——v0.22.0 的 worklog 寫「沒有驗證」是錯的；
+    AI 連線視窗本來就有「最近 AI 做了什麼」；收更新成功率在體檢的收更新健康度（v0.25.0）。
+
 ### Windows、工作列、背景執行、設定
 
 11. **打開軟體不跳黑色視窗**：Windows 用 `cmd /d /c <bat>` 加 `CREATE_NO_WINDOW`，輸出寫到 `logs/`；20 秒內結束就在卡片上顯示「開啟失敗」和紀錄最後幾行，

@@ -266,7 +266,8 @@
   function renderPage(cfg, id, infoOf, opts) {
     opts = opts || {};
     var app = (cfg.apps || []).filter(function (a) { return a.id === id; })[0];
-    var back = '<p class="back"><a href="#">← 全部軟體</a></p>';
+    var back = '<p class="back"><a href="#">← 全部軟體</a>　<button type="button" class="link" data-copy-url>複製這頁的網址</button>' +
+      '　<button type="button" class="link" data-share-url hidden>分享…</button></p>';
     if (!app) return back + '<p class="note">找不到這個軟體（網址可能打錯了）。</p>';
     return back + renderCard(app, infoOf(app), { page: true, now: opts.now,
       error: typeof opts.error === "function" ? opts.error(app) : opts.error,
@@ -459,6 +460,8 @@
           if (chips) chips.innerHTML = "";
           var it = cfg.apps.filter(function (a) { return a.id === one; })[0];
           doc.title = (it ? it.name + "・" : "") + cfg.hub.name;
+          var sh = appsBox.querySelector ? appsBox.querySelector("[data-share-url]") : null;
+          if (sh && root.navigator && root.navigator.share) sh.hidden = false;      // 手機才有分享選單
           return;
         }
         doc.title = cfg.hub.name;
@@ -482,6 +485,20 @@
         chipBox.addEventListener("click", function (e) {
           var b = e.target.closest ? e.target.closest("button[data-group]") : null;
           if (b) { state.group = b.getAttribute("data-group"); draw(); }
+        });
+      }
+      if (!appsBox._shareBound) {                 // 複製網址、手機的分享選單（v0.35.0）
+        appsBox._shareBound = true;
+        appsBox.addEventListener("click", function (e) {
+          var t = e.target, nav = root.navigator || {}, url = String(root.location.href);
+          if (!t || !t.hasAttribute) return;
+          if (t.hasAttribute("data-copy-url")) {
+            var ok = function () { t.textContent = "已複製 ✓"; };
+            if (nav.clipboard && nav.clipboard.writeText) nav.clipboard.writeText(url).then(ok, function () { root.prompt && root.prompt("複製這個網址：", url); });
+            else if (root.prompt) root.prompt("複製這個網址：", url);
+          } else if (t.hasAttribute("data-share-url") && nav.share) {
+            nav.share({ title: doc.title, url: url }).catch(function () {});
+          }
         });
       }
       root._yeepDraw = draw;

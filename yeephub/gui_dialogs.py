@@ -13,6 +13,7 @@ from . import ROOT, __version__, config, estimate, procs, sources, textfix
 from .gui_base import *  # noqa: F401,F403
 
 __all__ = [
+    "WelcomeDialog",
     "_all_text",
     "AiDialog",
     "VersionsDialog",
@@ -580,6 +581,10 @@ class SettingsDialog(_Dialog):
         super().__init__(win, "設定", "560x520", attr="settings_dlg")
         self.sub.configure(text="和「⋯」裡的是同一批設定；只存在這台電腦。")
         self.switches = {}
+        self.tab = ""                                        # v0.35.0：分頁（全部／更新／收更新／外觀／背景／AI）
+        self.tabs = Flow(self.top, self.t["surface"])
+        self.tabs.grid(row=1, column=0, sticky="ew", padx=18, pady=(4, 0))
+        self.sub.grid_remove()
         self.query = tk.StringVar(self.top)                  # v0.34.0：找設定（打幾個字，只留有那幾個字的項目）
         box = tk.Frame(self.foot, bg=self.t["surface2"], highlightthickness=1, highlightbackground=self.t["border"])
         tk.Label(box, text="找", font=self.f.small, fg=self.t["muted"], bg=self.t["surface2"]).grid(row=0, column=0, padx=(8, 2))
@@ -680,18 +685,107 @@ class SettingsDialog(_Dialog):
             fl.add(Btn(fl, win, "不同步", kind="chip", command=lambda: (win.set_sync_dir(""), self.show())))
         self.apply_query()
 
+    # 分頁：看每一列的字裡有沒有這些詞（新加的設定寫了這些詞就會自己歸到對的分頁；都沒有的只在「全部」）
+    TABS = (("", "全部", ()), ("update", "更新", ("新版", "自動更新", "檢查更新", "備份")),
+            ("receive", "收更新", ("收更新",)), ("look", "外觀", ("外觀", "動畫", "排法", "上面顯示")),
+            ("bg", "背景執行", ("開機", "背景開", "同步資料夾")), ("ai", "AI", ("AI",)))
+
+    def set_tab(self, key):
+        self.tab = key if key in [k for k, _l, _w in self.TABS] else ""
+        self.draw_tabs()
+        return self.apply_query()
+
+    def draw_tabs(self):
+        self.tabs.clear()
+        for key, label, _words in self.TABS:
+            self.tabs.add(Btn(self.tabs, self.win, label, kind="chip_on" if self.tab == key else "chip",
+                              command=lambda k=key: self.set_tab(k)))
+
     def apply_query(self):
-        """只留有那幾個字的項目（看每一列裡所有的字；沒打字就全部顯示）。回傳顯示了幾列。"""
+        """只留這個分頁、而且有那幾個字的項目（看每一列裡所有的字）。有打字時不管分頁，全部找。回傳顯示了幾列。"""
         q = self.query.get().strip().lower() if getattr(self, "query", None) is not None else ""
+        words = () if q else next((w for k, _l, w in self.TABS if k == getattr(self, "tab", "")), ())
+        if not self.tabs.winfo_children():
+            self.draw_tabs()
         shown = 0
         for fr in self.inner.winfo_children():
-            text = " ".join(_all_text(fr)).lower()
-            if not q or q in text:
+            raw = " ".join(_all_text(fr))
+            text = raw.lower()
+            if (not q or q in text) and (not words or any(w in raw for w in words)):
                 fr.grid()
                 shown += 1
             else:
                 fr.grid_remove()
         return shown
+
+
+class WelcomeDialog(_Dialog):
+    """第一次用 Yeep Hub（v0.35.0）：一頁三段——裝哪幾個、要不要自動更新、要不要開機就在背景開著。
+    每一顆都是畫面上本來就有的按鈕（安裝＝卡片的「安裝到…」，開關＝設定裡那幾個），這裡只是擺在一起。"""
+
+    def __init__(self, win):
+        super().__init__(win, "第一次用 Yeep Hub", "600x560", attr="welcome_dlg")
+        self.sub.configure(text="三件事，做完就可以開始用；之後都可以在「⋯」→「設定…」改。")
+        self.foot.add(Btn(self.foot, win, "開始使用", command=self.done, kind="primary"))
+        self.show()
+
+    def apps(self):
+        """可以從 Yeep Hub 裝的軟體：[(card, 裝了嗎)]。Yeep Hub 自己、只有網站的不列。"""
+        out = []
+        for card in self.win.cards.values():
+            v = card.v or {}
+            if card.app.get("role") == "hub" or v.get("website_only") or v.get("local") or v.get("dev_folder"):
+                continue
+            out.append((card, bool(v.get("is_installed"))))
+        return out
+
+    def show(self):
+        win, t, f = self.win, self.t, self.f
+        self.clear()
+        self.switches, self.install_btns = {}, {}
+
+        def head(r, text):
+            tk.Label(self.inner, text=text, font=f.h3, fg=t["accent"], bg=t["surface"], anchor="w").grid(
+                row=r, column=0, sticky="ew", padx=8, pady=(10, 2))
+        head(0, "1　要用哪幾個軟體")
+        r = 1
+        for card, installed in self.apps():
+            fr = self.row_frame(r, t["surface2"])
+            tk.Label(fr, text=card.app["name"], font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+                row=0, column=1, sticky="w")
+            tk.Label(fr, text=card.app.get("tagline", ""), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
+                     justify="left", wraplength=int(340 * win.ui_scale())).grid(row=1, column=1, sticky="w")
+            if installed:
+                tk.Label(fr, text="已經裝了 ✓", font=f.small, fg=t["good"], bg=t["surface2"]).grid(
+                    row=0, column=2, rowspan=2, sticky="e")
+            else:
+                b = Btn(fr, win, "安裝到…", command=lambda c=card: (c.on_install_new(), self.show()))
+                b.grid(row=0, column=2, rowspan=2, sticky="e")
+                self.install_btns[card.app["id"]] = b
+            r += 1
+        rows = {k: (title, desc, on, fn) for k, title, desc, on, fn in win.switch_rows()}
+        for n, key, title in ((2, "auto_update", "2　有新版要不要自己更新"), (3, "autostart", "3　開機就在背景開著（有新版才通知得到你）")):
+            if key not in rows:
+                continue
+            head(r, title)
+            _t, desc, on, fn = rows[key]
+            fr = self.row_frame(r + 1, t["surface2"])
+            tk.Label(fr, text=desc or _t, font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
+                     wraplength=int(400 * win.ui_scale())).grid(row=0, column=1, sticky="w")
+            sw = Switch(fr, win, on, command=fn, bg=t["surface2"])
+            sw.grid(row=0, column=2, sticky="e", padx=(10, 0))
+            self.switches[key] = sw
+            r += 2
+            del n
+        return r
+
+    def done(self):
+        self.win.hub.ui_set("welcomed", True)
+        self.close()
+
+    def close(self):
+        self.win.hub.ui_set("welcomed", True)                # 關掉也算看過：不會每次打開都跳
+        super().close()
 
 
 def _all_text(w):

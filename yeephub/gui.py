@@ -1184,6 +1184,24 @@ class HubWindow:
             saved[key] = geo
             self.hub.ui_set("dlg_geo", saved)
 
+    def should_welcome(self):
+        """要不要跳「第一次用 Yeep Hub」（v0.35.0）：不是擁有者的電腦、沒看過、而且一個軟體都還沒裝。"""
+        if self.hub.owner_mode or getattr(self.hub, "demo_root", None) or self.hub.ui_get("welcomed", False):
+            return False
+        return not any((c.v or {}).get("is_installed") for c in self.cards.values() if c.app.get("role") != "hub")
+
+    def open_welcome(self):
+        if getattr(self, "welcome_dlg", None) is not None:
+            self.welcome_dlg.top.lift()
+            return self.welcome_dlg
+        self.welcome_dlg = WelcomeDialog(self)
+        return self.welcome_dlg
+
+    def maybe_welcome(self):
+        if self._closed or self.hidden() or not self.should_welcome():
+            return None
+        return self.open_welcome()
+
     def open_settings(self):
         if getattr(self, "settings_dlg", None) is not None:
             self.settings_dlg.top.lift()
@@ -2682,6 +2700,7 @@ class HubWindow:
             self._later(300, lambda: self.root.attributes("-topmost", False))
             self.root.focus_force()
             self._later(600, self.tell_auto_updated)       # 你不在的時候自動更新了什麼（v0.34.0）
+            self._later(700, self.maybe_welcome)           # 開機那次藏在背景：第一次叫出來才帶你做（v0.35.0）
             return True
         except tk.TclError:
             return False
@@ -3385,6 +3404,8 @@ class HubWindow:
             {"text": "排法：換成" + self._view_text()[2:], "keys": "compact view list 排法 精簡 完整 列表 卡片", "hint": "",
              "run": self.toggle_view},
             {"text": "設定…", "keys": "settings preferences 設定 開關 選項", "hint": "", "run": self.open_settings},
+            {"text": "第一次使用（裝哪幾個、自動更新、開機啟動）", "keys": "welcome first start 第一次 引導 開始 安裝",
+             "hint": "", "run": self.open_welcome},
             {"text": "AI 連線…", "keys": "ai mcp claude 連線", "hint": "", "run": self.on_ai},
             {"text": "搜尋卡片", "keys": "search find 找", "hint": "Ctrl+F", "run": self.focus_search},
         ]
@@ -4155,6 +4176,7 @@ def main(argv=None, hub=None):
         win.hide_to_background("tray" if win.tray_ok() else "minimize")
     _setup_autostart(win, hub, background)
     root.after(1200, win.restore_ai)       # 上次 AI 連線開著 → 自動開（v0.11.0）
+    win._later(900, win.maybe_welcome)     # 第一次用（一個都還沒裝）：帶你做三件事（v0.35.0）
     win.schedule_auto_check()              # 開著的時候每 4 小時檢查一次更新（v0.12.0）
     win.schedule_quick_check()             # 新版一發佈就通知：每 2 分鐘看一下分支清單（v0.21.0）
     root.after(2000, win.schedule_receive_remind)   # 收更新排的提醒（v0.16.0）
