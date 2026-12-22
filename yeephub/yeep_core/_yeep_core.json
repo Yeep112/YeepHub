@@ -1,15 +1,16 @@
 {
   "package": "yeep-core",
-  "version": "1.7.0",
+  "version": "1.13.0",
   "source": "https://github.com/Yeep112/yeep-core",
   "files": {
-    "__init__.py": "fbaa858c47d8",
+    "__init__.py": "8321473b3624",
     "ghauth.py": "00d3fdc28c2b",
     "layoutcheck.py": "d5f7d79210c8",
     "mcpconfig.py": "247734397e7b",
     "netstate.py": "850db0a98372",
     "prepush.py": "e66a3d515537",
     "receivemark.py": "830825604b78",
+    "testguard.py": "be3ed069d948",
     "tmpfiles.py": "9bc65e8fd69c",
     "updater_base.py": "ae9f90346662",
     "vendor.py": "b1e5d778e834",

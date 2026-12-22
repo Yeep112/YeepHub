@@ -27,42 +27,13 @@ atexit.register(fsutil.rmtree, _DATA)
 # 讀到真的紀錄，測試結果就跟著那台電腦最近收了什麼變（v0.23.0 在使用者電腦 5 個沒過）。在雲端那些資料夾不存在、測試會過，
 # 所以這裡直接擋：碰到暫存以外的就失敗，在雲端也抓得到。
 from yeephub.yeep_core import receivemark as _RM  # noqa: E402
+from yeephub.yeep_core import testguard as _TG  # noqa: E402  （v0.38.0：防護本身搬到 yeep-core 1.13.0，各軟體共用）
 
-_TMP = os.path.realpath(tempfile.gettempdir())
-
-
-def _only_temp(fn):
-    def guarded(folder):
-        real = os.path.realpath(folder)
-        try:
-            inside = os.path.commonpath([real, _TMP]) == _TMP
-        except ValueError:                     # Windows：不同磁碟（D:\\ 對 C:\\）
-            inside = False
-        if not inside:
-            raise AssertionError(f"測試碰到真的收更新紀錄：{folder}（打開 hub.marks 之前先用 tests.helpers.isolate_marks）")
-        return fn(folder)
-    return guarded
-
-
-_RM.path = _only_temp(_RM.path)
-_RM._hub_mark_path = _only_temp(_RM._hub_mark_path)
+_TG.guard_receivemark(_RM, hint="打開 hub.marks 之前先用 tests.helpers.isolate_marks")
 
 
 # 收更新程式認不認得 YEEP_RECEIVE_CONFIRMED（owner.honors_confirm）也一樣（v0.28.0）：暫存以外的開發資料夾一律當「不認得」，
 # 和雲端（那些資料夾不存在）一樣；不然使用者電腦上的 Tallomi／LowTempAnalysis 一更新，測試結果就跟著變。
 from yeephub import owner as _owner  # noqa: E402
 
-_real_honors = _owner.honors_confirm
-
-
-def _honors_only_temp(clone, marker):
-    if not clone:
-        return False
-    try:
-        inside = os.path.commonpath([os.path.realpath(clone), _TMP]) == _TMP
-    except ValueError:
-        inside = False
-    return _real_honors(clone, marker) if inside else False
-
-
-_owner.honors_confirm = _honors_only_temp
+_TG.guard(_owner, "honors_confirm", mode="quiet", default=False)

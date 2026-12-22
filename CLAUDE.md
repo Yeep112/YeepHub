@@ -9,6 +9,7 @@
 ## 共用的固定規則（所有 Yeep 的軟體都一樣）
 
 - **開始改之前先讀 `docs/worklog.md`**（先看「進行中」），再看 GitHub 上 `pending`、`claim/*`、`claude/*` 分支有沒有還沒發佈的工作；
+  有連到使用者電腦的 Yeep Hub（AI 連線）就先叫 `get_pending_summary`（只看、離線也答）：每個軟體待收哪一版、上次為什麼沒收成——GitHub 上看不到這些；
   改完把這次改了什麼、改哪些檔案、為什麼、還沒做完的記進 `docs/worklog.md`。
 - 回覆用繁體中文、條列式；每次回答最後附上「目前版本可改進的地方」。
 - 交付時告訴使用者版本號；commit 第一行格式「YeepHub v<版本>：<重點>」。
@@ -262,6 +263,7 @@
 70. **主視窗的滾輪只管主視窗**（v0.23.1，使用者 2026-12-17 影片：在「上次收更新的紀錄」裡滾，後面主視窗也一起捲）：`ScrollFrame` 的 `bind_all` 一律先過 `_mine(e)`
     （事件的元件 `winfo_toplevel()` 是主視窗才捲；元件名字是字串的先 `nametowidget`；找不到就不捲）。小視窗、選單、浮出說明自己處理滾輪。
     **測試碰收更新紀錄**：`tests/__init__.py` 把 receivemark 的 `path`／`_hub_mark_path` 包起來，暫存資料夾以外的一律 AssertionError（雲端也抓得到）；
+    v0.38.0 起防護本身是 yeep-core 1.13.0 的 `testguard`（`guard_receivemark`、`guard(owner, "honors_confirm", mode="quiet")`），各軟體共用；要加新的防護先改 yeep-core。
     打開 `hub.marks` 前一定 `tests.helpers.isolate_marks(hub, 暫存, keep=那個軟體)`（v0.23.0 在使用者電腦讀到 Tallomi 真的紀錄，5 個測試沒過）。
 71. **首頁「今天」一列、有新版收成一行、AI 連線轉 Magic Tool**（v0.24.0，使用者 2026-12-18 要「做你給的所有改善建議」）：
     `dock_rows()` 把有新版（updates）和最近用過（recent）合成「今天」一列，同一個軟體只出現一次，有新版的在前；第二列「★ 常用」，沒釘選時畫虛線提示 `empty_pin_hint`（`dock_tiles` 維持 None）。

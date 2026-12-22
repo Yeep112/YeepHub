@@ -18,6 +18,14 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
+## v0.38.0（2026-12-22）— 測試防護改用 yeep-core 1.13.0 的 testguard（功能不變）｜狀態：已推 pending
+
+- 使用者 19:12「更新都收完了」→ 做清單第 1 條。yeep-core 1.13.0 新模組 `testguard`（從這個 repo 的 `tests/__init__.py` 搬過去）。
+- `yeephub/yeep_core/` 重新複製到 1.13.0（多 `testguard.py`；其他檔內容和 1.7.0 那次一樣，只有版本號）；`tests/__init__.py` 兩段防護改成呼叫 `testguard`。
+- 同一輪：LowTempAnalysis v2.109.0、Magic Tool v0.82.0 接上；三個 repo 的 CLAUDE.md 都加「開工前先叫 `get_pending_summary`」。
+- yeep-core 是私人 repo，雲端額度用完沒開跑（本機 3.12、3.9 各 52 過）。
+- 這版接在還沒收的 v0.37.0 後面（收一次就是 v0.38.0）。
+
 ## v0.37.0（2026-12-22）— 上次做到哪、引導第四步、再拆兩個檔、測試檔依功能命名｜狀態：已推 pending
 
 - 使用者 18:46 貼回 6 條清單。
