@@ -5,7 +5,8 @@ import unittest
 from unittest import mock
 
 HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "yeephub")
-ORDER = ["gui_base", "gui_dialogs", "gui_cards", "gui"]
+ORDER = ["gui_base", "gui_dialogs", "gui_cards", "gui_win_receive", "gui_win_background", "gui_win_menu", "gui"]
+MIXINS = ORDER[3:6]          # v0.36.0：HubWindow 的三個 mixin，彼此不 import
 
 
 def imports_of(name):
@@ -21,7 +22,21 @@ def imports_of(name):
 class SplitTest(unittest.TestCase):
     def test_parts_only_import_lower_layers(self):
         for i, name in enumerate(ORDER[:-1]):
-            self.assertLessEqual(imports_of(name), set(ORDER[:i]), name)
+            allowed = set(ORDER[:3]) if name in MIXINS else set(ORDER[:i])
+            self.assertLessEqual(imports_of(name), allowed, name)
+
+    def test_window_is_built_from_mixins(self):
+        from yeephub import gui, gui_win_background, gui_win_menu, gui_win_receive
+        self.assertTrue(issubclass(gui.HubWindow, (gui_win_receive.ReceiveMixin, gui_win_background.BackgroundMixin,
+                                                   gui_win_menu.MenuMixin)))
+        for name in ("start_receive", "tell_news", "settings_items", "refresh_cards", "on_key"):
+            self.assertTrue(callable(getattr(gui.HubWindow, name)), name)
+        seen = {}
+        for cls in gui.HubWindow.__mro__[:-1]:              # 同一個方法不能在兩個地方都有（搬的時候漏刪）
+            for k, v in vars(cls).items():
+                if callable(v) and not k.startswith("__"):
+                    self.assertNotIn(k, seen, f"{k}: {cls.__name__} 和 {seen.get(k)}")
+                    seen[k] = cls.__name__
 
     def test_facade_keeps_every_name_and_patches_reach_the_parts(self):
         from yeephub import gui, gui_base, gui_cards, gui_dialogs

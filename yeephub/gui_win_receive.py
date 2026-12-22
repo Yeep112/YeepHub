@@ -1,0 +1,366 @@
+"""主視窗裡和「收更新」有關的方法（擁有者的電腦）：收一個、一個一個收、排隊、兩邊互相提醒。
+
+v0.36.0 從 gui.py 的 HubWindow 拆出來（mixin）。只 import gui_base、gui_dialogs、gui_cards，不能 import gui。"""
+from __future__ import annotations
+
+import sys
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+from . import ROOT, __version__, config, estimate, procs, sources, textfix
+from .gui_base import *  # noqa: F401,F403
+from .gui_dialogs import *  # noqa: F401,F403
+from .gui_cards import *  # noqa: F401,F403
+
+__all__ = ["ReceiveMixin"]
+
+
+class ReceiveMixin:
+    """主視窗裡和「收更新」有關的方法（擁有者的電腦）：收一個、一個一個收、排隊、兩邊互相提醒。
+    HubWindow 會繼承這個類別；這裡的方法照舊用 self.hub、self.cards…（v0.36.0 從 gui.py 搬出來，內容沒改）。"""
+
+    def receive_remind_at(self):
+        try:
+            return float(self.hub.ui_get("receive_remind_at") or 0) or None
+        except (TypeError, ValueError):
+            return None
+
+    def set_receive_remind(self, at):
+        self.hub.ui_set("receive_remind_at", at)
+        self.schedule_receive_remind()
+        if at:
+            self.show_flash(time.strftime("%m/%d %H:%M", time.localtime(at)) + " 提醒你收更新（到時間只提醒，按開始才收）",
+                            force=True)
+        else:
+            self.show_flash("收更新的提醒取消了", force=True)
+
+    def ask_receive_remind(self, answer=None, now=None):
+        text = ask_text(self, "幾點提醒你收更新？", "例如 23:00（今天已經過了就是明天）。到時間 Yeep Hub 只會提醒你、"
+                                               "打開「收更新」讓你勾，按「開始」才收；不會自己收、不會自己發佈。",
+                        "23:00", max_len=8, answer=answer)
+        hhmm = parse_hhmm(text) if text else None
+        if not hhmm:
+            if text and answer is None:          # 測試直接給答案時不跳視窗
+                messagebox.showinfo(self.hub.name, f"看不懂「{text}」：請寫成 23:00 這樣", parent=self.root)
+            return None
+        at = next_time(hhmm, now)
+        self.set_receive_remind(at)
+        return at
+
+    def schedule_receive_remind(self, now=None):
+        """排一次 after 到提醒的時間（不輪詢）。已經過了：12 小時內就馬上提醒，太久就清掉。"""
+        job = getattr(self, "_remind_job", None)
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+            self._remind_job = None
+        at = self.receive_remind_at()
+        if not at or self._closed or not self.hub.owner_mode:
+            return None
+        left = at - (now or time.time())
+        if left <= -self.REMIND_LATE_S:
+            self.hub.ui_set("receive_remind_at", None)
+            return None
+        self._remind_job = self.root.after(int(max(0, left) * 1000), self.receive_remind)
+        return max(0, left)
+
+    def receive_remind(self):
+        self._remind_job = None
+        self.hub.ui_set("receive_remind_at", None)
+        n = self.pending_count()
+        if not n:
+            self.show_flash("到了排好的收更新時間，但現在沒有等你收的版本", force=True)
+            return False
+        text = f"到了排好的收更新時間：{n} 個等你收。"
+        self.set_notice(text, [("開始收…", lambda: (self.set_notice(None), self.show_window(),
+                                                 self.open_receive_batch()), "owner"),
+                               ("晚 1 小時", lambda: (self.set_notice(None),
+                                                    self.set_receive_remind(time.time() + 3600)), "secondary"),
+                               ("不用", lambda: self.set_notice(None), "ghost")])
+        if self.hidden():
+            self.notify("收更新", text + "點這裡打開 Yeep Hub")
+        return True
+
+    # ---- 標題列 ----
+    def _queue_header(self):
+        if self._closed:
+            return
+        if self.resizing:
+            self._stretch_header()           # 拖曳中：漸層先拉長蓋滿，停下來再整個重畫
+            self.defer("header", self._queue_header)
+            return
+        if self._header_job:
+            return
+        self._header_job = self.root.after(30, self._header_tick)
+
+    def open_receive_check(self):
+        """收更新前檢查（v0.9.1，擁有者）：GitHub ＋ 這台電腦，和 Claude 跑的 tools/check_receive.py 同一套判斷。"""
+        if not self.hub.show_owner:
+            return None
+        if getattr(self, "check_dlg", None) is not None:
+            self.check_dlg.close()
+        self.check_dlg = ReceiveCheckDialog(self)
+        return self.check_dlg
+
+    def watch_receiving(self):
+        """另一邊正在收更新：10 秒後再看一次紀錄檔（只讀這台電腦的一個小檔，不連網）；收完那次會重畫卡片、說一聲，然後就不再看。
+        沒有人在收就什麼都不排（不常駐、不輪詢）。"""
+        if self._mark_job or self._closed or not self.hub.owner_mode:
+            return
+        if self.hub.receiving_now():
+            self._mark_job = self.root.after(self.MARK_WATCH_MS, self._mark_tick)
+
+    def _mark_tick(self):
+        self._mark_job = None
+        self.refresh_data()
+
+    # ---- 一個一個收（v0.8.0）：還沒收的新版照卡片順序，收完一個問要不要收下一個 ----
+    def receive_cards(self):
+        """等你收的卡片：等最久的排前面（v0.10.0，免得某個軟體的 pending 一直卡著），一樣久的照畫面上的順序；
+        不是擁有者 → []。"""
+        if not self.hub.show_owner:
+            return []
+        order = [a["id"] for _g, _l, apps in self.groups()[0] for a in apps]
+        order += [aid for aid in self.cards if aid not in order]
+        cards = [self.cards[aid] for aid in order if aid in self.cards and has_pending(self.cards[aid].v)]
+        now = time.time()
+        return sorted(cards, key=lambda c: -(now - (c.v.get("pending_since") or now)))
+
+    def receive_text(self):
+        cards = self.receive_cards()
+        if not cards:
+            return ""
+        names = "、".join(f"{c.app['name']} v{(c.v.get('pending') or {}).get('version')}" for c in cards[:4])
+        return f"還有 {len(cards)} 個新版沒收：{names}" + ("…" if len(cards) > 4 else "")
+
+    def receive_next(self, chain=True):
+        """「一個一個收」：找第一個雲端測試過了、可以收的，捲過去、照常問你要不要收（一樣一次一個）。
+        回傳那張卡片；沒有可以收的回傳 None（雲端還沒過的會說原因）。"""
+        cards = self.receive_cards()
+        ready = [c for c in cards if c.v.get("can_receive") and not c.busy]
+        if not ready:
+            if cards:
+                c = cards[0]
+                self.show_flash(f"{c.app['name']} 還不能收：{c.v.get('receive_note') or '雲端測試還沒通過'}", force=True)
+            else:
+                self.show_flash("沒有等你收的新版", force=True)
+            return None
+        card = ready[0]
+        self._receive_chain = bool(chain)
+        self.jump_to(card.app["id"])
+        self.start_receive(card)
+        return card
+
+    # ---- 一次選好、照順序收（v0.9.0）：開始前勾一次，之後只在有一個沒發佈時停下來 ----
+    def open_receive_batch(self):
+        """「一個一個收」：先列出要收哪幾個、各要多久，勾好按一次開始。不是擁有者 → None。"""
+        if not self.hub.show_owner:
+            return None
+        if self.receive_dlg is not None:
+            self.receive_dlg.top.lift()
+            return self.receive_dlg
+        self.receive_dlg = ReceiveBatchDialog(self)
+        return self.receive_dlg
+
+    def start_batch(self, ids, probe=None):
+        """照順序收 ids（你在小視窗勾的；那一次就是確認）：一次一個，每個跑完視窗 20 秒自己關、接著下一個；
+        有一個沒發佈就停，後面的不收。先問一次有沒有網路。"""
+        ready = [aid for aid in ids if aid in self.cards and self.cards[aid].v.get("can_receive")
+                 and not self.cards[aid].busy]
+        if not ready:
+            return False
+        self._batch, self._batch_total, self._receive_chain = list(ready), len(ready), True
+        self._batch_results, self._batch_t0 = [], time.time()       # 跑完給總結（v0.10.0）
+
+        def after_probe(_card, online, _err):
+            if online:
+                self._batch_next()
+                return
+            self._batch, self._receive_chain, self._batch_results = [], False, []
+            self.show_flash("現在連不上網路，收不了：連上網路後再按一次「一個一個收」", force=True)
+        self.run_bg(None, lambda: self.hub.online(probe), after_probe)
+        return True
+
+    def _batch_next(self):
+        while self._batch:
+            aid = self._batch.pop(0)
+            card = self.cards.get(aid)
+            if card is None or not card.v.get("can_receive"):
+                if card is not None:
+                    self._batch_results.append({"app": aid, "name": card.app["name"], "state": "skip",
+                                                "version": (card.v.get("pending") or {}).get("version"),
+                                                "text": card.v.get("receive_note") or "現在收不了，跳過"})
+                continue
+            n = self._batch_total - len(self._batch)
+            self.jump_to(aid)
+            self.show_flash(f"收第 {n}／{self._batch_total} 個：{card.app['name']}", force=True)
+            self._run_receive(card, batch=True)
+            return card
+        self._receive_chain = False
+        self.show_flash(f"選的 {self._batch_total} 個都收好了", force=True)
+        self.batch_summary()
+        return None
+
+    def _batch_done(self, card, ok):
+        if not ok:
+            left = list(self._batch)
+            self._batch, self._receive_chain = [], False
+            for aid in left:
+                c = self.cards.get(aid)
+                self._batch_results.append({"app": aid, "name": c.app["name"] if c else aid, "state": "stop",
+                                            "version": ((c.v.get("pending") if c else None) or {}).get("version"),
+                                            "text": f"沒有收：{card.app['name']} 沒發佈，後面的先停下來"})
+            self.show_flash(f"{card.app['name']} 沒有發佈，" + (f"後面的 {len(left)} 個先不收" if left else "停下來了")
+                            + "：原因寫在那張卡片上", secs=12, force=True)
+            self.batch_summary()
+            return
+        if self._batch:
+            self._job_chain = self.root.after(800, self._chain_tick)
+        else:
+            self._receive_chain = False
+            self.show_flash(f"選的 {self._batch_total} 個都收好了", force=True)
+            self.batch_summary()
+
+    def batch_summary(self):
+        """「一個一個收」跑完（或中途停下來）：一個畫面看完哪幾個發佈了、哪個停在哪、花多久（v0.10.0）。"""
+        results = list(getattr(self, "_batch_results", None) or [])
+        self._batch_results = []
+        if not results:
+            return None
+        total = time.time() - (getattr(self, "_batch_t0", None) or time.time())
+        if self.hidden():                  # 整批在背景收完：只跳一個總結通知，點了打開 Yeep Hub（v0.14.0）
+            self.notify("一個一個收", batch_note(results, total), app=batch_note_app(results),
+                        open_log=any(r["state"] == "fail" for r in results))
+        if self.summary_dlg is not None:
+            self.summary_dlg.close()
+        self.summary_dlg = BatchSummaryDialog(self, results, total)
+        return self.summary_dlg
+
+    # ---- 篩選、排序、分組、排版 ----
+    def _queue_layout(self):
+        if self._layout_job or self._closed:
+            return
+        if self.defer("layout", self._queue_layout):
+            return
+        self._layout_job = self.root.after(60, self._relayout_cols)
+
+    def _flush_recv(self, timer=False):
+        """背景收更新的進度（v0.19.0）：測試一秒印好幾百行，每一行都改卡片的字、重畫動態島，視窗就來不及捲動（2026-12-15 影片：捲動一頓一頓）。
+        所以每個軟體只留最後一行、最多 RECV_UI_MS 更新一次；字沒變就不動畫面。"""
+        if timer:
+            self._recv_job = None
+        elif self._recv_job is not None:
+            return                                         # 已經排了一次：到時間一起更新
+        wait = self.RECV_UI_MS / 1000 - (time.monotonic() - self._recv_last)
+        if wait > 0 and self._recv_pending:
+            self._recv_job = True                          # 排的時候先佔位（_later 是一次性的）
+            self._later(int(wait * 1000) + 1, lambda: self._flush_recv(timer=True))
+            return
+        pending, self._recv_pending = self._recv_pending, {}
+        if not pending:
+            return
+        self._recv_last = time.monotonic()
+        island = False
+        for card, text in pending.items():
+            try:
+                if not (card.winfo_exists() and card.busy):
+                    continue
+            except tk.TclError:
+                continue
+            text = text.strip()
+            if text == card.recv_line:
+                continue
+            card.recv_line = text
+            card.update_btn_progress()                      # 「收更新」那顆自己顯示 3/4（v0.15.0）
+            act = "收更新：" + text[:60]
+            if act != card.activity:
+                card.activity, island = act, True
+            left = card.receive_left()                      # 大約還要多久（v0.16.0，最近 5 次的中位數）
+            card.say("背景收更新：" + text[:120] + (f"　·　{left}" if left else ""))
+        self.update_tray_tip()                              # 一樣的字 tray 自己不送（v0.14.0）
+        if island:
+            self.island_changed()
+
+    def start_receive(self, card, from_queue=False, probe=None, by_ai=False):
+        pend = card.v.get("pending") or {}
+        aid = card.app["id"]
+        bg, why_not = self.hub.receive_in_background(aid, confirmed=not by_ai)
+        how = ("會在背景收（不開視窗；和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈），"
+               "進度寫在卡片上，跑完跳通知。" if bg else
+               "會開一個新視窗跑收更新（和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈）。"
+               + (f"\n（{why_not}）" if why_not and sys.platform.startswith("win") else ""))
+        if pend.get("ci_state") == "no_cloud":     # v0.29.0：先講清楚這一版會怎麼收，視窗才不會突然跳出來
+            lo, hi, _b = card.v.get("receive_time") or (None, None, "")
+            how += ("\n\n這一版沒有跑雲端測試：收更新會開視窗、在這台電腦跑完整測試"
+                    + (f"（{estimate.fmt_range(lo, hi)}）" if lo is not None else "（Tallomi 約 20 分鐘）")
+                    + "，開始前要你在視窗裡按 Y。")
+        if not messagebox.askokcancel(self.hub.name, f"收 {card.app['name']} v{pend.get('version')}？\n" + how,
+                                      parent=self.root):
+            return
+        if from_queue and self.notice_state and self.notice_state.get("queue"):
+            self.set_notice(None)
+
+        def after_probe(card, online, _err):
+            if online:
+                self._run_receive(card, by_ai=by_ai)
+                return
+            # 沒有網路：收更新要連 GitHub，先排隊（v0.6.0）
+            if messagebox.askyesno(self.hub.name, f"現在連不上網路，收不了 {card.app['name']}。\n\n"
+                                   "要先排隊嗎？連上網路後打開 Yeep Hub（或按「檢查更新」），上面會提醒你一鍵收。\n"
+                                   "（不會在背景自己收：發佈前一定要你自己確認。）", parent=self.root):
+                self.hub.queue_receive(aid, pend.get("version"))
+                card.say("已排隊：連上網路後會提醒你")
+                self.after_change(card)
+
+        self.run_bg(card, lambda: self.hub.online(probe), after_probe, "先看看連不連得上網路…")
+
+    def _run_receive(self, card, batch=False, by_ai=False):
+        pend = card.v.get("pending") or {}
+
+        def done(card, res, err):
+            card.bg_receiving = False
+            card.recv_line = ""
+            card.recv_t0 = None
+            self.update_tray_tip()
+            if err:
+                card.say(f"收更新沒有完成：{err}", error=True)
+            else:
+                ok, secs = res
+                why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
+                left = ("　（收更新視窗還開著，看完可以關掉）" if card.app["id"] in self.hub.window_left else "")
+                card.say((f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
+                          else f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
+                          + ("　（按「看紀錄」看最後幾行）" if why else "")) + left, error=not ok)
+                if self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
+                    self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
+                                + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),
+                                app=card.app["id"], open_log=not ok)
+                self.hub.unqueue_receive(card.app["id"])
+            self.after_change(card)
+            self.check_queue()
+            if batch:
+                ok = bool(not err and res and res[0])
+                why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
+                self._batch_results.append({
+                    "app": card.app["id"], "name": card.app["name"], "state": "ok" if ok else "fail",
+                    "version": pend.get("version"), "secs": (res[1] if res else None),
+                    "text": (f"沒有完成：{err}" if err else why.get("title") or "沒有發佈"),
+                    "next": why.get("next", "")})
+                self._batch_done(card, ok)
+            else:
+                self._chain_next(not err and res and res[0])
+
+        aid = card.app["id"]
+        bg, _why = self.hub.receive_in_background(aid, confirmed=not by_ai)
+        on_line = (lambda text: self.q.put(("recvline", card, text))) if bg else None
+        kw = {"auto_close": True} if batch else {}
+        if bg:
+            kw.update(background=True, on_line=on_line)
+        if not by_ai:
+            kw["confirmed"] = True          # 你在 Yeep Hub 按了確定（或「一個一個收」的開始）：收更新程式不用再問（v0.13.0）
+        card.bg_receiving = bool(bg)
+        card.recv_t0 = time.time()
+        self.run_bg(card, lambda: self.hub.receive(aid, **kw), done,
+                    "在背景收更新…（不開視窗，跑完跳通知）" if bg else "收更新視窗執行中…（跑完會自動更新這張卡片）")

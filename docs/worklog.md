@@ -18,6 +18,13 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
+## v0.36.0（2026-12-22）— HubWindow 再拆出三個 mixin 檔（功能不變）｜狀態：已推 pending
+
+- 清單的第 2 條。照方法名字分三組搬出去（96 個方法、約 1,150 行），程式碼原封不動；`gui.py` 4,500 → 3,284 行。
+  `HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin)`；三個 mixin 都不用 gui.py 裡的名字（AST 檢查過）。
+- 原有測試一行都沒改、全過；`tests/test_gui_split.py` 多檢查：mixin 只能 import 下層、同一個方法不能在兩個地方都有。
+- **給其他對話**：收更新相關的方法在 `gui_win_receive.py`，通知／背景／自動更新在 `gui_win_background.py`，選單／設定在 `gui_win_menu.py`，其餘在 `gui.py`。
+
 ## v0.35.0（2026-12-22）— 設定分頁、第一次使用引導、網站複製網址／分享｜狀態：已推 pending
 
 - 使用者 17:01 貼回清單。做了 3（設定分頁）、4（第一次使用）、6（複製網址、分享）。

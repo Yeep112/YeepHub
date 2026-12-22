@@ -361,7 +361,10 @@
   **只能往左 import**（`tests/test_gui_split.py` 檢查）；小視窗、卡片要用主視窗的東西一律走 `win`／`self.win`。
   對外照舊 `from yeephub import gui`：gui.py 用 `import *` 把名字全部帶進來（每個檔的 `__all__` 要列出新加的最上層名字，底線開頭的也要），
   `patch.object(gui, "名字")` 會同步到各個檔（gui.py 最下面的 `_Facade`）。新的小視窗放 gui_dialogs、新的小元件放 gui_base；
-  還沒拆的：HubWindow（約 3,900 行）之後照主題拆成 mixin。
+  **HubWindow 的三個 mixin**（v0.36.0）：`gui_win_receive.py`（ReceiveMixin：收更新、一個一個收、排隊、互相提醒）、
+  `gui_win_background.py`（BackgroundMixin：右下角圖示、通知、自動檢查、新版通知、自動更新、關掉時更新）、
+  `gui_win_menu.py`（MenuMixin：「⋯」選單、設定開關、外觀、專注／展示、設定備份、第一次使用）。它們只 import base／dialogs／cards、彼此不 import；
+  方法裡照舊用 `self.…`。**同一個方法只能在一個地方**（測試會檢查）；新方法照主題放，拿不準就放 gui.py 的 HubWindow。
 - `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它；`procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
 - `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
 - `localapps.py` yeep.json；`plugins.py` 外掛；`status.py` 即時數據；`portable.py` 整包搬家；`docs/integration.md` 給軟體作者看的格式說明。

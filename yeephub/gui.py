@@ -44,14 +44,18 @@ from . import gui_base, gui_cards, gui_dialogs  # noqa: E402
 from .gui_base import *  # noqa: E402,F401,F403
 from .gui_dialogs import *  # noqa: E402,F401,F403
 from .gui_cards import *  # noqa: E402,F401,F403
+from . import gui_win_background, gui_win_menu, gui_win_receive  # noqa: E402
+from .gui_win_receive import ReceiveMixin  # noqa: E402
+from .gui_win_background import BackgroundMixin  # noqa: E402
+from .gui_win_menu import MenuMixin  # noqa: E402
 
-_PARTS = (gui_base, gui_dialogs, gui_cards)
+_PARTS = (gui_base, gui_dialogs, gui_cards, gui_win_receive, gui_win_background, gui_win_menu)
 
 
 # ---------------------------------------------------------------------------
 # 主視窗
 # ---------------------------------------------------------------------------
-class HubWindow:
+class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin):
     FILTERS = [("all", "全部"), ("update", "有新版"), ("receive", "等你收"), ("installed", "已安裝"),
                ("missing", "還沒裝")]
 
@@ -410,22 +414,6 @@ class HubWindow:
         self.build()
         return True
 
-    def view_mode(self):
-        return "list" if self.list_mode else "compact" if self.compact else "normal"
-
-    def set_view_mode(self, mode):
-        """排法三段：卡片、精簡、列表（一行一個）。"""
-        if mode not in dict(self.VIEW_MODES):
-            return
-        self.list_mode, self.compact = mode == "list", mode != "normal"
-        self.hub.ui_set("compact", mode != "normal")
-        self.hub.ui_set("list", mode == "list")
-        self._hdr_labels()
-        self._cols = None
-        self.layout()
-        for card in self.cards.values():
-            card.refresh(self.hub.view(card.app))
-
     def _view_text(self):
         """按鈕上寫的是「按下去會變成什麼」。"""
         keys = [k for k, _n in self.VIEW_MODES]
@@ -449,22 +437,6 @@ class HubWindow:
     def motion_ok(self):
         """動畫可以跑嗎：「減少動畫」打勾、閒置休眠、專注模式時都不跑。"""
         return not (self.hub.ui_get("reduce_motion", False) or self.sleeping or self.focus_active() or self._closed)
-
-    def toggle_motion(self):
-        on = not self.hub.ui_get("reduce_motion", False)
-        self.hub.ui_set("reduce_motion", on)
-        if on:
-            self._stop_header_anim()
-            for card in self.cards.values():
-                if card._anim is not None:
-                    card._anim.stop()
-                    card._anim = None
-        else:
-            self._draw_header()
-            for card in self.cards.values():
-                card.queue_fit()
-        self.show_flash("減少動畫：會動的圖片、卡片淡入都先停" if on else "動畫恢復", force=True)
-        return on
 
     HDR_LABELS = (("check_btn", "⟳ 檢查更新", "⟳"), ("looks_btn", "✿ 外觀", "✿"), ("more_btn", "⋯", "⋯"))
 
@@ -492,70 +464,6 @@ class HubWindow:
     # ---- 收更新排時間（v0.16.0，「今晚 23:00 開始一個一個收」）：到時間只提醒，等你按開始 ----
     REMIND_LATE_S = 12 * 3600          # Yeep Hub 那時候沒開：12 小時內打開還會提醒，太久就算了
 
-    def receive_remind_at(self):
-        try:
-            return float(self.hub.ui_get("receive_remind_at") or 0) or None
-        except (TypeError, ValueError):
-            return None
-
-    def set_receive_remind(self, at):
-        self.hub.ui_set("receive_remind_at", at)
-        self.schedule_receive_remind()
-        if at:
-            self.show_flash(time.strftime("%m/%d %H:%M", time.localtime(at)) + " 提醒你收更新（到時間只提醒，按開始才收）",
-                            force=True)
-        else:
-            self.show_flash("收更新的提醒取消了", force=True)
-
-    def ask_receive_remind(self, answer=None, now=None):
-        text = ask_text(self, "幾點提醒你收更新？", "例如 23:00（今天已經過了就是明天）。到時間 Yeep Hub 只會提醒你、"
-                                               "打開「收更新」讓你勾，按「開始」才收；不會自己收、不會自己發佈。",
-                        "23:00", max_len=8, answer=answer)
-        hhmm = parse_hhmm(text) if text else None
-        if not hhmm:
-            if text and answer is None:          # 測試直接給答案時不跳視窗
-                messagebox.showinfo(self.hub.name, f"看不懂「{text}」：請寫成 23:00 這樣", parent=self.root)
-            return None
-        at = next_time(hhmm, now)
-        self.set_receive_remind(at)
-        return at
-
-    def schedule_receive_remind(self, now=None):
-        """排一次 after 到提醒的時間（不輪詢）。已經過了：12 小時內就馬上提醒，太久就清掉。"""
-        job = getattr(self, "_remind_job", None)
-        if job is not None:
-            try:
-                self.root.after_cancel(job)
-            except tk.TclError:
-                pass
-            self._remind_job = None
-        at = self.receive_remind_at()
-        if not at or self._closed or not self.hub.owner_mode:
-            return None
-        left = at - (now or time.time())
-        if left <= -self.REMIND_LATE_S:
-            self.hub.ui_set("receive_remind_at", None)
-            return None
-        self._remind_job = self.root.after(int(max(0, left) * 1000), self.receive_remind)
-        return max(0, left)
-
-    def receive_remind(self):
-        self._remind_job = None
-        self.hub.ui_set("receive_remind_at", None)
-        n = self.pending_count()
-        if not n:
-            self.show_flash("到了排好的收更新時間，但現在沒有等你收的版本", force=True)
-            return False
-        text = f"到了排好的收更新時間：{n} 個等你收。"
-        self.set_notice(text, [("開始收…", lambda: (self.set_notice(None), self.show_window(),
-                                                 self.open_receive_batch()), "owner"),
-                               ("晚 1 小時", lambda: (self.set_notice(None),
-                                                    self.set_receive_remind(time.time() + 3600)), "secondary"),
-                               ("不用", lambda: self.set_notice(None), "ghost")])
-        if self.hidden():
-            self.notify("收更新", text + "點這裡打開 Yeep Hub")
-        return True
-
     def pending_count(self):
         """等你收的有幾個（看卡片上現成的資料，不另外查）。"""
         return sum(1 for c in self.cards.values() if c.v and has_pending(c.v))
@@ -582,18 +490,6 @@ class HubWindow:
         s.configure("Hub.Vertical.TScrollbar", troughcolor=t["bg"], background=t["surface2"], bordercolor=t["bg"],
                     arrowcolor=t["muted"], lightcolor=t["surface2"], darkcolor=t["surface2"])
         s.map("Hub.Vertical.TScrollbar", background=[("active", t["border"])])
-
-    # ---- 標題列 ----
-    def _queue_header(self):
-        if self._closed:
-            return
-        if self.resizing:
-            self._stretch_header()           # 拖曳中：漸層先拉長蓋滿，停下來再整個重畫
-            self.defer("header", self._queue_header)
-            return
-        if self._header_job:
-            return
-        self._header_job = self.root.after(30, self._header_tick)
 
     def _header_tick(self):
         self._header_job = None
@@ -881,21 +777,6 @@ class HubWindow:
         finally:
             m.grab_release()
 
-    def toggle_share_look(self):
-        on = self.hub.set_share_look(not self.hub.share_look_on(), dark=self.theme == "dark")
-        self.show_flash("LowTempAnalysis、Magic Tool 下次回到前面時跟著 Yeep Hub 的外觀" if on
-                        else "其他軟體回到自己的外觀設定")
-        return on
-
-    def set_share_font(self, val):
-        if self.hub.set_share_font(val, dark=self.theme == "dark"):
-            name = dict(self.hub.FONT_CHOICES).get(val, "")
-            self.show_flash(f"其他軟體的字大小：{name}")
-
-    def toggle_shelf(self, key):
-        self.hub.ui_set(key, not self.hub.ui_get(key, True))
-        self.draw_dock()
-
     def rebuild(self):
         """改名、換圖示之後整個畫面重畫（卡片、常用列、指令面板都用新的名字）。"""
         self.img = Images()
@@ -903,28 +784,6 @@ class HubWindow:
 
     # ---- 專注模式（v0.6.0）：動態島不跳提示、「有新版」列收起來、卡片上的更新說明只留一行 ----
     FOCUS_CHOICES = ((1, "1 小時"), (2, "2 小時"), (4, "4 小時"), (None, "到我關掉為止"))
-
-    def focus_active(self):
-        return self.hub.focus_until() is not None
-
-    def focus_text(self):
-        until = self.hub.focus_until()
-        if until is None:
-            return ""
-        if until < 0:
-            return "專注中"
-        return f"專注到 {time.strftime('%H:%M', time.localtime(until))}"
-
-    def focus_on(self, hours=None):
-        self.hub.focus_on(hours)
-        self.flash = None
-        self._schedule_focus_end()
-        self._after_focus_change()
-
-    def focus_off(self):
-        self.hub.focus_off()
-        self._schedule_focus_end()
-        self._after_focus_change()
 
     def _after_focus_change(self):
         for card in self.cards.values():
@@ -956,62 +815,6 @@ class HubWindow:
             self.show_flash("專注時間到了：有新版的提醒恢復了")
         else:
             self._schedule_focus_end()
-
-    # ---- 「⋯」設定選單 ----
-    def settings_items(self):
-        """標題列「⋯」的項目：[(文字, 動作)]，None 是分隔線；("sub", 文字, [項目]) 是子選單。"""
-        focus = [(f"專注 {name}" if h else "專注（到我關掉為止）", lambda h=h: self.focus_on(h))
-                 for h, name in self.FOCUS_CHOICES]
-        if self.focus_active():
-            focus = [("結束專注", self.focus_off), None] + focus
-        data_on = bool(self.hub.ui_get("card_data", True))
-        from . import portable
-        move = [("改回放在這台電腦…", self.on_leave_portable)] if portable.is_portable() else \
-            [("把資料放進 Yeep Hub 資料夾（整個資料夾帶著走）…", self.on_make_portable)]
-        move += [None, ("匯出設定…（換電腦用）", self.on_export), ("匯入設定…", self.on_import)]
-        return [("sub", "專注模式" + ("（" + self.focus_text() + "）" if self.focus_active() else ""), focus),
-                ("迷你列（貼在螢幕邊緣）", self.open_minibar),
-                None,
-                ("加入既有資料夾…（yeep.json）", self.on_add_folder),
-                ("外掛…", self.open_plugins),
-                ("隱藏卡片上的即時數據" if data_on else "顯示卡片上的即時數據", self.toggle_all_card_data),
-                (("✓ " if self.hub.present else "　") + "展示模式（投影、給別人看：藏起路徑、即時數據、擁有者按鈕）",
-                 self.toggle_present),
-                None,
-                ("這週小結（收了哪些版本、打開了哪些軟體）", self.open_activity),
-                ("動態（所有軟體發生過的事）", self.open_activity),
-                ("體檢", self.open_health),
-            ] + ([("收更新前檢查（GitHub ＋ 這台電腦）", self.open_receive_check)] if self.hub.show_owner else []) + [
-                ("整理空間（清掉更新用完的暫存）", self.do_housekeep),
-                None,
-                ("sub", "整包搬家、設定備份", move),
-                ("版本紀錄", self.open_versions),
-                ("打開 Yeep Hub 的資料夾", lambda: open_path(self.hub.data_dir)),
-                ("說明：yeep.json、即時數據、外掛", self.open_dev_help),
-                None,
-                ("sub", "按 ✕ 的時候", [(("● " if self.close_mode() == k else "○ ") + text.replace("按 ✕：", ""),
-                                       lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES
-                                      if k != "tray" or self.tray_ok()]),
-                (("✓ " if _autostart_on() else "　") + "開機時在背景開 Yeep Hub" + _autostart_note(self.hub),
-                 self.toggle_autostart),
-                (("✓ " if self.hub.ui_get("autostart_delay", True) else "　") + "　開機後等 1 分半再開（不跟其他開機程式搶）",
-                 self.toggle_autostart_delay),
-                ("sub", "自動檢查更新（" + self.check_label(self.check_every()) + "）",
-                 [(("● " if self.check_every() == k else "○ ") + self.check_label(k), lambda k=k: self.set_check_every(k))
-                  for k, _text in self.CHECK_CHOICES]
-                 + [None, (f"改每天檢查的時間（現在 {self.check_time()}）…", self.ask_check_time)]),
-                ("sub", "新版一發佈就通知（" + self.quick_label() + "）",
-                 [(("● " if self.hub.quick_on() and self.hub.quick_every() == k else "○ ") + text, lambda k=k: self.set_quick_every(k))
-                  for k, text in self.hub.QUICK_CHOICES]
-                 + [(("● " if not self.hub.quick_on() else "○ ") + "不要（照「自動檢查更新」的時間查）", lambda: self.set_quick_every("off")),
-                    None, ("　用電池時自動放慢（2 倍、至少 5 分鐘）", None)]),
-                (("✓ " if self.hub.auto_update_on() else "　") + "發佈後自動更新（不用按；開著的等你關掉時裝）", self.toggle_auto_update),
-                (("✓ " if self.hub.ui_get("receive_bg", True) else "　") + "收更新在背景跑（不開視窗；要按 Y 的照舊開）",
-                 lambda: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
-                (("✓ " if self.hub.ui_get("ai_auto", False) else "　") + "AI 連線跟著 Yeep Hub 一起開", self.toggle_ai_auto),
-                (("✓ " if self.hub.ui_get("reduce_motion", False) else "　") + "減少動畫", self.toggle_motion),
-                ("設定…（用開關看全部）", self.open_settings),
-                ("結束 Yeep Hub", self.quit_app)]
 
     # ---- v0.7.0：yeep.json、外掛、即時數據、動態、體檢、迷你列、整包搬家、閒置休眠 ----
     DEV_HELP = "https://github.com/Yeep112/YeepHub/blob/main/docs/integration.md"
@@ -1059,12 +862,6 @@ class HubWindow:
         open_path(path)
         return True
 
-    def toggle_card_data(self, aid, show):
-        self.hub.hide_card_data(aid, not show)
-        card = self.cards.get(aid)
-        if card is not None:
-            self.after_change(card)
-
     # ---- 截圖捲進畫面才讀（v0.26.0） ----
     def shot_in_view(self, card):
         """這張卡片在畫面上（或差半個畫面就到）嗎？量不出來的時候當作在（直接讀圖，不會少）。"""
@@ -1103,19 +900,6 @@ class HubWindow:
                     card.fit()
             except tk.TclError:
                 continue
-
-    def toggle_present(self):
-        """展示模式（v0.26.0，改善建議「整合：展示模式」）：投影或給別人看時，卡片只寫資料夾名稱（不寫整條路徑）、
-        不顯示即時數據（例如 Tallomi 的金額）、不顯示擁有者的收更新按鈕和待收的版本。只改畫面，背景的檢查照常。"""
-        on = not self.hub.present
-        self.hub.ui_set("present", on)
-        self.build()
-        self.show_flash("展示模式：路徑、即時數據、擁有者按鈕都藏起來了（標題旁的「展示模式 ✕」按一下結束）" if on
-                        else "結束展示模式")
-
-    def toggle_all_card_data(self):
-        self.hub.ui_set("card_data", not self.hub.ui_get("card_data", True))
-        self.refresh_cards()
 
     def on_add_folder(self, path=None):
         path = path or filedialog.askdirectory(title="選一個資料夾（裡面有 yeep.json，或是已經裝好的 Yeep 軟體）",
@@ -1184,71 +968,11 @@ class HubWindow:
             saved[key] = geo
             self.hub.ui_set("dlg_geo", saved)
 
-    def should_welcome(self):
-        """要不要跳「第一次用 Yeep Hub」（v0.35.0）：不是擁有者的電腦、沒看過、而且一個軟體都還沒裝。"""
-        if self.hub.owner_mode or getattr(self.hub, "demo_root", None) or self.hub.ui_get("welcomed", False):
-            return False
-        return not any((c.v or {}).get("is_installed") for c in self.cards.values() if c.app.get("role") != "hub")
-
-    def open_welcome(self):
-        if getattr(self, "welcome_dlg", None) is not None:
-            self.welcome_dlg.top.lift()
-            return self.welcome_dlg
-        self.welcome_dlg = WelcomeDialog(self)
-        return self.welcome_dlg
-
-    def maybe_welcome(self):
-        if self._closed or self.hidden() or not self.should_welcome():
-            return None
-        return self.open_welcome()
-
-    def open_settings(self):
-        if getattr(self, "settings_dlg", None) is not None:
-            self.settings_dlg.top.lift()
-            return self.settings_dlg
-        self.settings_dlg = SettingsDialog(self)
-        return self.settings_dlg
-
-    def switch_rows(self):
-        """設定視窗的開關：[(key, 標題, 說明, 現在開著嗎, 切換的函式)]。和「⋯」裡打勾的是同一批設定。"""
-        hub = self.hub
-        return [
-            ("autostart", "開機時在背景開 Yeep Hub", "開好就藏在右下角。" + _autostart_note(hub), _autostart_on(),
-             lambda on: (self.toggle_autostart(), _autostart_on())[1]),
-            ("autostart_delay", "開機後等 1 分半再開", "不跟其他開機程式搶。", bool(hub.ui_get("autostart_delay", True)),
-             lambda on: self.toggle_autostart_delay()),
-            ("quick_check", "新版一發佈就通知", "開著（包括藏在背景）時每 1／2／5 分鐘看一下 GitHub 有沒有新的發佈（間隔在「⋯」選，用電池時自動放慢），"
-             "有就馬上檢查、通知你（只讀分支清單，很省）。", hub.quick_on(), lambda on: self.toggle_quick()),
-            ("auto_update", "發佈後自動更新", "有新版就自己下載、驗證、裝好（不用按「更新」）；開著的軟體等你關掉時才裝，不會替你關掉。",
-             hub.auto_update_on(), lambda on: self.toggle_auto_update()),
-            ("receive_bg", "收更新在背景跑", "不開視窗；要你按 Y 的照舊開視窗。", bool(hub.ui_get("receive_bg", True)),
-             lambda on: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
-            ("ai_auto", "AI 連線跟著 Yeep Hub 一起開", "只連這台電腦。", bool(hub.ui_get("ai_auto", False)),
-             lambda on: (self.toggle_ai_auto(), bool(hub.ui_get("ai_auto", False)))[1]),
-            ("share_look", "其他軟體跟著 Yeep Hub 的外觀", "LowTempAnalysis、Magic Tool 的深色／淺色、字大小跟這裡一樣（字大小在「外觀」選）。",
-             self.hub.share_look_on(), lambda on: self.toggle_share_look()),
-            ("reduce_motion", "減少動畫", "會動的圖片、卡片淡入都先停；舊電腦比較不卡。",
-             bool(hub.ui_get("reduce_motion", False)), lambda on: self.toggle_motion()),
-            ("shelf_updates", "上面顯示「有新版」列", "", bool(hub.ui_get("shelf_updates", True)),
-             lambda on: (self.toggle_shelf("shelf_updates"), bool(hub.ui_get("shelf_updates", True)))[1]),
-            ("shelf_recent", "上面顯示「最近開過」列", "", bool(hub.ui_get("shelf_recent", True)),
-             lambda on: (self.toggle_shelf("shelf_recent"), bool(hub.ui_get("shelf_recent", True)))[1]),
-        ]
-
     def open_health(self):
         if getattr(self, "health_dlg", None) is not None:
             self.health_dlg.close()
         self.health_dlg = HealthDialog(self)
         return self.health_dlg
-
-    def open_receive_check(self):
-        """收更新前檢查（v0.9.1，擁有者）：GitHub ＋ 這台電腦，和 Claude 跑的 tools/check_receive.py 同一套判斷。"""
-        if not self.hub.show_owner:
-            return None
-        if getattr(self, "check_dlg", None) is not None:
-            self.check_dlg.close()
-        self.check_dlg = ReceiveCheckDialog(self)
-        return self.check_dlg
 
     def open_minibar(self):
         if getattr(self, "minibar", None) is not None:
@@ -1325,11 +1049,6 @@ class HubWindow:
         if not self._data_job and not self._closed:
             self._data_job = self.root.after(300, self._data_tick)
 
-    def on_focus_out(self, e=None):
-        if (e is not None and e.widget is not self.root) or self._closed or self._idle_job:
-            return
-        self._idle_job = self.root.after(self.IDLE_MS, self.sleep)
-
     def sleep(self):
         self._idle_job = None
         if self._closed:
@@ -1380,18 +1099,6 @@ class HubWindow:
 
     MARK_WATCH_MS = 10000
 
-    def watch_receiving(self):
-        """另一邊正在收更新：10 秒後再看一次紀錄檔（只讀這台電腦的一個小檔，不連網）；收完那次會重畫卡片、說一聲，然後就不再看。
-        沒有人在收就什麼都不排（不常駐、不輪詢）。"""
-        if self._mark_job or self._closed or not self.hub.owner_mode:
-            return
-        if self.hub.receiving_now():
-            self._mark_job = self.root.after(self.MARK_WATCH_MS, self._mark_tick)
-
-    def _mark_tick(self):
-        self._mark_job = None
-        self.refresh_data()
-
     def on_settings(self):
         m = tk.Menu(self.root, tearoff=0)
         self._fill_menu(m, self.settings_items())
@@ -1399,19 +1106,6 @@ class HubWindow:
             m.tk_popup(self.more_btn.winfo_rootx(), self.more_btn.winfo_rooty() + self.more_btn.winfo_height())
         finally:
             m.grab_release()
-
-    def _fill_menu(self, m, items):
-        for it in items:
-            if it is None:
-                m.add_separator()
-            elif it[0] == "sub":
-                sub = tk.Menu(m, tearoff=0)
-                self._fill_menu(sub, it[2])
-                m.add_cascade(label=it[1], menu=sub)
-            elif it[1] is None:                       # 只是說明（v0.22.0）：灰字、按不了
-                m.add_command(label=it[0], state="disabled")
-            else:
-                m.add_command(label=it[0], command=it[1])
 
     # ---- 整理空間（v0.6.0）----
     def do_housekeep(self, auto=False):
@@ -1436,166 +1130,8 @@ class HubWindow:
 
         self.run_bg(None, self.hub.housekeep, done)
 
-    def backup_text(self):
-        """整理空間、設定視窗用：留著的備份各佔多少（v0.16.0）。"""
-        rows = self.hub.backup_summary()
-        keep = self.hub.inst.keep_count()
-        if not rows:
-            return f"還沒有備份（更新後會留最近 {keep} 版，還原用）。"
-        parts = [f"{name} {n} 版 {estimate.fmt_bytes(b)}" for name, n, b, _v in rows[:6]]
-        total = sum(r[2] for r in rows)
-        return (f"留著的備份（最多 {keep} 版，還原用）：" + "、".join(parts) + ("…" if len(rows) > 6 else "")
-                + f"，一共 {estimate.fmt_bytes(total)}。")
-
-    def set_rollback_keep(self, n):
-        freed = self.hub.set_rollback_keep(n)
-        self.show_flash(f"更新後留最近 {self.hub.inst.keep_count()} 版"
-                        + (f"，丟掉多的備份空出 {estimate.fmt_bytes(freed)}" if freed else ""), force=True)
-        for card in self.cards.values():
-            card.refresh(self.hub.view(card.app))
-        return freed
-
-    # ---- 設定備份（v0.6.0）----
-    def on_export(self):
-        from . import prefs
-        path = filedialog.asksaveasfilename(title="匯出 Yeep Hub 的設定", defaultextension=".json",
-                                            initialfile=f"YeepHub 設定 {time.strftime('%Y%m%d')}.yeephub.json",
-                                            filetypes=[("Yeep Hub 設定", "*.json"), ("全部檔案", "*.*")])
-        if not path:
-            return None
-        try:
-            res = prefs.export(self.hub, path)
-        except Exception as e:  # noqa: BLE001
-            messagebox.showwarning(self.hub.name, f"沒有匯出：{e}", parent=self.root)
-            return None
-        msg = f"已匯出到：\n{path}\n\n裡面有釘選、外觀、排序、自己取的名字和圖片、啟動參數。換電腦時按「⋯」→「匯入設定」。"
-        if res["skipped"]:
-            msg += "\n\n" + "\n".join(res["skipped"])
-        messagebox.showinfo(self.hub.name, msg, parent=self.root)
-        return res
-
-    def on_import(self, path=None):
-        from . import prefs
-        path = path or filedialog.askopenfilename(title="匯入 Yeep Hub 的設定",
-                                                  filetypes=[("Yeep Hub 設定", "*.json"), ("全部檔案", "*.*")])
-        if not path:
-            return None
-        try:
-            res = prefs.import_(self.hub, path)
-        except prefs.PrefsError as e:
-            messagebox.showwarning(self.hub.name, str(e), parent=self.root)
-            return None
-        self._load_view_prefs()
-        self.sort = self.hub.ui_get("sort", "used")
-        self.pins = self.hub.pins()
-        self.rebuild()
-        lines = ["已匯入" + (f"（{res['from']} 匯出的）" if res["from"] else "") + "："] + \
-                ["・" + x for x in res["done"] or ["沒有可以匯入的東西"]]
-        if res["skipped"]:
-            lines += ["", "跳過："] + ["・" + x for x in res["skipped"]]
-        self.set_notice("\n".join(lines), [("知道了", lambda: self.set_notice(None), "secondary")])
-        return res
-
     # ---- 設定同步資料夾（v0.25.0）----
     SYNC_EVERY_MS = 20 * 60 * 1000
-
-    def sync_text(self):
-        from . import prefs
-        d = prefs.sync_dir(self.hub)
-        if not d:
-            return ("沒有設定：設定只存在這台電腦。選一個會同步的資料夾（例如 Synology Drive），"
-                    "Yeep Hub 會把釘選、外觀、排序、名字和圖片存在那裡，另一台電腦打開時問你要不要套用。沒網路時照樣存在本機。")
-        if not os.path.isdir(d):
-            return f"{d}\n找不到這個資料夾（隨身碟沒插、或同步軟體還沒建好）：先不存，找到了再存。"
-        return f"{d}\n每 20 分鐘和結束 Yeep Hub 時存一次（設定沒變就不寫）。不放安裝資料夾、AI 權限、擁有者的東西。"
-
-    def choose_sync_dir(self):
-        d = filedialog.askdirectory(title="設定要同步到哪個資料夾", parent=self.root)
-        if d:
-            return self.set_sync_dir(d)
-        return None
-
-    def set_sync_dir(self, d):
-        from . import prefs
-        inc = prefs.set_sync_dir(self.hub, d)
-        if not d:
-            self.show_flash("設定不同步了：只存在這台電腦", force=True)
-            return None
-        if inc:
-            self.ask_sync(inc)
-        else:
-            self.sync_now()
-        self.schedule_sync()
-        return inc
-
-    def sync_now(self, quiet=False):
-        from . import prefs
-        try:
-            res = prefs.sync_save(self.hub)
-        except Exception:  # noqa: BLE001 — 存不了不能讓畫面壞掉
-            res = "error"
-        if not quiet:
-            msg = {"saved": "設定存到同步資料夾了", "same": "同步資料夾裡已經是一樣的設定",
-                   "missing": "找不到同步資料夾：先不存", "error": "同步資料夾寫不進去",
-                   "waiting": "另一台電腦存了不一樣的設定，先決定要不要套用"}.get(res)
-            if msg:
-                self.show_flash(msg, force=True)
-        if res == "waiting" and not quiet:
-            from . import prefs as P
-            inc = P.sync_incoming(self.hub)
-            if inc:
-                self.ask_sync(inc)
-        return res
-
-    def ask_sync(self, inc):
-        """另一台電腦存了不一樣的設定：問要不要套用（不問不會蓋掉任何一邊）。"""
-        from . import prefs
-
-        def apply():
-            self.set_notice(None)
-            res = self.on_import(inc["path"])
-            if res is not None:
-                prefs.sync_seen(self.hub, inc["digest"])
-
-        def keep():
-            self.set_notice(None)
-            prefs.sync_seen(self.hub, inc["digest"])
-            self.sync_now()
-
-        self.set_notice(f"{inc['machine']} 在 {inc['at'][5:16] if inc.get('at') else '之前'} 把不一樣的設定存到同步資料夾了"
-                        f"（釘選、外觀、排序、名字、圖片）：要套用到這台嗎？",
-                        [("套用", apply, "primary"), ("不要，用這台的", keep, "secondary")])
-
-    def sync_check(self):
-        """打開 Yeep Hub 時：同步資料夾裡有別台存的就問；沒有就把這台的存上去。"""
-        from . import prefs
-        if not prefs.sync_dir(self.hub):
-            return None
-        try:
-            inc = prefs.sync_incoming(self.hub)
-        except Exception:  # noqa: BLE001
-            inc = None
-        if inc:
-            self.ask_sync(inc)
-        else:
-            self.sync_now(quiet=True)
-        self.schedule_sync()
-        return inc
-
-    def schedule_sync(self):
-        if getattr(self, "_sync_job", None) is not None:
-            return
-
-        def tick():
-            self._sync_job = None
-            from . import prefs
-            if prefs.sync_dir(self.hub):
-                self.sync_now(quiet=True)
-                self.schedule_sync()
-        try:
-            self._sync_job = self.root.after(self.SYNC_EVERY_MS, tick)
-        except tk.TclError:
-            self._sync_job = None
 
     def health_issues(self, fresh=False):
         """體檢結果（篩選列常常重畫：3 秒內用同一份）。"""
@@ -1621,43 +1157,6 @@ class HubWindow:
             self.show_flash("；".join(x for x in ("上週回顧：" + text if text else "", waiting) if x), secs=10)
         return text
 
-    # ---- 一個一個收（v0.8.0）：還沒收的新版照卡片順序，收完一個問要不要收下一個 ----
-    def receive_cards(self):
-        """等你收的卡片：等最久的排前面（v0.10.0，免得某個軟體的 pending 一直卡著），一樣久的照畫面上的順序；
-        不是擁有者 → []。"""
-        if not self.hub.show_owner:
-            return []
-        order = [a["id"] for _g, _l, apps in self.groups()[0] for a in apps]
-        order += [aid for aid in self.cards if aid not in order]
-        cards = [self.cards[aid] for aid in order if aid in self.cards and has_pending(self.cards[aid].v)]
-        now = time.time()
-        return sorted(cards, key=lambda c: -(now - (c.v.get("pending_since") or now)))
-
-    def receive_text(self):
-        cards = self.receive_cards()
-        if not cards:
-            return ""
-        names = "、".join(f"{c.app['name']} v{(c.v.get('pending') or {}).get('version')}" for c in cards[:4])
-        return f"還有 {len(cards)} 個新版沒收：{names}" + ("…" if len(cards) > 4 else "")
-
-    def receive_next(self, chain=True):
-        """「一個一個收」：找第一個雲端測試過了、可以收的，捲過去、照常問你要不要收（一樣一次一個）。
-        回傳那張卡片；沒有可以收的回傳 None（雲端還沒過的會說原因）。"""
-        cards = self.receive_cards()
-        ready = [c for c in cards if c.v.get("can_receive") and not c.busy]
-        if not ready:
-            if cards:
-                c = cards[0]
-                self.show_flash(f"{c.app['name']} 還不能收：{c.v.get('receive_note') or '雲端測試還沒通過'}", force=True)
-            else:
-                self.show_flash("沒有等你收的新版", force=True)
-            return None
-        card = ready[0]
-        self._receive_chain = bool(chain)
-        self.jump_to(card.app["id"])
-        self.start_receive(card)
-        return card
-
     def _chain_next(self, ok):
         """收完一個：有發佈、還有下一個 → 再問一次（不會自己收）；沒發佈就停。"""
         if not getattr(self, "_receive_chain", False):
@@ -1677,91 +1176,6 @@ class HubWindow:
             self._batch_next()
         else:
             self.receive_next(chain=True)
-
-    # ---- 一次選好、照順序收（v0.9.0）：開始前勾一次，之後只在有一個沒發佈時停下來 ----
-    def open_receive_batch(self):
-        """「一個一個收」：先列出要收哪幾個、各要多久，勾好按一次開始。不是擁有者 → None。"""
-        if not self.hub.show_owner:
-            return None
-        if self.receive_dlg is not None:
-            self.receive_dlg.top.lift()
-            return self.receive_dlg
-        self.receive_dlg = ReceiveBatchDialog(self)
-        return self.receive_dlg
-
-    def start_batch(self, ids, probe=None):
-        """照順序收 ids（你在小視窗勾的；那一次就是確認）：一次一個，每個跑完視窗 20 秒自己關、接著下一個；
-        有一個沒發佈就停，後面的不收。先問一次有沒有網路。"""
-        ready = [aid for aid in ids if aid in self.cards and self.cards[aid].v.get("can_receive")
-                 and not self.cards[aid].busy]
-        if not ready:
-            return False
-        self._batch, self._batch_total, self._receive_chain = list(ready), len(ready), True
-        self._batch_results, self._batch_t0 = [], time.time()       # 跑完給總結（v0.10.0）
-
-        def after_probe(_card, online, _err):
-            if online:
-                self._batch_next()
-                return
-            self._batch, self._receive_chain, self._batch_results = [], False, []
-            self.show_flash("現在連不上網路，收不了：連上網路後再按一次「一個一個收」", force=True)
-        self.run_bg(None, lambda: self.hub.online(probe), after_probe)
-        return True
-
-    def _batch_next(self):
-        while self._batch:
-            aid = self._batch.pop(0)
-            card = self.cards.get(aid)
-            if card is None or not card.v.get("can_receive"):
-                if card is not None:
-                    self._batch_results.append({"app": aid, "name": card.app["name"], "state": "skip",
-                                                "version": (card.v.get("pending") or {}).get("version"),
-                                                "text": card.v.get("receive_note") or "現在收不了，跳過"})
-                continue
-            n = self._batch_total - len(self._batch)
-            self.jump_to(aid)
-            self.show_flash(f"收第 {n}／{self._batch_total} 個：{card.app['name']}", force=True)
-            self._run_receive(card, batch=True)
-            return card
-        self._receive_chain = False
-        self.show_flash(f"選的 {self._batch_total} 個都收好了", force=True)
-        self.batch_summary()
-        return None
-
-    def _batch_done(self, card, ok):
-        if not ok:
-            left = list(self._batch)
-            self._batch, self._receive_chain = [], False
-            for aid in left:
-                c = self.cards.get(aid)
-                self._batch_results.append({"app": aid, "name": c.app["name"] if c else aid, "state": "stop",
-                                            "version": ((c.v.get("pending") if c else None) or {}).get("version"),
-                                            "text": f"沒有收：{card.app['name']} 沒發佈，後面的先停下來"})
-            self.show_flash(f"{card.app['name']} 沒有發佈，" + (f"後面的 {len(left)} 個先不收" if left else "停下來了")
-                            + "：原因寫在那張卡片上", secs=12, force=True)
-            self.batch_summary()
-            return
-        if self._batch:
-            self._job_chain = self.root.after(800, self._chain_tick)
-        else:
-            self._receive_chain = False
-            self.show_flash(f"選的 {self._batch_total} 個都收好了", force=True)
-            self.batch_summary()
-
-    def batch_summary(self):
-        """「一個一個收」跑完（或中途停下來）：一個畫面看完哪幾個發佈了、哪個停在哪、花多久（v0.10.0）。"""
-        results = list(getattr(self, "_batch_results", None) or [])
-        self._batch_results = []
-        if not results:
-            return None
-        total = time.time() - (getattr(self, "_batch_t0", None) or time.time())
-        if self.hidden():                  # 整批在背景收完：只跳一個總結通知，點了打開 Yeep Hub（v0.14.0）
-            self.notify("一個一個收", batch_note(results, total), app=batch_note_app(results),
-                        open_log=any(r["state"] == "fail" for r in results))
-        if self.summary_dlg is not None:
-            self.summary_dlg.close()
-        self.summary_dlg = BatchSummaryDialog(self, results, total)
-        return self.summary_dlg
 
     def discover(self):
         def done(_c, added, err):
@@ -1793,15 +1207,6 @@ class HubWindow:
         self.set_notice(text, buttons)
         self.notice_state["queue"] = True
         return first
-
-    def set_theme(self, key):
-        if key not in THEMES and key != "auto":
-            return
-        self.theme_pref = key
-        self.theme = self.resolve_theme()
-        self.hub.ui_set("theme", key)
-        self.img = Images()
-        self.build()
 
     def picture(self, path):
         if not path or not os.path.isfile(path):
@@ -2169,14 +1574,6 @@ class HubWindow:
             parts.append(f"{n_recv} 個等你收" if n_recv else "沒有等你收的")
         return "　·　".join(parts)
 
-    # ---- 篩選、排序、分組、排版 ----
-    def _queue_layout(self):
-        if self._layout_job or self._closed:
-            return
-        if self.defer("layout", self._queue_layout):
-            return
-        self._layout_job = self.root.after(60, self._relayout_cols)
-
     def _head_wrap(self):
         """分組標題、空白狀態最多可以多寬（視窗還沒排好時用視窗的寬度估）。"""
         width = self.scroll.canvas.winfo_width()
@@ -2473,16 +1870,6 @@ class HubWindow:
             self.empty.grid(row=r, column=0, sticky="ew")
         self._queue_header()
 
-    def toggle_group(self, gid):
-        closed = list(self.hub.ui_get("groups_closed", []) or [])
-        if gid in closed:
-            closed.remove(gid)
-        else:
-            closed.append(gid)
-        self.hub.ui_set("groups_closed", closed)
-        self.layout()
-        return "break"
-
     def empty_state(self):
         """沒有卡片可以顯示時：(一句話, 說明, [(按鈕字, 動作)])。"""
         q = self.search.get().strip()
@@ -2554,19 +1941,6 @@ class HubWindow:
         self.layout()
 
     SORTS = (("used", "排序：常用的在前"), ("name", "排序：名稱"), ("custom", "排序：自訂（拖曳卡片）"))
-
-    def toggle_sort(self):
-        keys = [k for k, _n in self.SORTS]
-        self.sort = keys[(keys.index(self.sort) + 1) % len(keys)] if self.sort in keys else "used"
-        self.hub.ui_set("sort", self.sort)
-        self.layout()
-
-    def toggle_view(self):
-        keys = [k for k, _n in self.VIEW_MODES]
-        self.set_view_mode(keys[(keys.index(self.view_mode()) + 1) % len(keys)])
-
-    def toggle_theme(self):
-        self.set_theme("dark" if self.theme != "dark" else "light")
 
     def focus_search(self):
         self.scroll.canvas.yview_moveto(0)
@@ -2683,42 +2057,6 @@ class HubWindow:
                 return "break"
         return None
 
-    def summon(self):
-        """全域快捷鍵：把 Yeep Hub 叫到前面，打開指令面板。"""
-        if not self.show_window():
-            return
-        self.open_palette()
-
-    def show_window(self):
-        """叫出視窗（縮在工作列、藏起來、被別的視窗蓋住都一樣）。回傳成功了嗎。"""
-        try:
-            if self.minibar is not None:
-                self.close_minibar()
-            self.root.deiconify()
-            self.root.lift()
-            self.root.attributes("-topmost", True)
-            self._later(300, lambda: self.root.attributes("-topmost", False))
-            self.root.focus_force()
-            self._later(600, self.tell_auto_updated)       # 你不在的時候自動更新了什麼（v0.34.0）
-            self._later(700, self.maybe_welcome)           # 開機那次藏在背景：第一次叫出來才帶你做（v0.35.0）
-            return True
-        except tk.TclError:
-            return False
-
-    def tell_auto_updated(self):
-        """自動更新裝好之後，你第一次看到 Yeep Hub 時：那張卡片寫「這版改了什麼」，動態島說一句。每一版只說一次。"""
-        if self._closed or self.hidden():
-            return []
-        done = self.hub.auto_updated_unseen()
-        for aid, _name, ver, notes in done:
-            card = self.cards.get(aid)
-            if card is not None and not card.busy:
-                card.say(f"已自動更新到 v{ver}" + ("，這版改了：\n" + "\n".join("・" + n for n in notes[:3]) if notes else ""))
-        if done:
-            self.show_flash("已自動更新：" + "、".join(f"{n} v{v}" for _a, n, v, _x in done) + "（卡片上有這版改了什麼）",
-                            secs=10, force=True)
-        return done
-
     def _later(self, ms, fn):
         """排一次性的工作，close() 時一起取消（第 13 條；v0.10.0）。"""
         box = {}
@@ -2742,408 +2080,12 @@ class HubWindow:
 
     BG_WATCH_MS = 30000              # 藏在背景時：每 30 秒看一下這台電腦的收更新紀錄（只讀小檔、不連網），收完跳通知
 
-    def tray_ok(self):
-        return bool(self.tray is not None and self.tray.ok)
-
-    def close_mode(self):
-        """✕ 要做什麼。右下角有圖示（Windows）時預設藏到那裡，不然縮到工作列。"""
-        default = "tray" if self.tray_ok() else "minimize"
-        m = self.hub.ui_get("close_mode", default)
-        if m == "tray" and not self.tray_ok():
-            m = "minimize"            # 沒有圖示（Mac、或放不上去）就縮到工作列，不然叫不回來
-        return m if m in dict(self.CLOSE_MODES) else default
-
-    def hidden(self):
-        """視窗現在看不到（藏起來、縮在工作列）。"""
-        try:
-            return self.root.state() in ("withdrawn", "iconic")
-        except tk.TclError:
-            return False
-
-    def hide_to_background(self, mode=None):
-        mode = mode or self.close_mode()
-        try:
-            if self.palette is not None:
-                self.palette.close()
-            if mode in ("hide", "tray"):
-                self.root.withdraw()
-            else:
-                self.root.iconify()
-        except tk.TclError:
-            pass
-        self.bg_watch()
-
-    def bg_watch(self):
-        """藏在背景時才排：看一下收更新紀錄，另一邊收完就跳 Windows 通知（v0.11.0，使用者要求）。叫出來就停。
-        v0.13.0：不是擁有者也排（硬碟上的 Yeep Hub 更新了就在背景換成新版）。"""
-        if self._bg_job is None and not self._closed:
-            self._bg_job = self.root.after(self.BG_WATCH_MS, self._bg_tick)
-
-    def _bg_tick(self):
-        self._bg_job = None
-        if self._closed or not self.hidden():
-            return
-        if self.maybe_restart_self():               # 收了 Yeep Hub 自己的更新：在背景換成新版（v0.13.0）
-            return
-        try:
-            news = self.hub.receive_news() if self.hub.owner_mode else []
-        except Exception:  # noqa: BLE001
-            news = []
-        for aid, text in news:
-            self.notify("收更新", text, app=aid, open_log="沒有發佈" in text)
-            card = self.cards.get(aid)
-            if card is not None:
-                card.refresh(self.hub.view(card.app))
-        if news:
-            ids = {a for a, _t in news}
-            self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards(changed_only=True))
-        self.bg_watch()
-
-    def update_tray_tip(self):
-        """右下角圖示的提示字（v0.14.0）：背景收更新時是「正在收 X 3/4」，沒在收就是名字。回傳現在的字。"""
-        from . import tray as TR
-        jobs = [(c.app["name"], getattr(c, "recv_line", "")) for c in self.cards.values()
-                if c.busy and getattr(c, "bg_receiving", False)]
-        if self._batch_total and getattr(self, "_receive_chain", False) and jobs:
-            n = self._batch_total - len(self._batch)
-            jobs = [(f"第 {n}／{self._batch_total} 個 {name}", line) for name, line in jobs]
-        tip = TR.progress_tip(self.hub.name, jobs)
-        if self.tray is not None:
-            try:
-                self.tray.set_tip(tip)
-            except Exception:  # noqa: BLE001 — 提示字改不了不影響收更新
-                pass
-        return tip
-
-    def notify(self, title, text, app=None, open_log=False, update=False):
-        """Windows 通知（右下角圖示的氣球）；沒有圖示就在動態島說。回傳有沒有跳通知。
-        app／open_log（v0.13.0）：點了通知就打開 Yeep Hub、跳到那張卡片（沒發佈的直接打開「看紀錄」）。
-        update（v0.22.0）：點了通知就直接開始更新那個軟體（Windows 的氣球通知放不了按鈕，所以點通知本身＝按「更新」）。"""
-        self._last_note = {"app": app, "log": bool(open_log), "update": bool(update)}
-        if self.tray_ok() and self.tray.notify(f"{self.hub.name}：{title}", text):
-            return True
-        self.show_flash(text, secs=10, force=True)
-        return False
-
-    def on_tray(self, action):
-        if action == "balloon":                 # 點了通知（v0.13.0）
-            note = self._last_note or {}
-            self.show_window()
-            aid = note.get("app")
-            if aid and aid in self.cards:
-                self.jump_to(aid)
-                card = self.cards[aid]
-                if note.get("log"):
-                    card.on_receive_log()
-                elif note.get("update") and card.v.get("update") and not card.busy:
-                    self.start_update(card)          # v0.22.0：點通知＝按「更新」（開著的照舊先問）
-            return
-        if action == "show":
-            self.show_window()
-        elif action == "check" and self.hub.owner_mode:
-            self.show_window()
-            self.open_receive_check()
-        elif action == "batch" and self.hub.owner_mode:
-            self.show_window()
-            self.open_receive_batch()
-        elif action == "refresh":
-            self.start_refresh(auto=False)
-        elif action == "quiet":                    # v0.30.0：右下角圖示 →「1 小時內不要通知新版」＝專注模式 1 小時
-            self.focus_off() if self.focus_active() else self.focus_on(1)
-        elif action == "quit":
-            self.quit_app()
-
     # ---- 在背景自動檢查更新、關掉時自動更新（v0.12.0）----
     AUTO_CHECK_S = 4 * 3600          # 預設；「⋯」→「自動檢查更新」可以改（v0.13.0）
     CLOSE_WATCH_MS = 30000
     CHECK_CHOICES = (("1", "每 1 小時"), ("4", "每 4 小時"), ("12", "每 12 小時"), ("morning", "每天"),
                      ("off", "不自動檢查"))
     CHECK_TIME = "08:30"             # 「每天」的時間，預設早上 8:30；可以自己填（v0.14.0）
-
-    def check_time(self):
-        return parse_hhmm(self.hub.ui_get("auto_check_time", self.CHECK_TIME)) or self.CHECK_TIME
-
-    def check_label(self, key):
-        return f"每天 {self.check_time()}" if key == "morning" else dict(self.CHECK_CHOICES).get(key, "")
-
-    def set_check_time(self, text):
-        """存每天檢查的時間（12:00、1200、12 都可以）；看不懂 → None，不改。存好就改成「每天」。"""
-        hhmm = parse_hhmm(text)
-        if not hhmm:
-            return None
-        self.hub.ui_set("auto_check_time", hhmm)
-        self.set_check_every("morning")
-        return hhmm
-
-    def ask_check_time(self):
-        cur = self.check_time()
-        while True:
-            text = ask_text(self, "每天幾點檢查更新？", "例如 12:00、8:30、21:15（24 小時制）。Yeep Hub 開著（包括藏在背景）的時候，"
-                                                  "每天這個時間檢查一次。", cur, max_len=8)
-            if text is None:
-                return None
-            if self.set_check_time(text):
-                return self.check_time()
-            messagebox.showinfo(self.hub.name, f"看不懂「{text}」：請寫成 12:00 這樣（0:00～23:59）", parent=self.root)
-            cur = text
-
-    def check_every(self):
-        """自動檢查更新的設定：1／4／12（小時）、morning、off。舊的 auto_check=False 算 off。"""
-        if not self.hub.ui_get("auto_check", True):
-            return "off"
-        v = str(self.hub.ui_get("auto_check_every", "4"))
-        return v if v in dict(self.CHECK_CHOICES) else "4"
-
-    def set_check_every(self, key):
-        self.hub.ui_set("auto_check", key != "off")
-        if key != "off":
-            self.hub.ui_set("auto_check_every", key)
-        self.show_flash("自動檢查更新：" + self.check_label(key), force=True)
-        self.schedule_auto_check()
-
-    def next_check_secs(self, now=None):
-        """離下一次自動檢查還有幾秒；不自動檢查 → None。"""
-        key = self.check_every()
-        if key == "off":
-            return None
-        if key == "morning":
-            t = time.localtime(now or time.time())
-            hh, mm = (int(x) for x in self.check_time().split(":"))
-            today = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, hh, mm, 0, 0, 0, -1))
-            nxt = today if (now or time.time()) < today else today + 86400
-            return max(60, int(nxt - (now or time.time())))
-        return int(key) * 3600
-
-    def toggle_ui(self, key, default, on_text, off_text):
-        on = not self.hub.ui_get(key, default)
-        self.hub.ui_set(key, on)
-        self.show_flash(on_text if on else off_text, force=True)
-        if key == "auto_check":
-            self.schedule_auto_check()
-        return on
-
-    def quick_label(self):
-        if not self.hub.quick_on():
-            return "不要"
-        return dict(self.hub.QUICK_CHOICES)[self.hub.quick_every()]
-
-    def toggle_quick(self):
-        on = not self.hub.quick_on()
-        self.hub.ui_set("quick_check", on)
-        self.show_flash(f"新版一發佈就通知（{self.quick_label()}看一下）" if on else "不再一直看（照「自動檢查更新」的時間查）",
-                        force=True)
-        self.schedule_quick_check()
-        return on
-
-    def set_quick_every(self, key):
-        """「⋯」→「新版一發佈就通知」：60／120／300 秒，或 off（v0.22.0）。"""
-        if key == "off":
-            self.hub.ui_set("quick_check", False)
-        else:
-            self.hub.ui_set("quick_check", True)
-            self.hub.ui_set("quick_every", key)
-        self.show_flash("新版一發佈就通知：" + self.quick_label(), force=True)
-        self.schedule_quick_check()
-
-    def toggle_auto_update(self):
-        on = not self.hub.auto_update_on()
-        self.hub.ui_set("auto_update", on)
-        self.show_flash("發佈後自動更新：有新版就自己裝（開著的等你關掉時裝）" if on else "發佈後不自動更新：有新版會通知你，點通知就更新",
-                        force=True)
-        if on:
-            self.tell_news_pending_updates()
-        return on
-
-    def tell_news_pending_updates(self):
-        """剛打開「自動更新」：現在就有新版的那幾個也一起自動更新。"""
-        n = 0
-        for aid, card in list(self.cards.items()):
-            if (card.v.get("update") and not card.v.get("hidden") and self.hub.auto_update_for(aid)
-                    and self.auto_update(aid)):
-                n += 1
-        return n
-
-    def schedule_auto_check(self):
-        """開著（包括藏在背景）的時候每 4 小時檢查一次更新；關掉這個選項、離線模式時不查。"""
-        if self._auto_job is not None:
-            try:
-                self.root.after_cancel(self._auto_job)
-            except tk.TclError:
-                pass
-            self._auto_job = None
-        secs = self.next_check_secs()
-        if self._closed or getattr(self.hub, "demo_root", None) or secs is None:
-            return False
-        self._auto_job = self.root.after(secs * 1000, self._auto_tick)
-        return True
-
-    def _auto_tick(self):
-        self._auto_job = None
-        if self._closed:
-            return
-        try:
-            offline = self.hub.offline_mode()
-        except Exception:  # noqa: BLE001
-            offline = False
-        if not offline:
-            self.start_refresh(auto=True)
-        self.schedule_auto_check()
-
-    def schedule_quick_check(self):
-        """新版一發佈就通知（v0.21.0）：開著（包括藏在背景）時每 QUICK_EVERY_S 看一下 GitHub 的分支／標籤清單（info/refs，不算 API 額度、
-        沒有變就什麼都不做）。關掉這個選項、離線模式、示範資料不查。只排一個 after。"""
-        if self._quick_job is not None:
-            try:
-                self.root.after_cancel(self._quick_job)
-            except tk.TclError:
-                pass
-            self._quick_job = None
-        if self._closed or getattr(self.hub, "demo_root", None) or not self.hub.quick_on():
-            return False
-        try:
-            from . import power
-            battery = power.on_battery()
-        except Exception:  # noqa: BLE001
-            battery = None
-        secs = self.hub.quick_interval(battery)              # 選的間隔；用電池時放慢（v0.22.0）
-        self._quick_job = self.root.after(secs * 1000, self._quick_tick)
-        return secs
-
-    def _quick_tick(self):
-        self._quick_job = None
-        if self._closed:
-            return
-        try:
-            offline = self.hub.offline_mode()
-        except Exception:  # noqa: BLE001
-            offline = False
-        if offline or self._quick_busy:
-            self.schedule_quick_check()
-            return
-        self._quick_busy = True
-
-        def work():
-            changed = self.hub.quick_check()                  # 只讀分支／標籤清單
-            if changed:
-                self.hub.refresh(auto=True, only=changed)       # 有變的才完整查那幾個
-                self.hub.quick_after(changed)
-            return changed
-
-        def done(_card, changed, err):
-            self._quick_busy = False
-            if not self._closed:
-                if changed:
-                    self.refresh_cards(changed_only=True)
-                    self.tell_news()
-                self.schedule_quick_check()
-        self.run_bg(None, work, done)
-
-    def tell_news(self):
-        """檢查更新後新出現的版本：藏在背景時跳一個通知（一次說完）；視窗開著時在動態島說一句（v0.21.0；以前只記下來）。"""
-        try:
-            new = self.hub.news_to_tell()
-        except Exception:  # noqa: BLE001
-            return None
-        if not new:
-            return None
-        # v0.22.0：發佈後自動更新 → 不說「有新版」，自己裝好再說（v0.34.0：每個軟體可以自己設 auto_update_for）
-        started = [a for k, a, _v in new if k == "update" and self.hub.auto_update_for(a) and self.auto_update(a)]
-        if started:
-            new = [it for it in new if not (it[0] == "update" and it[1] in started)]
-            if not new:
-                return None
-        if not self.hidden():
-            name = lambda aid: self.hub._name(aid)
-            ups = [f"{name(a)} v{v}" for k, a, v in new if k == "update"]
-            rec = [f"{name(a)} v{v}" for k, a, v in new if k == "receive"]
-            text = "；".join(([("有新版：" + "、".join(ups))] if ups else []) + ([("可以收：" + "、".join(rec))] if rec else []))
-            self.show_flash(text, secs=10)
-            return text
-        name = lambda aid: self.hub._name(aid)
-        ups = [f"{name(a)} v{v}" for k, a, v in new if k == "update"]
-        rec = [f"{name(a)} v{v}" for k, a, v in new if k == "receive"]
-        parts = []
-        if ups:
-            parts.append("有新版：" + "、".join(ups))
-        if rec:
-            parts.append("可以收：" + "、".join(rec))
-        text = "；".join(parts)
-        if self.focus_active():                        # 專注模式：新版不跳通知（卡片上照樣看得到）
-            return text
-        if len(new) > 3:                               # v0.29.0：很多個一起來時只說幾個、點了看「今天」那一列
-            text = "；".join(([f"{len(ups)} 個軟體有新版"] if ups else []) + ([f"{len(rec)} 個可以收"] if rec else []))
-        one_update = len(new) == 1 and new[0][0] == "update"
-        if one_update:
-            text += "（點這裡就更新）"
-        self.notify("檢查更新", text, app=new[0][1], update=one_update)
-        return text
-
-    def auto_update(self, aid):
-        """發佈後自動更新（v0.22.0）：沒開著 → 直接裝；開著 → 先下載驗證好、你關掉時裝；看不出來 → 下次從 Yeep Hub 打開時先更新。
-        簽章、版本、空間照舊檢查（和按「更新」同一條路），不會替你關掉軟體。開始了回傳 True。"""
-        card = self.cards.get(aid)
-        if card is None or card.busy or not card.v.get("update") or card.v.get("dev_folder"):
-            return False
-        name, ver = card.app["name"], (card.v.get("published") or {}).get("version")
-        notes = list((card.v.get("published") or {}).get("notes") or [])
-
-        def after_check(card, pf, err):
-            if err or not pf["ok"]:
-                why = str(err) if err else "；".join(pf["problems"])
-                card.say(f"沒有自動更新：{why}", error=True)
-                self.notify("自動更新", f"{name} v{ver} 沒有自動更新：{why}（點這裡再試一次）", app=aid, update=True)
-                return
-            if pf["running"] is True:
-                self.run_bg(card, lambda: self.hub.stage(aid, progress=self.progress_cb(card)), staged_close,
-                            "自動更新：在背景下載中…")
-            elif pf["running"] is None and card.app.get("role") != "hub":
-                self.run_bg(card, lambda: self.hub.stage(aid, progress=self.progress_cb(card)), staged_next,
-                            "自動更新：在背景下載中…")
-            else:
-                self.run_bg(card, lambda: self.hub.update(aid, None, progress=self.progress_cb(card)), updated,
-                            "自動更新中…")
-
-        def staged_close(card, v, err):
-            if err:
-                card.say(f"沒有自動更新：{err}", error=True)
-            else:
-                self.hub.set_install_on_close(aid, v)
-                self.start_close_watch()
-                card.say(f"v{v} 已經下載並驗證好；你關掉 {name} 之後會在背景自動裝好")
-                self.notify("自動更新", f"{name} v{v} 下載好了：你關掉它之後自動裝好", app=aid)
-            self.after_change(card)
-
-        def staged_next(card, v, err):
-            if err:
-                card.say(f"沒有自動更新：{err}", error=True)
-            else:
-                card.say(f"v{v} 已經下載並驗證好；下次從這裡按「開啟」時會先更新再打開")
-                self.notify("自動更新", f"{name} v{v} 下載好了：下次從 Yeep Hub 打開時先更新", app=aid)
-            self.after_change(card)
-
-        def updated(card, res, err):
-            if err:
-                card.say(f"沒有自動更新：{err}", error=True)
-                self.notify("自動更新", f"{name} 沒有自動更新：{err}（點這裡再試一次）", app=aid, update=True)
-            else:
-                extra = "；「⋯」→「結束 Yeep Hub」再打開後生效" if card.app.get("role") == "hub" else ""
-                card.say(f"已自動更新到 v{res['version']}（{res['files']} 個檔案）；上一版留著，可以一鍵還原{extra}")
-                self.notify("自動更新", f"{name} 已自動更新到 v{res['version']}", app=aid)
-                self.hub.log_event("update", aid, f"自動更新到 v{res['version']}")
-                self.hub.note_auto_updated(aid, res["version"], notes)
-                if not self.hidden():
-                    self.tell_auto_updated()
-            self.after_change(card)
-
-        self.run_bg(card, lambda: self.hub.preflight(card.app, None), after_check, "自動更新：檢查空間和是不是開著…")
-        return True
-
-    def start_close_watch(self):
-        """有「關掉時自動更新」的軟體：每 30 秒看一下關了沒（在背景執行緒看，不卡畫面），關了就裝、跳通知。"""
-        if self._close_job is not None or self._closed or not self.hub.install_on_close():
-            return False
-        self._close_job = self.root.after(self.CLOSE_WATCH_MS, self._close_tick)
-        return True
 
     def _close_tick(self):
         self._close_job = None
@@ -3192,58 +2134,6 @@ class HubWindow:
     def busy_anything(self):
         return any(c.busy for c in self.cards.values()) or bool(self._batch) or bool(self.hub.install_on_close())
 
-    def maybe_restart_self(self, spawn=None):
-        """藏在背景、沒在忙、硬碟上已經是新版 → 自己換成新版（開一個新的 Yeep Hub 在背景，再結束這個）。回傳有沒有換。
-        在前面開著的時候不換（卡片會說「開著的是 v…」），免得你正在用的視窗突然不見。"""
-        new = self.self_outdated()
-        if not new or not self.hidden() or self.busy_anything() or getattr(self.hub, "demo_root", None):
-            return False
-        try:
-            if self.on_quit is not None:             # 先放掉「只開一個」：新的那個才不會以為已經有一個開著
-                self.on_quit()
-                self.on_quit = None
-            (spawn or _spawn_background)()
-        except OSError:
-            return False
-        self.notify("更新", f"Yeep Hub 已換成新版 v{new}（在背景重新開好了）")
-        self.hub.log_event("update", "yeephub", f"在背景換成新版 v{new}")
-        self.quit_app()
-        return True
-
-    # ---- 開機自動啟動、AI 連線跟著開（v0.11.0）----
-    def toggle_autostart(self):
-        from . import autostart
-        try:
-            self.hub.ui_set("autostart_set", True)     # 你自己決定過了：之後不再自動幫你打開
-            if autostart.enabled():
-                autostart.disable()
-                self.show_flash("開機時不再自動開 Yeep Hub", force=True)
-            else:
-                autostart.enable(delay=_autostart_delay(self.hub))
-                self.show_flash("開機時會在背景開好 Yeep Hub" + ("（右下角）" if self.tray_ok() else ""), force=True)
-        except OSError as e:
-            messagebox.showerror(self.hub.name, f"沒有設定好：{e}", parent=self.root)
-
-    def toggle_autostart_delay(self):
-        """開機後等 1 分半再開 Yeep Hub（v0.14.0）：改了馬上寫回開機的指令（只改指令，不動工作管理員那邊的開／關）。"""
-        from . import autostart
-        on = not self.hub.ui_get("autostart_delay", True)
-        self.hub.ui_set("autostart_delay", on)
-        try:
-            autostart.refresh_if_enabled(delay=_autostart_delay(self.hub))
-        except OSError:
-            pass
-        self.show_flash(f"開機後等 {autostart.DELAY_S} 秒再開 Yeep Hub（不跟其他開機程式搶）" if on
-                        else "開機後馬上開 Yeep Hub", force=True)
-        return on
-
-    def toggle_ai_auto(self):
-        on = not self.hub.ui_get("ai_auto", False)
-        self.hub.ui_set("ai_auto", on)
-        if on and self.ai is None:
-            self.ai_start()
-        self.show_flash("打開 Yeep Hub 時會自動開 AI 連線" if on else "AI 連線不再自動開", force=True)
-
     def ai_asked(self):
         """Claude 想連進來，但 AI 連線沒開（v0.15.0）：上面提醒一行、藏在背景時跳通知；要不要開由你按，AI 不能自己開。"""
         if self.ai is not None or self._closed:
@@ -3283,10 +2173,6 @@ class HubWindow:
         self.hide_to_background(mode)
         return mode
 
-    def set_close_mode(self, mode):
-        self.hub.ui_set("close_mode", mode)
-        self.show_flash(dict(self.CLOSE_MODES).get(mode, ""), force=True)
-
     def quit_app(self):
         """真的結束 Yeep Hub（關掉 AI 連線、全域快捷鍵、背景開著的位置）。"""
         try:
@@ -3306,15 +2192,6 @@ class HubWindow:
                 self.root.destroy()
             except tk.TclError:
                 pass
-
-    def on_instance(self, action, arg=None):
-        """又從捷徑打開了一次（instance.py 交過來的）：叫出這個視窗；open 就順便打開那個軟體。"""
-        if action == "ai_ask":
-            self.ai_asked()
-            return
-        self.show_window()
-        if action == "open" and arg and arg in self.cards:
-            self.dock_open(arg)
 
     def open_palette(self):
         if self.palette is not None:
@@ -3587,43 +2464,6 @@ class HubWindow:
             except tk.TclError:
                 pass
 
-    def _flush_recv(self, timer=False):
-        """背景收更新的進度（v0.19.0）：測試一秒印好幾百行，每一行都改卡片的字、重畫動態島，視窗就來不及捲動（2026-12-15 影片：捲動一頓一頓）。
-        所以每個軟體只留最後一行、最多 RECV_UI_MS 更新一次；字沒變就不動畫面。"""
-        if timer:
-            self._recv_job = None
-        elif self._recv_job is not None:
-            return                                         # 已經排了一次：到時間一起更新
-        wait = self.RECV_UI_MS / 1000 - (time.monotonic() - self._recv_last)
-        if wait > 0 and self._recv_pending:
-            self._recv_job = True                          # 排的時候先佔位（_later 是一次性的）
-            self._later(int(wait * 1000) + 1, lambda: self._flush_recv(timer=True))
-            return
-        pending, self._recv_pending = self._recv_pending, {}
-        if not pending:
-            return
-        self._recv_last = time.monotonic()
-        island = False
-        for card, text in pending.items():
-            try:
-                if not (card.winfo_exists() and card.busy):
-                    continue
-            except tk.TclError:
-                continue
-            text = text.strip()
-            if text == card.recv_line:
-                continue
-            card.recv_line = text
-            card.update_btn_progress()                      # 「收更新」那顆自己顯示 3/4（v0.15.0）
-            act = "收更新：" + text[:60]
-            if act != card.activity:
-                card.activity, island = act, True
-            left = card.receive_left()                      # 大約還要多久（v0.16.0，最近 5 次的中位數）
-            card.say("背景收更新：" + text[:120] + (f"　·　{left}" if left else ""))
-        self.update_tray_tip()                              # 一樣的字 tray 自己不送（v0.14.0）
-        if island:
-            self.island_changed()
-
     def _poll(self):
         progs = {}                                       # v0.19.0：這一輪每個軟體最後一筆下載進度
         try:
@@ -3881,88 +2721,6 @@ class HubWindow:
 
         self.run_bg(card, lambda: self.hub.rollback(card.app["id"], steps=steps), done, "還原中…")
         return True
-
-    def start_receive(self, card, from_queue=False, probe=None, by_ai=False):
-        pend = card.v.get("pending") or {}
-        aid = card.app["id"]
-        bg, why_not = self.hub.receive_in_background(aid, confirmed=not by_ai)
-        how = ("會在背景收（不開視窗；和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈），"
-               "進度寫在卡片上，跑完跳通知。" if bg else
-               "會開一個新視窗跑收更新（和雙擊收更新.bat 一樣：確認雲端測試、在這台電腦測試、發佈）。"
-               + (f"\n（{why_not}）" if why_not and sys.platform.startswith("win") else ""))
-        if pend.get("ci_state") == "no_cloud":     # v0.29.0：先講清楚這一版會怎麼收，視窗才不會突然跳出來
-            lo, hi, _b = card.v.get("receive_time") or (None, None, "")
-            how += ("\n\n這一版沒有跑雲端測試：收更新會開視窗、在這台電腦跑完整測試"
-                    + (f"（{estimate.fmt_range(lo, hi)}）" if lo is not None else "（Tallomi 約 20 分鐘）")
-                    + "，開始前要你在視窗裡按 Y。")
-        if not messagebox.askokcancel(self.hub.name, f"收 {card.app['name']} v{pend.get('version')}？\n" + how,
-                                      parent=self.root):
-            return
-        if from_queue and self.notice_state and self.notice_state.get("queue"):
-            self.set_notice(None)
-
-        def after_probe(card, online, _err):
-            if online:
-                self._run_receive(card, by_ai=by_ai)
-                return
-            # 沒有網路：收更新要連 GitHub，先排隊（v0.6.0）
-            if messagebox.askyesno(self.hub.name, f"現在連不上網路，收不了 {card.app['name']}。\n\n"
-                                   "要先排隊嗎？連上網路後打開 Yeep Hub（或按「檢查更新」），上面會提醒你一鍵收。\n"
-                                   "（不會在背景自己收：發佈前一定要你自己確認。）", parent=self.root):
-                self.hub.queue_receive(aid, pend.get("version"))
-                card.say("已排隊：連上網路後會提醒你")
-                self.after_change(card)
-
-        self.run_bg(card, lambda: self.hub.online(probe), after_probe, "先看看連不連得上網路…")
-
-    def _run_receive(self, card, batch=False, by_ai=False):
-        pend = card.v.get("pending") or {}
-
-        def done(card, res, err):
-            card.bg_receiving = False
-            card.recv_line = ""
-            card.recv_t0 = None
-            self.update_tray_tip()
-            if err:
-                card.say(f"收更新沒有完成：{err}", error=True)
-            else:
-                ok, secs = res
-                why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
-                left = ("　（收更新視窗還開著，看完可以關掉）" if card.app["id"] in self.hub.window_left else "")
-                card.say((f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
-                          else f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
-                          + ("　（按「看紀錄」看最後幾行）" if why else "")) + left, error=not ok)
-                if self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
-                    self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
-                                + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),
-                                app=card.app["id"], open_log=not ok)
-                self.hub.unqueue_receive(card.app["id"])
-            self.after_change(card)
-            self.check_queue()
-            if batch:
-                ok = bool(not err and res and res[0])
-                why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
-                self._batch_results.append({
-                    "app": card.app["id"], "name": card.app["name"], "state": "ok" if ok else "fail",
-                    "version": pend.get("version"), "secs": (res[1] if res else None),
-                    "text": (f"沒有完成：{err}" if err else why.get("title") or "沒有發佈"),
-                    "next": why.get("next", "")})
-                self._batch_done(card, ok)
-            else:
-                self._chain_next(not err and res and res[0])
-
-        aid = card.app["id"]
-        bg, _why = self.hub.receive_in_background(aid, confirmed=not by_ai)
-        on_line = (lambda text: self.q.put(("recvline", card, text))) if bg else None
-        kw = {"auto_close": True} if batch else {}
-        if bg:
-            kw.update(background=True, on_line=on_line)
-        if not by_ai:
-            kw["confirmed"] = True          # 你在 Yeep Hub 按了確定（或「一個一個收」的開始）：收更新程式不用再問（v0.13.0）
-        card.bg_receiving = bool(bg)
-        card.recv_t0 = time.time()
-        self.run_bg(card, lambda: self.hub.receive(aid, **kw), done,
-                    "在背景收更新…（不開視窗，跑完跳通知）" if bg else "收更新視窗執行中…（跑完會自動更新這張卡片）")
 
 
 class Palette:
