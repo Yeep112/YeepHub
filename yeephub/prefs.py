@@ -20,7 +20,7 @@ KIND = "yeephub_settings"
 FORMAT = 1
 UI_KEYS = {"pins": list, "theme": str, "sort": str, "compact": bool, "shelf_updates": bool, "shelf_recent": bool,
            "hotkey": bool, "list": bool, "groups_closed": list, "reduce_motion": bool, "auto_check_time": str,
-           "rollback_keep": int, "share_look": bool, "share_font": float, "quick_check": bool, "quick_every": str, "auto_update": bool}
+           "rollback_keep": int, "share_look": bool, "share_font": float, "quick_check": bool, "quick_every": str, "palette_recent": list, "auto_update": bool}
 # 不放進備份的畫面設定：dlg_geo（小視窗的位置，換一台電腦螢幕不一樣）、autostart_*（那台電腦自己的開機設定）
 PIC_MAX = 5 * 1024 * 1024          # 一張圖超過這個就不放進備份（說明裡會講）
 FILE_MAX = 60 * 1024 * 1024

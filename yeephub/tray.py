@@ -63,11 +63,11 @@ def menu_items(owner=False):
     items = [(1, "打開 Yeep Hub")]
     if owner:
         items += [(2, "收更新前檢查…"), (3, "一個一個收…")]
-    items += [(4, "檢查更新"), (0, None), (9, "結束 Yeep Hub")]
+    items += [(4, "檢查更新"), (5, "1 小時內不要通知新版（再按一次取消）"), (0, None), (9, "結束 Yeep Hub")]
     return items
 
 
-ACTIONS = {1: "show", 2: "check", 3: "batch", 4: "refresh", 9: "quit"}
+ACTIONS = {1: "show", 2: "check", 3: "batch", 4: "refresh", 5: "quiet", 9: "quit"}
 # 另外：點了通知 → "balloon"（畫面跳到通知說的那張卡片）
 
 

@@ -982,6 +982,12 @@ class Card(tk.Frame):
             except tk.TclError:
                 pass
             self._fit_job = None
+        if getattr(self, "_msg_job", None) is not None:
+            try:
+                self.after_cancel(self._msg_job)
+            except tk.TclError:
+                pass
+            self._msg_job = None
         if getattr(self, "_fade_job", None) is not None:
             try:
                 self.after_cancel(self._fade_job)
@@ -1642,8 +1648,33 @@ class Card(tk.Frame):
         self.win.after_change(self)
         self.win.check_queue()
 
+    MSG_SETTLE_MS = 10 * 60 * 1000
+
     def say(self, text, error=False):
         self.msg.configure(text=text, fg=self.t["bad"] if error else self.t["muted"])
+        # v0.30.0：訊息放 10 分鐘後收成一行淡字（舊訊息不要一直佔位置）；一則訊息只排一次、卡片關掉時取消
+        if getattr(self, "_msg_job", None) is not None:
+            try:
+                self.after_cancel(self._msg_job)
+            except tk.TclError:
+                pass
+            self._msg_job = None
+        if text:
+            try:
+                self._msg_job = self.after(self.MSG_SETTLE_MS, self.settle_msg)
+            except tk.TclError:
+                pass
+
+    def settle_msg(self):
+        self._msg_job = None
+        if self.busy or self.bg_receiving:             # 還在跑的不動
+            return False
+        text = str(self.msg.cget("text"))
+        first = text.splitlines()[0] if text else ""
+        if len(first) > 40:
+            first = first[:39] + "…"
+        self.msg.configure(text=first, fg=self.t.get("faint", self.t["muted"]))
+        return True
 
     def set_busy(self, on, text=""):
         self.busy = on
@@ -4146,7 +4177,14 @@ class HubWindow:
 
     def matches(self, app, v):
         q = self.search.get().strip().lower()
-        if q:
+        want = SEARCH_STATUS.get(q)                    # v0.30.0：搜尋框打「待收」「有新版」「沒裝」「已安裝」直接照狀態篩
+        if want:
+            st = card_status(v)
+            ok = {"update": st == "update", "receive": has_pending(v), "missing": not v["is_installed"],
+                  "installed": bool(v["is_installed"])}[want]
+            if not ok:
+                return False
+        elif q:
             hay = " ".join([app["name"], app.get("tagline", ""), app["id"]]).lower()
             if q not in hay:
                 return False
@@ -4665,6 +4703,8 @@ class HubWindow:
             self.open_receive_batch()
         elif action == "refresh":
             self.start_refresh(auto=False)
+        elif action == "quiet":                    # v0.30.0：右下角圖示 →「1 小時內不要通知新版」＝專注模式 1 小時
+            self.focus_off() if self.focus_active() else self.focus_on(1)
         elif action == "quit":
             self.quit_app()
 
@@ -4881,6 +4921,8 @@ class HubWindow:
         if rec:
             parts.append("可以收：" + "、".join(rec))
         text = "；".join(parts)
+        if self.focus_active():                        # 專注模式：新版不跳通知（卡片上照樣看得到）
+            return text
         if len(new) > 3:                               # v0.29.0：很多個一起來時只說幾個、點了看「今天」那一列
             text = "；".join(([f"{len(ups)} 個軟體有新版"] if ups else []) + ([f"{len(rec)} 個可以收"] if rec else []))
         one_update = len(new) == 1 and new[0][0] == "update"
@@ -5953,6 +5995,12 @@ class AiDialog:
         self.perm = None        # 在畫面執行緒放掉（Tk 的變數不能在別的執行緒被回收）
 
 
+SEARCH_STATUS = {"有新版": "update", "新版": "update", "要更新": "update", "update": "update",
+                 "待收": "receive", "收更新": "receive", "等你收": "receive", "pending": "receive",
+                 "沒裝": "missing", "還沒裝": "missing", "未安裝": "missing",
+                 "已安裝": "installed", "裝了": "installed", "installed": "installed"}
+
+
 class Palette:
     """指令面板（Ctrl+K；Windows 在任何地方按 Ctrl+Alt+Y）：打字找軟體或動作，Enter 執行。
     動作都是畫面上本來就有的按鈕（收更新一樣先跳確認、擁有者才有），面板只是更快找到它。"""
@@ -6021,8 +6069,13 @@ class Palette:
     def matches(self, q):
         raw = q.strip()
         q = raw.lower()
-        if not q:
-            return list(self.items)
+        if q in ("?", "？"):                       # v0.30.0：打「？」只列動作（不列每個軟體），當成快速說明
+            return [it for it in self.items if not it["text"].startswith(("打開 ", "看 "))]
+        if not q:                                 # 沒打字：最近用過的指令排最前面（v0.30.0）
+            rec = self.win.hub.ui_get("palette_recent", []) if getattr(self, "win", None) is not None else []
+            rec = [r for r in rec if isinstance(r, str)] if isinstance(rec, list) else []
+            first = [it for r in rec for it in self.items if it["text"] == r]
+            return first + [it for it in self.items if it not in first]
         words = q.split()
         out = []
         for it in self.items:
@@ -6088,6 +6141,11 @@ class Palette:
         if not (0 <= k < len(self.shown)):
             return "break"
         fn = self.shown[k]["run"]
+        text = self.shown[k]["text"]
+        if not text.startswith(("打開 ", "看 ")):   # 軟體本來就照最近開過的排；這裡只記動作，最多 5 個
+            rec = self.win.hub.ui_get("palette_recent", [])
+            rec = [r for r in rec if isinstance(r, str) and r != text] if isinstance(rec, list) else []
+            self.win.hub.ui_set("palette_recent", ([text] + rec)[:5])
         self.close()
         self.win.root.after(10, fn)
         return "break"
@@ -6940,7 +6998,26 @@ class ActivityDialog(_Dialog):
         self.chips.add(Btn(self.chips, win, "全部", kind="chip_on" if not aid else "chip", command=lambda: self.show(None)))
         self.chips.add(Btn(self.chips, win, "軟體間", kind="chip_on" if aid == "_msgs" else "chip",
                            command=self.show_msgs))
+        if aid != "_msgs":                         # v0.30.0：只看收更新／只看沒成功的（和「哪個軟體」可以一起用）
+            only = getattr(self, "only", None)
+            for key, text in (("receive", "只看收更新"), ("failed", "只看沒成功的")):
+                self.chips.add(Btn(self.chips, win, text, kind="chip_on" if only == key else "chip",
+                                   command=lambda k=key: self.set_only(k)))
         return aid
+
+    FAILED_WORDS = ("沒有發佈", "沒有還原", "開啟失敗", "沒開起來", "失敗", "沒有更新", "沒有自動更新")
+
+    def set_only(self, key):
+        self.only = None if getattr(self, "only", None) == key else key
+        self.show(self.aid if self.aid != "_msgs" else None)
+
+    def pick(self, evs):
+        only = getattr(self, "only", None)
+        if only == "receive":
+            return [e for e in evs if e.get("kind") == "receive"]
+        if only == "failed":
+            return [e for e in evs if e.get("kind") == "openfail" or any(w in e.get("text", "") for w in self.FAILED_WORDS)]
+        return evs
 
     def show(self, aid=None):
         if aid == "_msgs":
@@ -6960,9 +7037,9 @@ class ActivityDialog(_Dialog):
             self.chips.add(Btn(self.chips, win, nm, kind="chip_on" if aid == a else "chip",
                                command=lambda a=a: self.show(a)))
         self.clear()
-        evs = win.hub.events(aid)
+        evs = self.pick(win.hub.events(aid))
         r0 = 0
-        if not aid:
+        if not aid and not getattr(self, "only", None):
             # 每週回顧（v0.8.0）
             box = tk.Frame(self.inner, bg=t["info_bg"], padx=12, pady=10)
             box.grid(row=0, column=0, sticky="ew", padx=8, pady=(4, 6))

@@ -272,6 +272,12 @@
     截圖：`Card.fit` 先問 `HubWindow.shot_in_view`，畫面外（差半個畫面以上）的先放一樣大的空白圖（`Images.blank`／`best_size`），
     `ScrollFrame.on_view`（捲動、內容變了）排一次 `_lazy_shots` 再讀；量不出來就直接讀。
 
+76. **v0.30.0 畫面小項**（都不加輪詢）：搜尋框的狀態詞 `SEARCH_STATUS`（`HubWindow.matches`；整句剛好是那個詞才算，其他照舊找名字）；
+    `Palette.matches`：沒打字時 `ui.palette_recent`（最多 5 個動作，`run` 時記；放進設定備份）排前面，「？」只列動作；
+    右下角選單 5＝`quiet`（`on_tray`：專注模式 1 小時／再按取消），專注時 `tell_news` 不跳通知；
+    `ActivityDialog.set_only`／`pick`（receive／failed，`FAILED_WORDS`）；`Card.say` 排一次 `MSG_SETTLE_MS`（10 分鐘）的 `settle_msg`
+    （收成一行淡字；正在跑的不動；新訊息、`destroy` 取消）。
+
 ### Windows、工作列、背景執行、設定
 
 11. **打開軟體不跳黑色視窗**：Windows 用 `cmd /d /c <bat>` 加 `CREATE_NO_WINDOW`，輸出寫到 `logs/`；20 秒內結束就在卡片上顯示「開啟失敗」和紀錄最後幾行，
