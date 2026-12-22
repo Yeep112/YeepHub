@@ -18,7 +18,15 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
-## v0.32.0（2026-12-22）— 狀態點、方向鍵、設定還原預設、只重畫有變的卡片｜狀態：已推 pending
+## v0.33.0（2026-12-22）— gui.py 拆成四個檔（功能不變）｜狀態：已推 pending
+
+- 35 條的 32。用 AST 分析每個最上層名字用到誰：84 個名字（約 2,500 行）完全不碰 HubWindow／Card，所以可以單向拆：
+  `gui_base.py`（1,279 行）← `gui_dialogs.py`（1,487）← `gui_cards.py`（1,134）← `gui.py`（4,470，原本 8,195）。程式碼原封不動搬，只有檔頭的 import 和 `__all__` 是新的。
+- 測試一行都沒改、全部通過（含讀 gui.py 原始碼的那幾個）；`patch.object(gui, "open_path"…)` 靠 gui.py 最下面的 `_Facade` 同步到各個檔。新 `tests/test_gui_split.py`（3 個）。
+- **給其他對話：之後改畫面，先看東西在哪個檔**（小視窗＝gui_dialogs、卡片＝gui_cards、主視窗＝gui）；新的最上層名字要加進那個檔的 `__all__`。
+- 還沒做：HubWindow 再拆成 mixin；測試檔依功能命名。
+
+## v0.32.0（2026-12-22）— 狀態點、方向鍵、設定還原預設、只重畫有變的卡片｜狀態：已發佈
 
 - 35 條的 1、3、17、31。查過不用做的：30（打開時卡片本來就先用 state.json 存的資料畫，檢查在背景）、8（背景收更新卡片已經有「a/b」和大約還要多久）、27。
 - `gui.py`：`dot_state`、`Card.set_dot`／`edge`、`kb_*`、`on_key`、`SettingsDialog.DEFAULTS`／`changed_rows`／`reset_defaults`、`card_sig`、`refresh_cards(changed_only=)`。

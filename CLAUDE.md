@@ -341,6 +341,12 @@
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
+- **畫面拆成四個檔**（v0.33.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）←
+  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_cards.py`（Card）← `gui.py`（HubWindow、Palette、selftest、main）。
+  **只能往左 import**（`tests/test_gui_split.py` 檢查）；小視窗、卡片要用主視窗的東西一律走 `win`／`self.win`。
+  對外照舊 `from yeephub import gui`：gui.py 用 `import *` 把名字全部帶進來（每個檔的 `__all__` 要列出新加的最上層名字，底線開頭的也要），
+  `patch.object(gui, "名字")` 會同步到各個檔（gui.py 最下面的 `_Facade`）。新的小視窗放 gui_dialogs、新的小元件放 gui_base；
+  還沒拆的：HubWindow（約 3,900 行）之後照主題拆成 mixin。
 - `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它；`procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
 - `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
 - `localapps.py` yeep.json；`plugins.py` 外掛；`status.py` 即時數據；`portable.py` 整包搬家；`docs/integration.md` 給軟體作者看的格式說明。

@@ -1,0 +1,46 @@
+"""gui.py 拆檔（v0.33.0）：gui_base ← gui_dialogs ← gui_cards ← gui，只能往左 import；對外照舊用 yeephub.gui。"""
+import ast
+import os
+import unittest
+from unittest import mock
+
+HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "yeephub")
+ORDER = ["gui_base", "gui_dialogs", "gui_cards", "gui"]
+
+
+def imports_of(name):
+    with open(os.path.join(HERE, name + ".py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    out = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and n.level == 1:
+            out |= {n.module} if n.module else {a.name for a in n.names}
+    return {m for m in out if m in ORDER}
+
+
+class SplitTest(unittest.TestCase):
+    def test_parts_only_import_lower_layers(self):
+        for i, name in enumerate(ORDER[:-1]):
+            self.assertLessEqual(imports_of(name), set(ORDER[:i]), name)
+
+    def test_facade_keeps_every_name_and_patches_reach_the_parts(self):
+        from yeephub import gui, gui_base, gui_cards, gui_dialogs
+        for mod in (gui_base, gui_dialogs, gui_cards):
+            for n in mod.__all__:
+                self.assertIs(getattr(gui, n), getattr(mod, n), n)       # 以前在 gui 的名字都還在
+        orig = gui_base.open_path
+        with mock.patch.object(gui, "open_path") as fake:                # 測試一直是這樣換的
+            self.assertIs(gui_dialogs.open_path, fake)
+            self.assertIs(gui_cards.open_path, fake)
+            self.assertIs(gui_base.open_path, fake)
+        self.assertIs(gui_cards.open_path, orig)
+        self.assertIs(gui.open_path, orig)
+
+    def test_no_file_is_huge_again(self):
+        for name in ORDER[:-1]:
+            with open(os.path.join(HERE, name + ".py"), encoding="utf-8") as f:
+                self.assertLess(sum(1 for _ in f), 2500, name)
+
+
+if __name__ == "__main__":
+    unittest.main()
