@@ -1367,6 +1367,7 @@ class Card(tk.Frame):
         # 擁有者
         self.receive_btn = None
         self.receive_log_btn = None
+        self.ask_btn = None
         if v.get("owner"):
             pend = v.get("pending")
             if has_pending(v):
@@ -1425,6 +1426,10 @@ class Card(tk.Frame):
                 fl.grid(row=rr, column=0, sticky="ew", pady=(8, 0))
                 self.receive_btn = fl.add(Btn(fl, self.win, "再收一次" if fail else "收更新", command=self.on_receive,
                                               kind="owner"))
+                self.ask_btn = None
+                if not v.get("can_receive") and not self.busy and pend.get("ci_state") != "running":
+                    # v0.31.0：收不了 → 一鍵把原因（和紀錄）複製起來，貼到那個軟體的對話
+                    self.ask_btn = fl.add(Btn(fl, self.win, "複製給那個對話", command=self.on_copy_ask))
                 if self.busy:
                     self.receive_btn.off("正在收更新" if self.bg_receiving else "正在忙：等這個動作做完")
                 elif not v.get("can_receive"):
@@ -1529,6 +1534,18 @@ class Card(tk.Frame):
                 return "website"
             return "install" if app.get("role") != "hub" else "open"
         return "open"
+
+    def on_copy_ask(self):
+        text = self.win.hub.ask_text(self.app["id"])
+        if not text:
+            return ""
+        try:
+            self.win.root.clipboard_clear()
+            self.win.root.clipboard_append(text)
+        except tk.TclError:
+            return ""
+        self.say(f"已複製：貼到 {self.app['name']} 的對話就好")
+        return text
 
     def receive_reason(self, v=None):
         """收更新按鈕為什麼不能按（滑鼠移上去看得到，v0.15.0）。"""
@@ -2460,8 +2477,9 @@ class HubWindow:
             self.view_btn.configure(text=self._view_text()[:1] if short else self._view_text())
             self.ai_btn.configure(text=self._ai_btn_text())      # AI 那顆不縮：連著沒要一直看得到
             if self.recv_btn is not None:
-                n = self.pending_count()
-                self.recv_btn.configure(text=("⇩" if short else "⇩ 收更新") + (f" {n}" if n else ""))
+                n, fix = self.ready_count()                    # v0.31.0：數字只算真的收得了的；收不了的另外寫
+                self.recv_btn.configure(text=("⇩" if short else "⇩ 收更新") + (f" {n}" if n else "")
+                                        + (f"（{fix} 個要修）" if fix and not short else ""))
         except (AttributeError, tk.TclError):
             pass
 
@@ -2539,6 +2557,18 @@ class HubWindow:
     def pending_count(self):
         """等你收的有幾個（看卡片上現成的資料，不另外查）。"""
         return sum(1 for c in self.cards.values() if c.v and has_pending(c.v))
+
+    def ready_count(self):
+        """(真的可以收的, 有待收但現在收不了、要那個對話修的)。雲端測試還在跑的兩邊都不算（等一下就好）。"""
+        ok = fix = 0
+        for c in self.cards.values():
+            if not (c.v and has_pending(c.v)):
+                continue
+            if c.v.get("can_receive"):
+                ok += 1
+            elif (c.v.get("pending") or {}).get("ci_state") != "running" and not c.v.get("receive_busy"):
+                fix += 1
+        return ok, fix
 
     def _style(self):
         t = self.t
@@ -6393,6 +6423,9 @@ class LogDialog:
             card = win.cards.get(app["id"])
             if card is not None and card.receive_btn is not None and not card.receive_btn.instate(["disabled"]):
                 fl.add(Btn(fl, win, "再收一次", kind="owner", command=lambda: (self.close(), card.on_receive())))
+            elif card is not None and (card.v or {}).get("receive_blocked") and not card.busy:
+                # 同一版上次沒收成、卡片上的按鈕不給按（v0.31.0）；你覺得是偶發的，這裡還是可以再試一次
+                fl.add(Btn(fl, win, "還是再收一次", command=lambda: (self.close(), card.on_receive())))
         elif app.get("role") != "hub" and kind == "open":
             fl.add(Btn(fl, win, "用一般視窗開", command=lambda: win.cards[app["id"]].on_open_visible()
                        if app["id"] in win.cards else None))

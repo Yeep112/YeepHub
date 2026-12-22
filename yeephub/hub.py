@@ -1462,6 +1462,14 @@ class Hub:
         if v["just_published"]:
             v["ahead"] = False
         v["receive_fail"] = self.receive_fail(aid, v["pending"]) if self.owners.get(aid) else None
+        # v0.31.0（使用者 2026-12-22：「確定可以收再顯示能收，不行就顯示原因或紀錄」）：同一版上次在這台電腦沒收成、
+        # 而且原因要 Claude 修（測試沒過、版本號、沒接在 main 後面…）→ 不算「可以收」，等那個對話推新的一版
+        v["receive_blocked"] = False
+        fail_key = ((v["receive_fail"] or {}).get("why") or {}).get("key")
+        if v.get("can_receive") and fail_key in self.FAIL_BLOCKS:
+            v["can_receive"], v["receive_blocked"] = False, True
+            v["receive_note"] = (f"這一版上次在這台電腦沒收成（{v['receive_fail']['why']['title']}）：再收也會一樣，"
+                                 "按「複製給那個對話」請它修好、推新的一版")
         v["pending_since"] = self.pending_since(aid, v["pending"]) if v["pending"] else None
         if self.present:                     # 展示模式（v0.26.0）：卡片上不出現擁有者的東西
             v.update(owner=None, pending=None, queued=None, receive_fail=None, pending_since=None,
@@ -1522,6 +1530,25 @@ class Hub:
         why = it.get("why") or RL.diagnose(tail, False)
         return {"at": it.get("at"), "when": _fmt_at(it.get("at")), "version": it.get("version"), "why": why,
                 "tail_lines": len(tail)}
+
+    FAIL_BLOCKS = ("tests", "tests_local", "version", "diverged", "changed", "missing", "cloud_fail")
+
+    def ask_text(self, app_id):
+        """收不了的時候貼給那個軟體的對話的一段（v0.31.0）：軟體、版本、為什麼收不了、有紀錄就附最後 40 行。收得了 → ""。"""
+        app = self.app(app_id)
+        v = self.view(app)
+        pend = v.get("pending") or {}
+        if not pend or v.get("can_receive"):
+            return ""
+        why = v.get("receive_busy") or v.get("receive_note") or {
+            "running": "雲端測試還在跑", "failure": "雲端測試沒有通過：" + str(pend.get("ci_text") or ""),
+            "none": "雲端測試還沒有紀錄"}.get(pend.get("ci_state"), "Yeep Hub 判斷現在收不了")
+        text = f"{app['name']} v{pend.get('version')} 在 Yeep Hub 收不了。\n原因：{why}"
+        fail = v.get("receive_fail")
+        if fail:
+            tail = self.receive_tail(app_id)
+            text += "\n\n" + RL.for_claude(app["name"], fail.get("version") or pend.get("version"), fail.get("why"), tail)
+        return text + "\n\n請修好之後推新的 pending（版本號往上加），並用 Yeep Hub 的 tools/check_receive.py 確認收得了。"
 
     def _folder_mark(self, app_id):
         """開發資料夾的收更新紀錄裡「資料夾雙擊收完」的那一筆（沒有 → None）。"""
@@ -2044,7 +2071,8 @@ class Hub:
             fail = self.receive_fail(app["id"], pend)
             rows.append({"app": app["name"], "id": app["id"], "pending": pend.get("version"),
                          "stack": v.get("pending_stack") or [], "ci": pend.get("ci_state"), "ci_text": pend.get("ci_text", ""),
-                         "can_receive": bool(v.get("can_receive")), "why_not": "" if v.get("can_receive") else v.get("receive_note", ""),
+                         "can_receive": bool(v.get("can_receive")),
+                         "why_not": "" if v.get("can_receive") else (v.get("receive_busy") or v.get("receive_note", "")),
                          "last_failed": RL.describe(fail["why"]) if fail else ""})
         return rows
 

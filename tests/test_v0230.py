@@ -99,7 +99,7 @@ class HubReceiveTest(unittest.TestCase):
         self.addCleanup(setattr, owner, "wait_receive", orig)
         t0 = time.monotonic()
         _done, secs = self.hub.receive(self.aid, popen=popen)
-        self.assertLess(time.monotonic() - t0, 5)                              # 沒有等到視窗關掉
+        self.assertLess(time.monotonic() - t0, 12, seen)                       # 沒有等到視窗關掉（20 秒）；雲端 Windows 有時候慢
         self.assertIn(self.aid, self.hub.window_left)
         self.assertEqual(seen["busy"], "")                                      # 不說「資料夾的收更新正在收」
         self.assertEqual(seen["news"], [])

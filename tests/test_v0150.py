@@ -295,9 +295,11 @@ class GuiV0150Test(unittest.TestCase):
         n = win.pending_count()
         self.assertGreater(n, 0)
         win._hdr_labels(False)
-        self.assertEqual(win.recv_btn.cget("text"), f"⇩ 收更新 {n}")
+        ok, fix = win.ready_count()                                  # v0.31.0：數字只算收得了的，收不了的另外寫
+        self.assertEqual(ok + fix, n)
+        self.assertEqual(win.recv_btn.cget("text"), f"⇩ 收更新 {ok}" + (f"（{fix} 個要修）" if fix else ""))
         win._hdr_labels(True)                                                # 很窄：只留符號
-        self.assertEqual((win.recv_btn.cget("text"), win.check_btn.cget("text")), (f"⇩ {n}", "⟳"))
+        self.assertEqual((win.recv_btn.cget("text"), win.check_btn.cget("text")), (f"⇩ {ok}", "⟳"))
         win._hdr_labels(False)
         win.recv_btn.invoke()
         g._pump(self.root, 3)

@@ -181,6 +181,13 @@
     `Hub.pending_stack`（state 的 `pending_stack`；`pending_seen` 是「等了幾天」用的，不要混）；`Hub.pending_summary`＋AI `get_pending_summary`（read、`OFFLINE_OK`）；
     `tell_news` 超過 3 個只寫數量；`start_receive` 對 no_cloud 多一段說明。
 
+77. **確定可以收才顯示能收**（v0.31.0，使用者 2026-12-22：「你要確定每個都可以收更新再顯示能收更新，不行就顯示原因或是紀錄讓我能到各個對話尋求改善」）：
+    `Hub.view`：同一版上次在這台電腦沒收成、原因在 `FAIL_BLOCKS`（tests、tests_local、version、diverged、changed、missing、cloud_fail）→
+    `can_receive = False`、`receive_blocked = True`、`receive_note` 寫原因；連不上、取消這種再收就好的不擋。Claude 推了新的一版就恢復（`receive_fail` 比版本）。
+    `Hub.ask_text(aid)`＋卡片「複製給那個對話」（`Card.ask_btn`／`on_copy_ask`；雲端還在跑的不顯示）；`HubWindow.ready_count()` → 標題列數字只算收得了的。
+    `LogDialog`「還是再收一次」只在 `receive_blocked` 時出現。**新增「收不了」的情況時：`receive_note` 一定要有白話原因，`ask_text` 才貼得出去。**
+    Claude 這邊：叫使用者收之前 `tools/check_receive.py` 只看得到 GitHub；使用者電腦上的狀況用 AI 連線的 `get_pending_summary` 看。
+
 ### 畫面、排版、外觀
 
 9. 畫面改了要跑排版自我測試（`python YeepHub.pyw --selftest`；雲端會在 Windows、Mac、Linux 跑並上傳截圖），不能有東西被切掉，放不下的要能捲動。
