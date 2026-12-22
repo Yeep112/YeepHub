@@ -2681,9 +2681,24 @@ class HubWindow:
             self.root.attributes("-topmost", True)
             self._later(300, lambda: self.root.attributes("-topmost", False))
             self.root.focus_force()
+            self._later(600, self.tell_auto_updated)       # 你不在的時候自動更新了什麼（v0.34.0）
             return True
         except tk.TclError:
             return False
+
+    def tell_auto_updated(self):
+        """自動更新裝好之後，你第一次看到 Yeep Hub 時：那張卡片寫「這版改了什麼」，動態島說一句。每一版只說一次。"""
+        if self._closed or self.hidden():
+            return []
+        done = self.hub.auto_updated_unseen()
+        for aid, _name, ver, notes in done:
+            card = self.cards.get(aid)
+            if card is not None and not card.busy:
+                card.say(f"已自動更新到 v{ver}" + ("，這版改了：\n" + "\n".join("・" + n for n in notes[:3]) if notes else ""))
+        if done:
+            self.show_flash("已自動更新：" + "、".join(f"{n} v{v}" for _a, n, v, _x in done) + "（卡片上有這版改了什麼）",
+                            secs=10, force=True)
+        return done
 
     def _later(self, ms, fn):
         """排一次性的工作，close() 時一起取消（第 13 條；v0.10.0）。"""
@@ -2924,7 +2939,8 @@ class HubWindow:
         """剛打開「自動更新」：現在就有新版的那幾個也一起自動更新。"""
         n = 0
         for aid, card in list(self.cards.items()):
-            if card.v.get("update") and not card.v.get("hidden") and self.auto_update(aid):
+            if (card.v.get("update") and not card.v.get("hidden") and self.hub.auto_update_for(aid)
+                    and self.auto_update(aid)):
                 n += 1
         return n
 
@@ -3011,8 +3027,9 @@ class HubWindow:
             return None
         if not new:
             return None
-        if self.hub.auto_update_on():                  # v0.22.0：發佈後自動更新 → 不說「有新版」，自己裝好再說
-            started = [a for k, a, _v in new if k == "update" and self.auto_update(a)]
+        # v0.22.0：發佈後自動更新 → 不說「有新版」，自己裝好再說（v0.34.0：每個軟體可以自己設 auto_update_for）
+        started = [a for k, a, _v in new if k == "update" and self.hub.auto_update_for(a) and self.auto_update(a)]
+        if started:
             new = [it for it in new if not (it[0] == "update" and it[1] in started)]
             if not new:
                 return None
@@ -3049,6 +3066,7 @@ class HubWindow:
         if card is None or card.busy or not card.v.get("update") or card.v.get("dev_folder"):
             return False
         name, ver = card.app["name"], (card.v.get("published") or {}).get("version")
+        notes = list((card.v.get("published") or {}).get("notes") or [])
 
         def after_check(card, pf, err):
             if err or not pf["ok"]:
@@ -3093,6 +3111,9 @@ class HubWindow:
                 card.say(f"已自動更新到 v{res['version']}（{res['files']} 個檔案）；上一版留著，可以一鍵還原{extra}")
                 self.notify("自動更新", f"{name} 已自動更新到 v{res['version']}", app=aid)
                 self.hub.log_event("update", aid, f"自動更新到 v{res['version']}")
+                self.hub.note_auto_updated(aid, res["version"], notes)
+                if not self.hidden():
+                    self.tell_auto_updated()
             self.after_change(card)
 
         self.run_bg(card, lambda: self.hub.preflight(card.app, None), after_check, "自動更新：檢查空間和是不是開著…")

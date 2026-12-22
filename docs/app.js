@@ -226,16 +226,51 @@
       buttons.forEach(function (b) { if (b.note) h.push('<p class="note">' + esc(b.label) + "：" + esc(b.note) + "</p>"); });
     }
     if (app.disclaimer) h.push('<p class="warn">' + esc(app.disclaimer) + "</p>");
+    if (opts.page) h.push(howToInstall(app));
     if (info && (info.notes.length || info.history.length)) {
-      h.push("<details><summary>這一版改了什麼、版本紀錄</summary>");
+      // 軟體自己的頁面（v0.34.0）：直接攤開，只放最近三版
+      h.push(opts.page ? "<details open><summary>最近三版改了什麼</summary>" : "<details><summary>這一版改了什麼、版本紀錄</summary>");
       if (info.notes.length) h.push("<h3>v" + esc(info.version) + "</h3>" + list(info.notes));
-      info.history.forEach(function (x) {
+      (opts.page ? info.history.slice(0, 2) : info.history).forEach(function (x) {
         h.push("<h3>v" + esc(x[0]) + (x[1] ? "（" + esc(x[1]) + "）" : "") + "</h3>" + list(x[2]));
       });
       h.push("</details>");
     }
+    if (!opts.page) h.push('<p class="more"><a href="#app/' + esc(app.id) + '">' + esc(app.name) + " 的頁面（可以把網址傳給別人）</a></p>");
     h.push("</article>");
     return h.join("");
+  }
+
+  // ---- 每個軟體一頁（v0.34.0）：網址是 …/#app/<id>，可以直接傳給同事；資料和首頁同一份（離線也看得到上次的） ----
+  function appFromHash(hash) {
+    var m = /^#app\/([A-Za-z0-9_-]{1,40})$/.exec(String(hash || ""));
+    return m ? m[1] : "";
+  }
+
+  function howToInstall(app) {
+    var kind = (app.published || {}).kind, h = ['<section class="howto"><h3>怎麼裝</h3><ol>'];
+    if (app.id === "yeephub") {
+      h.push("<li>按上面的下載，解壓縮到你想放的資料夾。</li><li>雙擊資料夾裡的 YeepHub 打開。</li>" +
+        "<li>之後有新版，Yeep Hub 自己會通知你。</li>");
+    } else if (kind === "tallomi_manifest") {
+      h.push("<li>按上面的按鈕到 Tallomi 網站，照那裡的說明安裝（電腦版和手機版都在那裡）。</li>");
+    } else {
+      h.push("<li>最省事：先裝 Yeep Hub，在裡面找到「" + esc(app.name) + "」按「安裝」；之後有新版會通知你，按一下就更新。</li>" +
+        "<li>不裝 Yeep Hub 也可以：按上面的下載，解壓縮後照資料夾裡的說明打開。</li>");
+    }
+    if (app.requires) h.push("<li>需要：" + esc(app.requires) + "</li>");
+    h.push("</ol></section>");
+    return h.join("");
+  }
+
+  function renderPage(cfg, id, infoOf, opts) {
+    opts = opts || {};
+    var app = (cfg.apps || []).filter(function (a) { return a.id === id; })[0];
+    var back = '<p class="back"><a href="#">← 全部軟體</a></p>';
+    if (!app) return back + '<p class="note">找不到這個軟體（網址可能打錯了）。</p>';
+    return back + renderCard(app, infoOf(app), { page: true, now: opts.now,
+      error: typeof opts.error === "function" ? opts.error(app) : opts.error,
+      pending: opts.pendingOf ? opts.pendingOf(app) : null });
   }
 
   // ---- 分組、搜尋（軟體越來越多時用） ----
@@ -415,10 +450,20 @@
         return a.id === "yeephub" ? "還沒發佈第一版" : "讀不到版本資料（GitHub 暫時連不上）";
       }
       function draw() {
-        appsBox.innerHTML = renderAll(cfg, function (a) { return cache[a.id] && cache[a.id].info; },
-          { query: state.query, group: state.group, error: errorText,
-            pendingOf: function (a) { return cache[a.id] && cache[a.id].pending; } });
+        var one = appFromHash(root.location && root.location.hash);
+        var infoOf = function (a) { return cache[a.id] && cache[a.id].info; };
+        var pendingOf = function (a) { return cache[a.id] && cache[a.id].pending; };
         var chips = doc.getElementById("chips");
+        if (one) {                                   // 一個軟體的頁面
+          appsBox.innerHTML = renderPage(cfg, one, infoOf, { error: errorText, pendingOf: pendingOf });
+          if (chips) chips.innerHTML = "";
+          var it = cfg.apps.filter(function (a) { return a.id === one; })[0];
+          doc.title = (it ? it.name + "・" : "") + cfg.hub.name;
+          return;
+        }
+        doc.title = cfg.hub.name;
+        appsBox.innerHTML = renderAll(cfg, infoOf,
+          { query: state.query, group: state.group, error: errorText, pendingOf: pendingOf });
         if (chips) {
           var gs = [{ id: "", label: "全部", apps: apps }].concat(groupsOf(cfg));
           chips.innerHTML = gs.map(function (g) {
@@ -437,6 +482,14 @@
         chipBox.addEventListener("click", function (e) {
           var b = e.target.closest ? e.target.closest("button[data-group]") : null;
           if (b) { state.group = b.getAttribute("data-group"); draw(); }
+        });
+      }
+      root._yeepDraw = draw;
+      if (root.addEventListener && !root._yeepHashBound) {
+        root._yeepHashBound = true;
+        root.addEventListener("hashchange", function () {
+          if (root._yeepDraw) root._yeepDraw();
+          if (root.scrollTo) root.scrollTo(0, 0);
         });
       }
       draw();
@@ -473,7 +526,7 @@
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
               startConnect: startConnect, shotSrcset: shotSrcset, pendingSource: pendingSource,
-              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh };
+              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

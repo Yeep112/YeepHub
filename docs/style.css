@@ -66,3 +66,10 @@ footer { margin-top: 24px; font-size: .9rem; }
 .code { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-x: auto;
         font-size: .85rem; line-height: 1.45; margin: 4px 0; }
 .btn.on-hero { color: #fff; border-color: rgba(255,255,255,.7); }
+
+/* 每個軟體一頁（v0.34.0） */
+.back { margin: .2rem 0 .8rem; }
+.more { margin: .6rem 0 0; font-size: .9rem; }
+.howto { margin: .8rem 0; }
+.howto h3 { margin: 0 0 .3rem; font-size: 1rem; }
+.howto ol { margin: 0; padding-left: 1.3rem; }

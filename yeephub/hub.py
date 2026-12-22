@@ -620,6 +620,50 @@ class Hub:
         """「發佈後自動更新」（v0.22.0，預設關）：有新版就自己裝（開著的等你關掉時裝），不用按。"""
         return bool(self.ui_get("auto_update", False))
 
+    AUTO_MODES = (("follow", "跟著總開關"), ("on", "一律自動更新"), ("off", "不要自動更新"))
+
+    def auto_update_mode(self, app_id):
+        """這個軟體自己的自動更新設定（v0.34.0）：follow（跟著「發佈後自動更新」）／on／off。"""
+        per = self.ui_get("auto_update_apps", {})
+        mode = per.get(app_id) if isinstance(per, dict) else None
+        return mode if mode in ("on", "off") else "follow"
+
+    def auto_update_for(self, app_id):
+        mode = self.auto_update_mode(app_id)
+        return self.auto_update_on() if mode == "follow" else mode == "on"
+
+    def set_auto_update_mode(self, app_id, mode):
+        per = self.ui_get("auto_update_apps", {})
+        per = dict(per) if isinstance(per, dict) else {}
+        if mode in ("on", "off"):
+            per[app_id] = mode
+        else:
+            per.pop(app_id, None)
+        self.ui_set("auto_update_apps", per)
+        return self.auto_update_mode(app_id)
+
+    def note_auto_updated(self, app_id, version, notes=None):
+        """自動更新裝好了：記下來，下次你看到 Yeep Hub 時說一次「這版改了什麼」（v0.34.0）。"""
+        self.store.section("auto_updated")[app_id] = {
+            "version": str(version), "at": time.time(), "notes": [str(n)[:200] for n in (notes or [])][:5]}
+        self.store.save()
+
+    def auto_updated_unseen(self, clear=True):
+        """還沒跟你說過的自動更新：[(軟體 id, 名字, 版本, 說明)]；clear：說過就清掉。"""
+        sec = self.store.section("auto_updated")
+        out = []
+        for aid, it in list(sec.items()):
+            if isinstance(it, dict):
+                try:
+                    name = self.app(aid)["name"]
+                except KeyError:
+                    name = aid
+                out.append((aid, name, it.get("version", ""), list(it.get("notes") or [])))
+        if out and clear:
+            sec.clear()
+            self.store.save()
+        return out
+
     def _quick_kind(self, app):
         kind = (app.get("published") or {}).get("kind")
         return kind if app.get("repo") and kind in ("main_release_json", "github_release", "tallomi_manifest") else None

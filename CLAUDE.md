@@ -291,6 +291,14 @@
     `refresh_cards(changed_only=True)`＋`card_sig`：**只用在只查了幾個軟體的地方**（`_quick_tick`、`_publish_recheck_tick`、`refresh(only=ids)`）。
     平常的 `refresh_cards()` 照舊全部重畫——卡片還會直接讀設定、即時數據、外掛按鈕，那些不在 view 裡，不要把預設改成只畫有變的。
 
+79. **v0.34.0**：每軟體自動更新 `ui.auto_update_apps`（{id: on／off}，沒列＝跟著總開關；`Hub.auto_update_mode`／`auto_update_for`／`set_auto_update_mode`，
+    卡片「⋯ 更多」的子選單＝`("sub", 標題, [(文字, 動作)])`，`Card.on_more` 會畫）；**問「要不要自動更新」一律用 `auto_update_for(aid)`**，不要直接看總開關。
+    自動更新後 `Hub.note_auto_updated`（state `auto_updated`）→ `HubWindow.tell_auto_updated`（`show_window` 之後、或視窗開著時裝好就說；每版一次）。
+    體檢 `HealthDialog.AUTO_FIX`／`fix_all`：只放「不用使用者決定、做了沒壞處」的（housekeep、errorlog），其他照舊一項一項。
+    設定 `SettingsDialog.query`／`apply_query`（看每一列裡所有的字，新加的區塊不用另外處理）。
+    網站每軟體一頁：`appFromHash`（`#app/<id>`，id 只收英數、底線、減號）、`renderPage`、`howToInstall`；`renderCard(opts.page)` 只放最近三版；
+    `hashchange` 只綁一次、叫 `root._yeepDraw`。沒有新的 html 檔，所以 sw.js 的 SHELL 不用加，只把 CACHE 往上加。
+
 ### Windows、工作列、背景執行、設定
 
 11. **打開軟體不跳黑色視窗**：Windows 用 `cmd /d /c <bat>` 加 `CREATE_NO_WINDOW`，輸出寫到 `logs/`；20 秒內結束就在卡片上顯示「開啟失敗」和紀錄最後幾行，

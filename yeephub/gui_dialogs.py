@@ -13,6 +13,7 @@ from . import ROOT, __version__, config, estimate, procs, sources, textfix
 from .gui_base import *  # noqa: F401,F403
 
 __all__ = [
+    "_all_text",
     "AiDialog",
     "VersionsDialog",
     "LogDialog",
@@ -579,6 +580,14 @@ class SettingsDialog(_Dialog):
         super().__init__(win, "設定", "560x520", attr="settings_dlg")
         self.sub.configure(text="和「⋯」裡的是同一批設定；只存在這台電腦。")
         self.switches = {}
+        self.query = tk.StringVar(self.top)                  # v0.34.0：找設定（打幾個字，只留有那幾個字的項目）
+        box = tk.Frame(self.foot, bg=self.t["surface2"], highlightthickness=1, highlightbackground=self.t["border"])
+        tk.Label(box, text="找", font=self.f.small, fg=self.t["muted"], bg=self.t["surface2"]).grid(row=0, column=0, padx=(8, 2))
+        self.find_entry = tk.Entry(box, textvariable=self.query, font=self.f.body, bd=0, bg=self.t["surface2"],
+                                   fg=self.t["text"], insertbackground=self.t["text"], highlightthickness=0, width=12)
+        self.find_entry.grid(row=0, column=1, ipady=4, padx=(0, 8))
+        self.foot.add(box)
+        self.query.trace_add("write", lambda *a: self.apply_query())
         self.reset_btn = self.foot.add(Btn(self.foot, win, "還原預設", command=self.reset_defaults))
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
         self.show()
@@ -669,6 +678,33 @@ class SettingsDialog(_Dialog):
         if win.hub.ui_get("sync_dir"):
             fl.add(Btn(fl, win, "現在存一次", kind="chip", command=lambda: (win.sync_now(), self.show())))
             fl.add(Btn(fl, win, "不同步", kind="chip", command=lambda: (win.set_sync_dir(""), self.show())))
+        self.apply_query()
+
+    def apply_query(self):
+        """只留有那幾個字的項目（看每一列裡所有的字；沒打字就全部顯示）。回傳顯示了幾列。"""
+        q = self.query.get().strip().lower() if getattr(self, "query", None) is not None else ""
+        shown = 0
+        for fr in self.inner.winfo_children():
+            text = " ".join(_all_text(fr)).lower()
+            if not q or q in text:
+                fr.grid()
+                shown += 1
+            else:
+                fr.grid_remove()
+        return shown
+
+
+def _all_text(w):
+    out = []
+    try:
+        t = w.cget("text")
+        if t:
+            out.append(str(t))
+    except tk.TclError:
+        pass
+    for c in w.winfo_children():
+        out += _all_text(c)
+    return out
 
 
 class RollbackDialog(_Dialog):
@@ -1126,6 +1162,7 @@ class HealthDialog(_Dialog):
     def __init__(self, win):
         super().__init__(win, "體檢", "640x480", attr="health_dlg")
         self.foot.add(Btn(self.foot, win, "重新檢查", command=self.show, kind="primary"))
+        self.fix_btn = self.foot.add(Btn(self.foot, win, "能自動修的一次修好", command=self.fix_all))
         self.foot.add(Btn(self.foot, win, "整理空間", command=win.do_housekeep))
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
         self.show()
@@ -1133,6 +1170,10 @@ class HealthDialog(_Dialog):
     def show(self):
         win, t, f = self.win, self.t, self.f
         self.issues = issues = win.health_issues(fresh=True)
+        if getattr(self, "fix_btn", None) is not None:
+            n = len(self.auto_fixable(issues))
+            self.fix_btn.configure(text=f"能自動修的一次修好（{n} 項）" if n else "沒有能自動修的")
+            self.fix_btn.state(["!disabled"]) if n else self.fix_btn.off("剩下的要你自己選資料夾或看紀錄")
         self.clear()
         n_apps = len([a for a in win.hub.apps(include_hub=False)])
         self.sub.configure(text=f"看了 {n_apps} 個軟體：" + ("都沒問題。" if not issues else f"{len(issues)} 個地方要注意。")
@@ -1196,6 +1237,24 @@ class HealthDialog(_Dialog):
             lbl.grid(row=0, column=1, sticky="w")
             out.append(lbl)
         return out
+
+    AUTO_FIX = ("housekeep", "errorlog")      # 不用你決定、做了也沒有壞處的：整理空間、把看過的錯誤標成已讀（v0.34.0）
+
+    def auto_fixable(self, issues=None):
+        return [it for it in (self.issues if issues is None else issues) if it.get("fix") in self.AUTO_FIX]
+
+    def fix_all(self):
+        """一次做完能自動修的（v0.34.0）；要你選資料夾、看紀錄的那些照舊一項一項按。回傳做了哪幾種。"""
+        kinds = sorted({it["fix"] for it in self.auto_fixable()})
+        if "housekeep" in kinds:
+            self.win.do_housekeep()
+        if "errorlog" in kinds:
+            self.win.hub.errors_seen()
+        self.show()
+        left = len(self.issues)
+        self.win.show_flash(("已經修好能自動修的" if kinds else "沒有能自動修的")
+                            + (f"；還有 {left} 項要你自己看（選資料夾、看紀錄…）" if left else "；現在都沒問題"), force=True)
+        return kinds
 
     def fix(self, it):
         win, aid = self.win, it.get("app")

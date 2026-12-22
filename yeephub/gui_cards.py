@@ -1045,6 +1045,12 @@ class Card(tk.Frame):
             items.append(("打開資料夾", lambda: open_path(v["folder"])))
         if v.get("rollback") and not v.get("dev_folder"):
             items.append(("還原上一版…", self.on_rollback))
+        if v.get("is_installed") and not v.get("dev_folder") and not v.get("website_only") and not v.get("local"):
+            hub, aid = self.win.hub, self.app["id"]          # v0.34.0：這個軟體要不要自動更新，可以和總開關不一樣
+            mode = hub.auto_update_mode(aid)
+            items.append(("sub", "自動更新這個軟體：" + dict(hub.AUTO_MODES)[mode]
+                          + ("（現在" + ("開" if hub.auto_update_on() else "關") + "）" if mode == "follow" else ""),
+                          [(("● " if mode == k else "○ ") + text, lambda k=k: self.on_auto_mode(k)) for k, text in hub.AUTO_MODES]))
         if v.get("skipped"):
             items.append(("取消「先不要這一版」", self.on_unskip))
         if v.get("paused_until"):
@@ -1096,11 +1102,24 @@ class Card(tk.Frame):
             self.win.hub.remove_local(self.app["id"])
             self.win.rebuild()
 
+    def on_auto_mode(self, mode):
+        hub, aid = self.win.hub, self.app["id"]
+        hub.set_auto_update_mode(aid, mode)
+        self.say("自動更新：" + dict(hub.AUTO_MODES)[hub.auto_update_mode(aid)])
+        if hub.auto_update_for(aid) and (self.v or {}).get("update"):
+            self.win.auto_update(aid)                        # 剛改成自動、現在就有新版：直接更新
+        return hub.auto_update_mode(aid)
+
     def on_more(self):
         m = tk.Menu(self, tearoff=0)
         for it in self.more_items():
             if it is None:
                 m.add_separator()
+            elif it[0] == "sub":                    # 子選單（v0.34.0）：("sub", 標題, [(文字, 動作)])
+                sub = tk.Menu(m, tearoff=0)
+                for text, fn in it[2]:
+                    sub.add_command(label=text, command=fn)
+                m.add_cascade(label=it[1], menu=sub)
             else:
                 m.add_command(label=it[0], command=it[1])
         try:

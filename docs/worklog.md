@@ -18,6 +18,16 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
+## v0.34.0（2026-12-22）— 網站每軟體一頁、每軟體自動更新＋這版改了什麼、體檢一次修好、設定找字｜狀態：已推 pending
+
+- 使用者 16:45「好 那做其他的吧」（RSS 討論後決定不做，從清單拿掉）。35 條裡的 13、16（只做找字，沒做分頁）、18、25。
+- 改的檔：`hub.py`（auto_update_mode…、note_auto_updated）、`gui.py`（tell_news、auto_update、show_window、tell_auto_updated）、
+  `gui_cards.py`（more_items 的子選單、on_auto_mode）、`gui_dialogs.py`（HealthDialog.fix_all、SettingsDialog 的找字）、`prefs.py`、
+  `docs/app.js`／`style.css`／`sw.js`（CACHE v7）。
+- 測試：`tests/test_v0340.py`（5 個）、`tests/site.test.js` 加一個。
+- 還沒做：設定分頁；HubWindow 再拆 mixin；20、29；第一次使用引導（15）；常用列放一鍵組合（6）、「上次做到哪」（5）。
+  要動別的 repo：launcher 的 SHA-256（14）、測試防護搬進 yeep-core（34）、各 repo CLAUDE.md 加 `get_pending_summary`、Magpie／launcher 存收更新最後幾行（11）。
+
 ## v0.33.0（2026-12-22）— gui.py 拆成四個檔（功能不變）｜狀態：已推 pending
 
 - 35 條的 32。用 AST 分析每個最上層名字用到誰：84 個名字（約 2,500 行）完全不碰 HubWindow／Card，所以可以單向拆：

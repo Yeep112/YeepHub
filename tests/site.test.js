@@ -209,3 +209,25 @@ test("🆕 for versions published in the last 24 hours (v0.22.0)", () => {
   const old = S.renderCard(app, { version: "0.5.0", date: "2026-11-01", notes: [], history: [], downloads: [] }, { now });
   assert.ok(!old.includes("🆕"));
 });
+
+test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
+  assert.equal(S.appFromHash("#app/magictool"), "magictool");
+  assert.equal(S.appFromHash("#app/"), "");
+  assert.equal(S.appFromHash("#app/<script>"), "");
+  assert.equal(S.appFromHash(""), "");
+  const hist = [["0.3.0", "2026-12-01", ["c"]], ["0.2.0", "2026-11-01", ["b"]], ["0.1.0", "2026-10-01", ["最舊的"]]];
+  const info = { version: "0.4.0", date: "2026-12-20", notes: ["新的"], history: hist, downloads: [] };
+  const html = S.renderPage(cfg, "magpie", () => info, {});
+  assert.ok(html.includes("← 全部軟體"));
+  assert.ok(html.includes("怎麼裝"));
+  assert.ok(html.includes("<details open>"));
+  assert.ok(html.includes("v0.2.0") && !html.includes("最舊的"));        // 只放最近三版
+  assert.ok(!html.includes("#app/magpie"));                               // 自己的頁面上不再放「這個軟體的頁面」
+  const app = cfg.apps.find((a) => a.id === "magpie");
+  const card = S.renderCard(app, info, {});
+  assert.ok(card.includes('href="#app/magpie"'));
+  assert.ok(card.includes("最舊的"));                                      // 首頁的卡片照舊有全部紀錄
+  assert.ok(S.renderPage(cfg, "nope", () => null, {}).includes("找不到這個軟體"));
+  assert.ok(S.howToInstall(cfg.apps.find((a) => a.id === "tallomi")).includes("Tallomi 網站"));
+  assert.ok(!S.renderPage(cfg, "tallomi", () => null, {}).includes("待收"));
+});
