@@ -724,8 +724,8 @@ class WelcomeDialog(_Dialog):
     每一顆都是畫面上本來就有的按鈕（安裝＝卡片的「安裝到…」，開關＝設定裡那幾個），這裡只是擺在一起。"""
 
     def __init__(self, win):
-        super().__init__(win, "第一次用 Yeep Hub", "600x560", attr="welcome_dlg")
-        self.sub.configure(text="三件事，做完就可以開始用；之後都可以在「⋯」→「設定…」改。")
+        super().__init__(win, "第一次用 Yeep Hub", "600x640", attr="welcome_dlg")
+        self.sub.configure(text="四件事，做完就可以開始用；之後都可以在「⋯」→「設定…」和「外觀」改。")
         self.foot.add(Btn(self.foot, win, "開始使用", command=self.done, kind="primary"))
         self.show()
 
@@ -777,7 +777,23 @@ class WelcomeDialog(_Dialog):
             self.switches[key] = sw
             r += 2
             del n
-        return r
+        head(r, "4　選一個外觀")                       # v0.37.0：和「外觀」選單同一個動作
+        fl = Flow(self.inner, t["surface"], hgap=6, vgap=6)
+        fl.grid(row=r + 1, column=0, sticky="ew", padx=8, pady=(2, 8))
+        self.theme_btns = {}
+        for key, name in [("auto", "跟著系統")] + list(THEME_ORDER):
+            b = Btn(fl, win, ("✓ " if key == win.theme_pref else "") + name, kind="chip",
+                    command=lambda k=key: self.pick_theme(k))
+            fl.add(b)
+            self.theme_btns[key] = b
+        return r + 2
+
+    def pick_theme(self, key):
+        """換外觀會整個重畫主視窗（卡片是新的），所以這個視窗關掉再開一次。"""
+        win = self.win
+        super().close()
+        win.set_theme(key)
+        return win.open_welcome()
 
     def done(self):
         self.win.hub.ui_set("welcomed", True)

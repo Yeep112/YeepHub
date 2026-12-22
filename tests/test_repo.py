@@ -2,6 +2,7 @@
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -20,7 +21,19 @@ def files(exts):
                 yield os.path.join(base, n)
 
 
+# v0.37.0：測試檔依功能命名。這是還沒併進功能檔的舊檔；不能再多（搬空一個就從這裡拿掉）。
+OLD_VERSION_TESTS = set("""test_v0100 test_v0110 test_v0120 test_v0130 test_v0140 test_v0150 test_v0160 test_v0170 test_v0180
+test_v0190 test_v0200 test_v0210 test_v0220 test_v0230 test_v0240 test_v0250 test_v0260 test_v0290 test_v0300 test_v0310
+test_v0320 test_v0340 test_v0350 test_v060 test_v070 test_v080""".split())
+
+
 class RepoTest(unittest.TestCase):
+    def test_new_tests_are_named_by_feature(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        found = {f[:-3] for f in os.listdir(here) if re.match(r"test_v\d+\.py$", f)}
+        self.assertLessEqual(found, OLD_VERSION_TESTS, "新的測試請放進依功能命名的檔（CLAUDE.md 第 82 條）")
+        self.assertLessEqual(OLD_VERSION_TESTS, found, "搬空、刪掉的檔請從 OLD_VERSION_TESTS 拿掉")
+
     def test_python39_syntax(self):
         for p in files((".py", ".pyw")):
             with open(p, encoding="utf-8") as f:

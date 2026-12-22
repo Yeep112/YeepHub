@@ -306,6 +306,11 @@
     查過不用做的：launcher 的 Release 資產 GitHub 本來就給 `digest`（sha256），`sources` 讀、`Net.download` 比對——v0.22.0 的 worklog 寫「沒有驗證」是錯的；
     AI 連線視窗本來就有「最近 AI 做了什麼」；收更新成功率在體檢的收更新健康度（v0.25.0）。
 
+81. **v0.37.0**：上次做到哪＝`Hub.resume_of(aid)`（那個軟體即時數據的 context ∩ 它自己的 `accepts`；走 `card_data`，所以展示模式、關掉即時數據時是空的）；
+    `DockTile(resume=)` 把值寫在小字、`dock_open(aid, resume=)` 走 `handoff(None, aid, ctx)`（和卡片「帶到…」同一條路，第 63 條的限制照舊）；
+    數字鍵、右鍵「打開（不帶資料）」不帶。「有新版」那格不帶（點了是跳到卡片）。
+    引導第四步 `WelcomeDialog.pick_theme`：換外觀會 `build()` 重畫（卡片是新的），所以引導關掉再開；`ui.pin_hinted`：新裝成功而且沒有釘選時說一次。
+
 ### Windows、工作列、背景執行、設定
 
 11. **打開軟體不跳黑色視窗**：Windows 用 `cmd /d /c <bat>` 加 `CREATE_NO_WINDOW`，輸出寫到 `logs/`；20 秒內結束就在卡片上顯示「開啟失敗」和紀錄最後幾行，
@@ -347,6 +352,10 @@
 
 ### 測試、隱私
 
+82. **測試檔依功能命名**（v0.37.0）：新的測試寫進依功能命名的檔（`tests/test_dock.py`、`tests/test_welcome.py`…，沒有合適的就開一個），
+    **不再開新的 `test_v0xxx.py`**（`tests/test_repo.py` 的 `OLD_VERSION_TESTS` 是現有的清單，多一個就不過）。
+    舊的 `test_v0xxx.py` 碰到要改時順手把那幾個測試搬到功能檔、整個搬空就刪掉並從清單拿掉；不要為了搬而搬。
+
 7. 不放個人資料（公開 repo）：`owner_profile.json`、`credentials.json`、`token.json`、`.db`、備份永遠不進 repo（測試會檢查）。
 10. 測試不能連網（`YEEPHUB_TEST_NO_NETWORK`），不能碰使用者真的軟體或正在跑的程式。
     示範資料（`demo.make`）的開發資料夾是真的路徑（`D:\YeepHub`…），所以 demo 的 `hub.marks = False`：不讀寫那裡的收更新紀錄
@@ -364,6 +373,8 @@
   **HubWindow 的三個 mixin**（v0.36.0）：`gui_win_receive.py`（ReceiveMixin：收更新、一個一個收、排隊、互相提醒）、
   `gui_win_background.py`（BackgroundMixin：右下角圖示、通知、自動檢查、新版通知、自動更新、關掉時更新）、
   `gui_win_menu.py`（MenuMixin：「⋯」選單、設定開關、外觀、專注／展示、設定備份、第一次使用）。它們只 import base／dialogs／cards、彼此不 import；
+  v0.37.0 再兩個：`gui_win_layout.py`（LayoutMixin：今天／常用／組合幾列、欄數、分組、篩選、自訂順序、拖曳）、
+  `gui_win_keys.py`（KeysMixin：方向鍵、快捷鍵、指令面板的項目；`Palette` 類別也在這裡）。
   方法裡照舊用 `self.…`。**同一個方法只能在一個地方**（測試會檢查）；新方法照主題放，拿不準就放 gui.py 的 HubWindow。
 - `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它；`procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
 - `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。

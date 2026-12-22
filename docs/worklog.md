@@ -18,7 +18,19 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
-## v0.36.0（2026-12-22）— HubWindow 再拆出三個 mixin 檔（功能不變）｜狀態：已推 pending
+## v0.37.0（2026-12-22）— 上次做到哪、引導第四步、再拆兩個檔、測試檔依功能命名｜狀態：已推 pending
+
+- 使用者 18:46 貼回 6 條清單。
+- 5「上次做到哪」：`Hub.resume_of`、`DockTile(resume=)`、`dock_open(aid, resume=)` → `handoff`。只讀即時數據那個小檔（mtime 快取），不加輪詢。
+- 3 引導第四步選外觀（`WelcomeDialog.pick_theme`）、裝好第一個軟體說一次怎麼釘選（`ui.pin_hinted`，放進設定備份）。
+- 6 `gui.py` 3,284 → 2,267 行：`gui_win_layout.py`（LayoutMixin，35 個方法）、`gui_win_keys.py`（KeysMixin 12 個方法＋Palette）；程式碼原封不動，AST 檢查過沒有用到 gui.py 的名字。
+- 2 測試檔依功能命名：`tests/test_dock.py`、`tests/test_welcome.py`；`test_repo.OLD_VERSION_TESTS` 擋新的 `test_v0xxx.py`（CLAUDE.md 第 82 條）。
+- 4「常用列放一鍵組合」：查過本來就有（v0.16.0 的「組合」列），沒有改。
+- **還沒做（第 1 條，要動別的 repo）**：測試防護搬進 yeep-core、LowTempAnalysis／Magic Tool 接上、各 repo CLAUDE.md 加 `get_pending_summary`。
+  2026-12-22 18:50 看：LowTempAnalysis v2.108.0 已發佈、沒有待收；Magic Tool 的 pending 上有別的對話的 v0.81.0 還沒收 → 等它收完再一起做（共用程式要重新 vendor 到兩邊）。
+- 改的檔：`yeephub/gui.py`、`gui_base.py`、`gui_dialogs.py`、`gui_win_layout.py`（新）、`gui_win_keys.py`（新）、`hub.py`、`prefs.py`、`tests/test_dock.py`（新）、`tests/test_welcome.py`（新）、`tests/test_gui_split.py`、`tests/test_repo.py`、`release.json`、README、CLAUDE.md。
+
+## v0.36.0（2026-12-22）— HubWindow 再拆出三個 mixin 檔（功能不變）｜狀態：已收、已發佈
 
 - 清單的第 2 條。照方法名字分三組搬出去（96 個方法、約 1,150 行），程式碼原封不動；`gui.py` 4,500 → 3,284 行。
   `HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin)`；三個 mixin 都不用 gui.py 裡的名字（AST 檢查過）。

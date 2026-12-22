@@ -966,8 +966,12 @@ def open_path(path):
 class DockTile(tk.Frame):
     """「常用」列的一格：左邊一條軟體顏色、圖示、名字、狀態點。點一下打開；右鍵可以排順序、取消釘選。"""
 
-    def __init__(self, master, win, app, name_px=200, sub="", shelf="pins", note=""):
+    def __init__(self, master, win, app, name_px=200, sub="", shelf="pins", note="", resume=None):
         t = win.t
+        self.resume = dict(resume or {})      # 上次做到哪（v0.37.0）：點了帶著它打開
+        if self.resume:
+            keys = sorted(self.resume, key=lambda k: k != "sample")       # 樣品排最前面（格子窄，後面的會被截掉）
+            sub = "、".join(str(self.resume[k]) for k in keys[:2]) + (f" · {sub}" if sub else "")
         super().__init__(master, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"],
                          cursor="hand2")
         self.win, self.app, self.shelf, self.sub = win, app, shelf, sub
@@ -1027,12 +1031,15 @@ class DockTile(tk.Frame):
         if self.shelf == "updates":            # 「有新版」列：跳到卡片（更新、收更新的按鈕在卡片上）
             self.win.jump_to(self.app["id"])
         else:
-            self.win.dock_open(self.app["id"])
+            self.win.dock_open(self.app["id"], resume=self.resume)
 
     def on_menu(self, e=None):
         m = tk.Menu(self, tearoff=0)
         aid = self.app["id"]
-        m.add_command(label="打開", command=lambda: self.win.dock_open(aid))
+        if self.resume:
+            what = "、".join(f"{k} {v}" for k, v in self.resume.items())
+            m.add_command(label=f"接著打開（{what}）", command=lambda: self.win.dock_open(aid, resume=self.resume))
+        m.add_command(label="打開（不帶資料）" if self.resume else "打開", command=lambda: self.win.dock_open(aid))
         m.add_command(label="跳到卡片", command=lambda: self.win.jump_to(aid))
         m.add_separator()
         if self.shelf == "pins":

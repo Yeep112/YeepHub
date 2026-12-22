@@ -5,8 +5,9 @@ import unittest
 from unittest import mock
 
 HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "yeephub")
-ORDER = ["gui_base", "gui_dialogs", "gui_cards", "gui_win_receive", "gui_win_background", "gui_win_menu", "gui"]
-MIXINS = ORDER[3:6]          # v0.36.0：HubWindow 的三個 mixin，彼此不 import
+ORDER = ["gui_base", "gui_dialogs", "gui_cards", "gui_win_receive", "gui_win_background", "gui_win_menu",
+         "gui_win_layout", "gui_win_keys", "gui"]
+MIXINS = ORDER[3:8]          # v0.36.0 三個、v0.37.0 再兩個：HubWindow 的 mixin，彼此不 import
 
 
 def imports_of(name):
@@ -26,10 +27,12 @@ class SplitTest(unittest.TestCase):
             self.assertLessEqual(imports_of(name), allowed, name)
 
     def test_window_is_built_from_mixins(self):
-        from yeephub import gui, gui_win_background, gui_win_menu, gui_win_receive
-        self.assertTrue(issubclass(gui.HubWindow, (gui_win_receive.ReceiveMixin, gui_win_background.BackgroundMixin,
-                                                   gui_win_menu.MenuMixin)))
-        for name in ("start_receive", "tell_news", "settings_items", "refresh_cards", "on_key"):
+        from yeephub import gui, gui_win_background, gui_win_keys, gui_win_layout, gui_win_menu, gui_win_receive
+        for base in (gui_win_receive.ReceiveMixin, gui_win_background.BackgroundMixin, gui_win_menu.MenuMixin,
+                     gui_win_layout.LayoutMixin, gui_win_keys.KeysMixin):
+            self.assertTrue(issubclass(gui.HubWindow, base), base.__name__)
+        self.assertIs(gui.Palette, gui_win_keys.Palette)
+        for name in ("start_receive", "tell_news", "settings_items", "refresh_cards", "on_key", "draw_dock", "layout"):
             self.assertTrue(callable(getattr(gui.HubWindow, name)), name)
         seen = {}
         for cls in gui.HubWindow.__mro__[:-1]:              # 同一個方法不能在兩個地方都有（搬的時候漏刪）

@@ -523,6 +523,17 @@ class Hub:
                 out.append((b["id"], b["name"], {k: ctx[k] for k in keys}))
         return out
 
+    def resume_of(self, app_id):
+        """「上次做到哪」（v0.37.0）：這個軟體自己回報的 context 裡、它自己也認得（apps.json `accepts`）的那幾項，
+        例如 {"sample": "P038"}；沒有就 {}。只讀即時數據那個小檔（有 mtime 快取）；展示模式、關掉即時數據時一律沒有。"""
+        try:
+            app = self.app(app_id)
+            keys = app.get("accepts") or []
+            ctx = ((self.card_data(app) or {}).get("context") or {}) if keys else {}
+        except Exception:  # noqa: BLE001 — 讀不到就當沒有
+            return {}
+        return {k: ctx[k] for k in keys if k in ctx}
+
     def open_with(self, to, context, frm=None):
         """叫 to 帶著 context 打開（例如 LowTempAnalysis 打開 P038_RT 的 run 12）。只放訊息；打不打開軟體由畫面決定。"""
         text = "、".join(f"{k} {v}" for k, v in (context or {}).items())
