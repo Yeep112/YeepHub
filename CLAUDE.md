@@ -285,6 +285,12 @@
     `ActivityDialog.set_only`／`pick`（receive／failed，`FAILED_WORDS`）；`Card.say` 排一次 `MSG_SETTLE_MS`（10 分鐘）的 `settle_msg`
     （收成一行淡字；正在跑的不動；新訊息、`destroy` 取消）。
 
+78. **v0.32.0**：狀態點 `dot_state(v)`（fix／receive／update／ok／None）＋`Card.set_dot`（小 Canvas 用 `place` 疊在圖示右下角，不佔排版）；
+    方向鍵 `HubWindow.kb_cards`／`kb_move`／`kb_act`／`kb_select`（`on_key`：游標在輸入框、指令面板開著、按著 Ctrl 時不算；選到的卡片外框＝`Card.edge()`；
+    Enter／U／R 只是按卡片上那一顆，灰掉的不動）；`SettingsDialog.DEFAULTS`／`changed_rows`／`reset_defaults`（跟電腦有關的開關不列）；
+    `refresh_cards(changed_only=True)`＋`card_sig`：**只用在只查了幾個軟體的地方**（`_quick_tick`、`_publish_recheck_tick`、`refresh(only=ids)`）。
+    平常的 `refresh_cards()` 照舊全部重畫——卡片還會直接讀設定、即時數據、外掛按鈕，那些不在 view 裡，不要把預設改成只畫有變的。
+
 ### Windows、工作列、背景執行、設定
 
 11. **打開軟體不跳黑色視窗**：Windows 用 `cmd /d /c <bat>` 加 `CREATE_NO_WINDOW`，輸出寫到 `logs/`；20 秒內結束就在卡片上顯示「開啟失敗」和紀錄最後幾行，

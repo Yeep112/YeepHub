@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 import queue
@@ -298,6 +299,25 @@ def _day(ts):
         return ""
     t = time.localtime(float(ts))
     return f"{t.tm_mon}/{t.tm_mday}（{'一二三四五六日'[t.tm_wday]}）"
+
+
+def dot_state(v, status=None):
+    """卡片的狀態點（v0.32.0）：fix（有待收但現在收不了、或這台比網站新卻沒發佈成功）／receive（可以收）／update（有新版）／
+    ok（裝好了、是最新）／None（沒裝、只有網站：不畫）。雲端測試還在跑的待收不算要修。"""
+    status = status or card_status(v)
+    pend = v.get("pending") or {}
+    if has_pending(v) and v.get("owner"):
+        if v.get("can_receive"):
+            return "receive"
+        if pend.get("ci_state") != "running" and not v.get("receive_busy"):
+            return "fix"
+    if v.get("ahead") and not v.get("just_published"):
+        return "fix"
+    if status == "update":
+        return "update"
+    if status in ("missing", "website", "unknown"):
+        return None
+    return "ok"
 
 
 def card_status(v):
@@ -920,6 +940,11 @@ class Card(tk.Frame):
                                         int(36 * win.ui_scale()), S)
         self.icon_lbl.wrap = False
         self.icon_lbl.grid(row=0, column=0, rowspan=2, sticky="nw", padx=(0, 10), pady=(2, 0))
+        # 狀態點（v0.32.0）：疊在圖示右下角，不佔位置。綠＝最新、藍＝有新版、紫＝可以收、橘＝要修
+        d = max(10, int(11 * win.ui_scale()))
+        self.dot = tk.Canvas(head, width=d, height=d, bg=S, bd=0, highlightthickness=0)
+        self.dot_id = self.dot.create_oval(1, 1, d - 1, d - 1, outline=S, width=1, fill=S)
+        self.dot_state = None
         title = app["name"] + ("（本身）" if app.get("role") == "hub" else "")
         self.title_lbl = tk.Label(head, text=title, font=self.f.h2, bg=S, fg=self.t["text"], anchor="w",
                                   justify="left")
@@ -961,7 +986,7 @@ class Card(tk.Frame):
         self._fade_job = None
         self.bind("<Configure>", self._on_resize)
         self.bind("<Enter>", lambda e: self.configure(highlightbackground=self.t["accent"]))
-        self.bind("<Leave>", lambda e: self.configure(highlightbackground=self.t["border"]))
+        self.bind("<Leave>", lambda e: self.configure(highlightbackground=self.edge()))
 
     # ---- 尺寸 ----
     def _on_resize(self, e):
@@ -1158,6 +1183,7 @@ class Card(tk.Frame):
         self.pin_btn.configure(text="★" if app["id"] in self.win.pins else "☆")
         pub = v.get("published") or {}
         status = card_status(v)
+        self.set_dot(dot_state(v, status))
         compact = self.win.compact          # 精簡排法：只留名字、狀態和按鈕（軟體很多時一眼看完）
         if compact:
             self.extra_lbl.grid_remove()
@@ -1665,6 +1691,24 @@ class Card(tk.Frame):
         self.win.after_change(self)
         self.win.check_queue()
 
+    DOT_COLORS = {"ok": "good", "update": "accent", "receive": "owner", "fix": "warn"}
+
+    def set_dot(self, state):
+        self.dot_state = state
+        try:
+            if state is None:
+                self.dot.place_forget()
+                return
+            self.dot.itemconfigure(self.dot_id, fill=self.t[self.DOT_COLORS[state]])
+            self.dot.place(in_=self.icon_lbl, relx=1.0, rely=1.0, x=3, y=3, anchor="se")
+            self.dot.lift()
+        except tk.TclError:
+            pass
+
+    def edge(self):
+        """外框的顏色：用方向鍵選到的那張是主題色（v0.32.0）。"""
+        return self.t["accent"] if self.win.kb_aid == self.app["id"] else self.t["border"]
+
     MSG_SETTLE_MS = 10 * 60 * 1000
 
     def say(self, text, error=False):
@@ -2076,6 +2120,7 @@ class HubWindow:
         self.sort = hub.ui_get("sort", "used")
         self.filter = "all"
         self.pins = hub.pins()
+        self.kb_aid = None                         # 方向鍵選到的卡片（v0.32.0）
         self.search = tk.StringVar(root)
         self.search.trace_add("write", lambda *a: self.layout())
         self.notice_state = None      # 畫面上方的提醒（舊捷徑）：{"text", "buttons": [(文字, 函式, 樣式)]}
@@ -3354,7 +3399,7 @@ class HubWindow:
             self.show_flash("　".join(t for _a, t in news), secs=8, force=True)
             ids = {a for a, _t in news}
             # 背景重新看那幾個的 pending（已經發佈就不再顯示待收）；離線模式時 refresh 自己不連網，沒網路就只是查不到
-            self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
+            self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards(changed_only=True))
         self.watch_receiving()
         return changed
 
@@ -4564,8 +4609,87 @@ class HubWindow:
         return "break"
 
     # ---- 指令面板、數字鍵、全域快捷鍵、版本紀錄 ----
+    KB_KEYS = ("Left", "Right", "Up", "Down", "Return", "Escape", "u", "r")
+
+    def kb_cards(self):
+        """畫面上看得到的卡片，照位置排（上到下、左到右）：[(y, x, card)]。"""
+        out = []
+        for c in self.cards.values():
+            try:
+                if c.winfo_ismapped():
+                    out.append((c.winfo_rooty(), c.winfo_rootx(), c))
+            except tk.TclError:
+                pass
+        return sorted(out, key=lambda t: (t[0], t[1]))
+
+    def kb_select(self, aid):
+        old, self.kb_aid = self.kb_aid, aid
+        for a in (old, aid):
+            c = self.cards.get(a) if a else None
+            if c is not None:
+                try:
+                    c.configure(highlightbackground=c.edge())
+                except tk.TclError:
+                    pass
+        if aid and aid in self.cards:
+            self.scroll_to(self.cards[aid])
+        return aid
+
+    def kb_move(self, key):
+        """方向鍵在卡片間移動（v0.32.0）：左右＝前一張／下一張；上下＝上一列／下一列裡最靠近的那張。"""
+        rows = self.kb_cards()
+        if not rows:
+            return None
+        ids = [c.app["id"] for _y, _x, c in rows]
+        if self.kb_aid not in ids:
+            return self.kb_select(ids[0])
+        i = ids.index(self.kb_aid)
+        if key in ("Left", "Right"):
+            j = max(0, min(len(ids) - 1, i + (1 if key == "Right" else -1)))
+            return self.kb_select(ids[j])
+        y0, x0, _c = rows[i]
+        cand = [(y, x, c) for y, x, c in rows if (y > y0 + 4 if key == "Down" else y < y0 - 4)]
+        if not cand:
+            return self.kb_aid
+        y1 = min(y for y, _x, _c in cand) if key == "Down" else max(y for y, _x, _c in cand)
+        best = min((t for t in cand if abs(t[0] - y1) <= 4), key=lambda t: abs(t[1] - x0))
+        return self.kb_select(best[2].app["id"])
+
+    def kb_act(self, key):
+        card = self.cards.get(self.kb_aid) if self.kb_aid else None
+        if key == "Escape":
+            return self.kb_select(None)
+        if card is None:
+            return None
+        btn = {"Return": card.open_btn, "u": card.update_btn, "r": card.receive_btn}.get(key)
+        if btn is None:
+            return None
+        try:
+            if btn.instate(["disabled"]):
+                return None
+            btn.invoke()
+        except tk.TclError:
+            return None
+        return key
+
     def on_key(self, e):
-        """數字鍵 1–9：打開常用列的第幾個（游標在輸入框裡時不算，才能打字）。"""
+        """數字鍵 1–9：打開常用列的第幾個（游標在輸入框裡時不算，才能打字）。
+        方向鍵選卡片，Enter 開啟、U 更新、R 收更新（一樣會先問你）、Esc 取消選取（v0.32.0）。"""
+        if getattr(e, "keysym", "") in self.KB_KEYS:
+            try:
+                cls = e.widget.winfo_class()
+                ours = e.widget.winfo_toplevel() is self.root
+            except (tk.TclError, AttributeError):
+                return None
+            if (not ours or cls in ("Entry", "TEntry", "Text", "Spinbox", "TCombobox") or int(e.state) & 0x0004
+                    or self.palette is not None):
+                return None
+            if e.keysym in ("Left", "Right", "Up", "Down"):
+                self.kb_move(e.keysym)
+                return "break"
+            if self.kb_aid and (e.keysym != "Return" or cls not in ("Button", "TButton")):
+                return "break" if self.kb_act(e.keysym) is not None or e.keysym == "Escape" else None
+            return None
         if e.char and e.char in "123456789" and len(e.char) == 1:
             try:
                 cls = e.widget.winfo_class()
@@ -4681,7 +4805,7 @@ class HubWindow:
                 card.refresh(self.hub.view(card.app))
         if news:
             ids = {a for a, _t in news}
-            self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
+            self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards(changed_only=True))
         self.bg_watch()
 
     def update_tray_tip(self):
@@ -4917,7 +5041,7 @@ class HubWindow:
             self._quick_busy = False
             if not self._closed:
                 if changed:
-                    self.refresh_cards()
+                    self.refresh_cards(changed_only=True)
                     self.tell_news()
                 self.schedule_quick_check()
         self.run_bg(None, work, done)
@@ -5559,11 +5683,30 @@ class HubWindow:
     def progress_cb(self, card):
         return lambda stage, d, total: self.q.put(("progress", card, stage, d, total))
 
-    def refresh_cards(self):
+    def card_sig(self, card, v):
+        """這張卡片畫出來會不會不一樣（v0.32.0）：資料、排法、釘選、展示／專注、正在忙的狀態都一樣就不用重畫。
+        卡片上有「幾分鐘前」這種字，所以每 10 分鐘算一次不一樣。"""
+        try:
+            data = json.dumps(v, sort_keys=True, default=str, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return None
+        return (data, self.list_mode, self.compact, self.theme, card.app["id"] in self.pins, card.busy, card.stage,
+                card.bg_receiving, self.hub.present, self.focus_active(), json.dumps(card.app, sort_keys=True, default=str),
+                int(time.time() // 600))
+
+    def refresh_cards(self, changed_only=False):
+        """重畫卡片。changed_only（v0.32.0）：只查了幾個軟體的時候用（新版一發佈就通知、剛發佈再查一次）——
+        資料沒變的卡片不重畫。其他時候照舊全部重畫（卡片還會讀設定、即時數據，那些不在 view 裡）。"""
         for app in self.hub.apps():
             card = self.cards.get(app["id"])
             if card is not None:
-                card.refresh(self.hub.view(app))
+                v = self.hub.view(app)
+                sig = self.card_sig(card, v)
+                if changed_only and sig is not None and sig == getattr(card, "_sig", None):
+                    card.v = v
+                    continue
+                card.refresh(v)
+                card._sig = sig
         self.draw_dock()
         self.island_changed()
         self.layout()
@@ -5590,7 +5733,7 @@ class HubWindow:
         if not ids:
             self.schedule_publish_recheck()
             return
-        self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards())
+        self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards(changed_only=True))
 
     def start_refresh(self, auto=True):
         self._refresh_t = time.time()
@@ -6625,15 +6768,40 @@ class SettingsDialog(_Dialog):
         super().__init__(win, "設定", "560x520", attr="settings_dlg")
         self.sub.configure(text="和「⋯」裡的是同一批設定；只存在這台電腦。")
         self.switches = {}
+        self.reset_btn = self.foot.add(Btn(self.foot, win, "還原預設", command=self.reset_defaults))
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
         self.show()
+
+    # 開關的預設值（v0.32.0）。沒列在這裡的（開機啟動、AI 跟著開、共用外觀）跟電腦或你的選擇有關，不標「已改」。
+    DEFAULTS = {"autostart_delay": True, "quick_check": True, "auto_update": False, "receive_bg": True,
+                "reduce_motion": False, "shelf_updates": True, "shelf_recent": True}
+
+    def changed_rows(self, rows=None):
+        rows = rows if rows is not None else self.win.switch_rows()
+        return [key for key, _t, _d, on, _fn in rows if key in self.DEFAULTS and bool(on) != self.DEFAULTS[key]]
+
+    def reset_defaults(self):
+        """把改過的開關切回預設值（每個開關的函式本來就是「切換」，所以各叫一次）。"""
+        rows = self.win.switch_rows()
+        todo = self.changed_rows(rows)
+        for key, _t, _d, on, fn in rows:
+            if key in todo:
+                fn(not on)
+        self.show()
+        return todo
 
     def show(self):
         win, t, f = self.win, self.t, self.f
         self.clear()
         self.switches = {}
         rows = win.switch_rows()
+        changed = self.changed_rows(rows)
+        if self.reset_btn is not None:                 # v0.32.0：改過的標出來、可以一次還原
+            self.reset_btn.configure(text=f"還原預設（{len(changed)} 項）" if changed else "都是預設值")
+            self.reset_btn.off("沒有改過的開關") if not changed else self.reset_btn.state(["!disabled"])
         for i, (key, title, desc, on, fn) in enumerate(rows):
+            if key in changed:
+                title += "　・已改"
             fr = self.row_frame(i, t["surface2"])
             sw = Switch(fr, win, on, command=fn, bg=t["surface2"])
             sw.grid(row=0, column=2, rowspan=2, sticky="e", padx=(10, 0))
