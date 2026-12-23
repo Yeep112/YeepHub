@@ -87,3 +87,16 @@ footer { margin-top: 24px; font-size: .9rem; }
 .wants span { flex: none; font-size: .85rem; color: var(--muted); }
 .fit { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 20px; }
 .fit h3 { margin: 8px 0 0; font-size: 1rem; }
+
+/* 「試兩週」（v0.46.0） */
+.try { max-width: 760px; }
+.try h1 { line-height: 1.35; }
+.try .hero p { margin: 6px 0 0; color: #e4e8ff; }
+.try .card p { margin: 0; }
+.try .shot { height: auto; }
+.try label { display: block; font-weight: 600; }
+.try input, .try select, .try textarea { display: block; width: 100%; margin-top: 4px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400; }
+.try button.btn { border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+/* 深色模式：瀏覽器預設的深藍連結看不到（v0.46.0） */
+a { color: var(--accent); }
+@media (prefers-color-scheme: dark) { .btn:not(.secondary) { color: #10131b; } .chip[aria-pressed="true"] { color: #10131b; } }

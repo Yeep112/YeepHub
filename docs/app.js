@@ -287,7 +287,7 @@
     } else if (Array.isArray(app.howto) && app.howto.length) {       // 軟體自己的裝法（apps.json 的 howto，v0.45.0）
       app.howto.forEach(function (s) { h.push("<li>" + esc(s) + "</li>"); });
     } else {
-      h.push("<li>最省事：先裝 Yeep Hub，在裡面找到「" + esc(app.name) + "」按「安裝」；之後有新版會通知你，按一下就更新。</li>" +
+      h.push("<li>最省事：先裝 <a href=\"#app/yeephub\">Yeep Hub</a>（Windows 免安裝版裡面已經有 Python 和分析要用的套件），在裡面找到「" + esc(app.name) + "」按「安裝」；之後有新版會通知你，按一下就更新。</li>" +
         "<li>不裝 Yeep Hub 也可以：按上面的下載，解壓縮後照資料夾裡的說明打開。</li>");
     }
     if (app.requires) h.push("<li>需要：" + esc(app.requires) + "</li>");

@@ -81,7 +81,8 @@
     "preserve": [
      ".installed_commit",
      ".git",
-     "__pycache__"
+     "__pycache__",
+     "python"
     ],
     "how_to": "解壓縮到 D:\\YeepHub（或任何資料夾），雙擊「安裝捷徑.bat」，之後從桌面捷徑打開，可以釘選到工作列。要有 Python 3.9 以上（Anaconda 也可以），不用另外裝套件。"
    },
@@ -98,7 +99,24 @@
    },
    "screenshot": "shots/yeephub.png",
    "group": "yeep",
-   "color": "#4f6bed"
+   "color": "#4f6bed",
+   "entries": [
+    {
+     "label": "Windows 免安裝版",
+     "url": "https://github.com/Yeep112/YeepHub/releases/latest/download/YeepHub-Windows.zip",
+     "note": "約 105 MB。解壓縮後雙擊 YeepHub.bat，不用先裝 Python；LowTempAnalysis、Magic Tool 要的套件也在裡面。"
+    },
+    {
+     "label": "已經有 Python 的電腦、Mac",
+     "download": "main_zip",
+     "note": "很小。解壓縮後雙擊「開啟 Yeep Hub.bat」（Mac：YeepHub.command）。要有 Python 3.9 以上。"
+    }
+   ],
+   "howto": [
+    "下載免安裝版，把整個資料夾解壓縮到你想放的地方（例如 D:\\YeepHub），雙擊 YeepHub.bat。",
+    "Windows 第一次可能會問要不要執行：按「其他資訊」→「仍要執行」（沒有花錢買簽章）。",
+    "在 Yeep Hub 裡找到要用的軟體，按「安裝」，裝好按「開啟」。之後有新版會通知你。"
+   ]
   },
   {
    "id": "tallomi",
@@ -208,7 +226,18 @@
    },
    "screenshot": "shots/magictool.png",
    "group": "lab",
-   "color": "#0ea5a4"
+   "color": "#0ea5a4",
+   "fit": {
+    "yes": [
+     "做蝕刻、想知道每種材料的蝕刻率",
+     "量 Raman、PPMS、SQUID，想快一點畫出可以用的圖",
+     "樣品步驟很多，想記得每一顆做過什麼"
+    ],
+    "no": [
+     "需要官方支援的商用分析軟體",
+     "儀器輸出的格式很特別（先用一個檔試試看讀不讀得到）"
+    ]
+   }
   },
   {
    "id": "lowtempanalysis",
@@ -284,7 +313,17 @@
    },
    "screenshot": "shots/lowtempanalysis.png",
    "group": "lab",
-   "color": "#2563eb"
+   "color": "#2563eb",
+   "fit": {
+    "yes": [
+     "用 qcodes 量測、資料是 .db 檔",
+     "想看 IV、dV/dI、gate 掃描的 1D、2D 圖，不想每次改 notebook"
+    ],
+    "no": [
+     "資料不是 qcodes 的 .db",
+     "想要自由寫程式的人（用 notebook 比較彈性，兩個可以一起用）"
+    ]
+   }
   },
   {
    "id": "magpie",
@@ -407,7 +446,15 @@
    },
    "screenshot": "shots/inspectr.png",
    "group": "lab",
-   "color": "#64748b"
+   "color": "#64748b",
+   "fit": {
+    "yes": [
+     "已經在用 plottr，只是想雙擊就開"
+    ],
+    "no": [
+     "還沒裝 plottr 的電腦（要先自己裝）"
+    ]
+   }
   },
   {
    "id": "notebook",
@@ -466,7 +513,15 @@
    },
    "screenshot": "shots/notebook.png",
    "group": "lab",
-   "color": "#f59e0b"
+   "color": "#f59e0b",
+   "fit": {
+    "yes": [
+     "已經有 Jupyter，不想每次開黑色視窗打指令"
+    ],
+    "no": [
+     "還沒裝 Jupyter 的電腦（要先自己裝）"
+    ]
+   }
   },
   {
    "id": "daybook",

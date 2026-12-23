@@ -4,6 +4,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from yeephub import bundled  # noqa: E402
+
+bundled.use()                      # 免安裝版：打開的軟體也找得到帶著的 Python
+
 from yeephub import gui  # noqa: E402
 
 if __name__ == "__main__":

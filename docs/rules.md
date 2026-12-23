@@ -343,3 +343,5 @@
 10. 測試不能連網（`YEEPHUB_TEST_NO_NETWORK`），不能碰使用者真的軟體或正在跑的程式。
     示範資料（`demo.make`）的開發資料夾是真的路徑（`D:\YeepHub`…），所以 demo 的 `hub.marks = False`：不讀寫那裡的收更新紀錄
     （v0.9.1：使用者收更新時跑測試，讀到真的「正在收」就沒過）；要測收更新紀錄的測試一定換成暫存資料夾再打開 `marks`。
+86. **免安裝版**（v0.46.0）：`tools/make_portable.py`、`yeephub/bundled.py`。下載的 Python 和套件一定要固定版本、比對指紋；`bundled.use` 只改自己這個程式的 PATH，不寫登錄檔、不改系統設定；
+    不是免安裝版時什麼都不做（量測電腦的 qcodes 環境不能被影響）。換套件版本後要看雲端「Windows 免安裝版」那一台真的過。邀請頁（`docs/try.html`）不能送出或存任何內容。

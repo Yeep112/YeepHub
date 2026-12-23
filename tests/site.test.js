@@ -267,6 +267,21 @@ test("適合誰、不適合誰、自己的裝法只在軟體自己的頁面", ()
   const page = S.renderPage(cfg, "daybook", () => null, {});
   assert.ok(page.includes("不適合") && page.includes("正式實驗紀錄本") && page.includes("不用先裝 Python") && page.includes("仍要執行"));
   assert.ok(!S.renderCard(app("daybook"), null).includes("正式實驗紀錄本"));
-  assert.strictEqual(S.renderFit(app("magictool")), "");
-  assert.ok(S.howToInstall(app("magictool")).includes("先裝 Yeep Hub"));
+  assert.strictEqual(S.renderFit(app("tallomi")), "");
+  assert.ok(S.howToInstall(app("magictool")).includes("#app/yeephub"));
+});
+
+test("「試兩週」的回饋：只組成一段字，不送出去", () => {
+  const T = require("../docs/try.js");
+  assert.strictEqual(T.feedback({}), "");
+  assert.strictEqual(T.feedback({ "f-app": " Daybook ", "f-bad": "找不到\n匯出" }), "試用兩週的回饋\n用了：Daybook\n卡在：找不到\n匯出");
+  const src = fs.readFileSync(path.join(__dirname, "..", "docs", "try.js"), "utf8") + fs.readFileSync(path.join(__dirname, "..", "docs", "try.html"), "utf8");
+  assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|<form/.test(src));
+});
+
+test("實驗室的軟體都寫了適合誰、不適合誰", () => {
+  for (const id of ["magictool", "lowtempanalysis", "daybook", "inspectr", "notebook"]) {
+    const f = app(id).fit;
+    assert.ok(f && f.yes.length && f.no.length, id);
+  }
 });

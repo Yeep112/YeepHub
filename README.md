@@ -7,6 +7,10 @@
 
 ## 安裝桌面版
 
+**最省事（Windows）**：下載 [YeepHub-Windows.zip](https://github.com/Yeep112/YeepHub/releases/latest/download/YeepHub-Windows.zip)（約 105 MB），解壓縮，雙擊 `YeepHub.bat`。不用先裝 Python，從裡面安裝的 LowTempAnalysis、Magic Tool 要的套件也帶著。
+
+已經有 Python 或用 Mac：
+
 1. 要有 **Python 3.9 以上**（python.org 或 Anaconda 都可以）。Yeep Hub 只用 Python 內建的東西，**不用裝任何套件**，也不會動到你其他的 Python 環境（例如 qcodes）。
 2. 在網站按「下載」，解壓縮到例如 `D:\YeepHub`。
 3. 雙擊 **`安裝捷徑.bat`**：桌面和開始功能表會多一個「Yeep Hub」。

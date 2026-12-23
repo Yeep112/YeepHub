@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>試兩週｜Yeep Hub</title>
+<meta name="description" content="從蝕刻、量測到組會簡報，一個樣品編號就全部找得到。免費，資料留在你自己的電腦。">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="try">
+<header class="hero"><div class="top"><div>
+  <h1>從蝕刻、量測到組會簡報，一個樣品編號就全部找得到</h1>
+  <p>免費，不用帳號，資料留在你自己的電腦。</p>
+</div></div></header>
+
+<main class="stack">
+<section class="card">
+  <h2>先看一眼，不用裝</h2>
+  <a href="https://yeep112.github.io/Daybook/?demo"><img class="shot" src="shots/daybook-w800.webp" alt="Daybook 的畫面：今天的待辦和日誌" width="800" height="500"></a>
+  <p>點開就是一份編好的實驗日誌：一顆樣品的蒸鍍、降溫、照片和待辦排在同一頁。隨便改，關掉就沒有。</p>
+  <p class="buttons"><a class="btn" href="https://yeep112.github.io/Daybook/?demo">打開示範</a></p>
+</section>
+
+<section class="card">
+  <h2>想用在自己的實驗上</h2>
+  <ul>
+    <li><b>低溫量測（qcodes .db）</b>：<a href="index.html#app/lowtempanalysis">LowTempAnalysis</a></li>
+    <li><b>蝕刻率、樣品步驟、Raman、PPMS、SQUID</b>：<a href="index.html#app/magictool">Magic Tool</a></li>
+    <li><b>待辦、實驗日誌、組會簡報</b>：<a href="index.html#app/daybook">Daybook</a></li>
+  </ul>
+  <p>Windows 下載一個檔就好，不用先裝 Python。先挑一個最需要的，不用全部裝。</p>
+  <p class="buttons"><a class="btn" href="https://github.com/Yeep112/YeepHub/releases/latest/download/YeepHub-Windows.zip">下載 Windows 免安裝版（約 105 MB）</a></p>
+</section>
+
+<section class="card">
+  <h2>先講清楚</h2>
+  <ul>
+    <li>這是做實驗的人自己寫的，不是公司產品。遇到問題可以直接問做的人。</li>
+    <li>Daybook 不能取代學校或公司規定的正式實驗紀錄本。</li>
+    <li>分析的結果請自己再核對一次，尤其是要放進論文的數字。</li>
+    <li>不想用了，刪掉資料夾就好；日誌隨時可以整份匯出帶走。</li>
+  </ul>
+</section>
+
+<section class="card" id="feedback">
+  <h2>試了兩週，跟我說</h2>
+  <p class="note">在這裡填，按「複製」，貼給找你試用的人。這一頁不會把任何內容送出去。</p>
+  <label>用了哪一個？<input id="f-app" type="text" placeholder="例如 LowTempAnalysis" autocomplete="off"></label>
+  <label>第二週自己打開過幾次？<select id="f-times"><option value="">請選</option><option>0 次</option><option>1–2 次</option><option>3 次以上</option></select></label>
+  <label>哪一次真的幫到你？<textarea id="f-good" rows="2"></textarea></label>
+  <label>卡在哪裡？<textarea id="f-bad" rows="2"></textarea></label>
+  <label>如果停了，為什麼？<textarea id="f-stop" rows="2"></textarea></label>
+  <p class="buttons"><button class="btn" id="f-copy" type="button">複製</button> <span id="f-said" class="note" role="status"></span></p>
+</section>
+<p class="note"><a href="index.html">全部軟體</a></p>
+</main>
+<script src="try.js"></script>
+</body>
+</html>

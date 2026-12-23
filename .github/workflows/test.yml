@@ -103,3 +103,21 @@ jobs:
           path: shots/
           if-no-files-found: ignore
           retention-days: 14
+
+  portable:
+    name: Windows 免安裝版
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python tools/make_portable.py --out dist
+      - name: 裡面的 Python 是官方簽章的
+        run: ./tools/check_signature.ps1 dist/YeepHub-Windows.zip
+      - name: 當作電腦沒有 Python，真的打開 LowTempAnalysis、Magic Tool
+        run: python tools/make_portable.py --check dist/YeepHub-Windows.zip

@@ -10,6 +10,23 @@
 
 ---
 
+## v0.46.0（2026-12-24）— Windows 免安裝版（帶 Python 和分析套件）、「試兩週」邀請頁、其他軟體的適合誰｜狀態：已推 pending（接在還沒收的 v0.45.0 後面）
+
+使用者 23:39「繼續完善」＝上一輪清單。LowTempAnalysis、Magic Tool 那時都有別的對話在改（LTA v2.129.0 在做範例資料和 README），所以不去改它們，改成 Yeep Hub 帶著 Python。
+
+- **免安裝版** `tools/make_portable.py` → `YeepHub-Windows.zip`（約 105 MB）：python.org 官方的完整 Python 3.12.10（`python-…-amd64.zip`，有 tkinter；嵌入式的沒有）＋ `tools/portable-packages.txt`
+  （numpy、scipy、pandas、matplotlib、openpyxl、pillow、gspread、google-auth 和它們要的，版本和 SHA-256 都固定）＋ Yeep Hub。套件的 tests/ 不放。不打包成自己的 .exe（沒簽章的反而容易被擋）。
+- **別的軟體怎麼用到**：`yeephub/bundled.py` 的 `use()`（`YeepHub.pyw` 一開始就做）把 `python/` 放進自己的 PATH，打開的軟體會繼承。`lta_env.bat`、`magic_env.bat` 先找 Anaconda、登錄檔，最後看 PATH，
+  而且會自己確認套件在不在——所以有 Anaconda 的電腦照舊，什麼都沒有的電腦會用到這一份。不寫登錄檔、不改系統 PATH。兩個軟體不用改。
+  **量測電腦不受影響**：不是免安裝版（用自己的 Python 開）時 `use()` 什麼都不做。
+- 更新 Yeep Hub 自己時 `python/` 不動（`install.preserve`）。免安裝版裡的 Python 版本不會跟著更新，要重新下載。
+- `test.yml` 多一台「Windows 免安裝版」：做一份、驗簽章、當作乾淨的電腦（沒有 Python、conda）、從 GitHub main 抓 LowTempAnalysis 和 Magic Tool，看它們的啟動檔找不找得到這份 Python，再用它跑它們自己的 `selftest --no-gui`。
+  發佈後 `release.yml` 做同樣的事再放到 Release。
+- **「試兩週」** `docs/try.html`、`try.js`：給同學的一頁。回饋只在頁面裡組成一段字讓人複製，不送、不存。
+- 網站深色模式的連結和按鈕字看不清楚（以前就有）：`a` 用 `--accent`、按鈕用深色字。
+- 其他軟體的 `fit`；`howToInstall` 提到免安裝版。`sw.js` CACHE v11。
+- 還沒做完：Inspectr（plottr）、Notebook Launcher（Jupyter）用不到這份 Python；沒有在真的別人電腦上試過 Windows 的警告。
+
 ## v0.45.0（2026-12-23）— 網站首頁「我想…」、適合誰／不適合誰｜狀態：已推 pending（接在還沒收的 v0.43.0、v0.44.0 後面）
 
 使用者 22:57 問怎麼說服其他人用我們的軟體、22:59「放大優點改善缺點」（在 Daybook 的對話裡）。八個軟體一次排出來，新來的人不知道從哪個開始。
