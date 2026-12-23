@@ -154,7 +154,7 @@ def check(path, apps=APPS) -> int:
             r = subprocess.run(["cmd", "/d", "/c", str(probe)], cwd=str(folder), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
             out = r.stdout.decode("utf-8", "replace")
             found = re.search(r"FOUND=(.*?)\s*$", out, re.M)
-            ok = bool(found) and os.path.normcase(found.group(1)) == os.path.normcase(str(py))
+            ok = bool(found) and os.path.isfile(found.group(1)) and os.path.samefile(found.group(1), py)       # 暫存資料夾有長短兩種寫法（RUNNER~1），不能比文字
             print(("✓" if ok else "✗"), name, "找到的 Python：", found.group(1) if found else out[-400:], flush=True)
             bad += not ok
             code = subprocess.run([str(py)] + test, cwd=str(folder), env=env, stdin=subprocess.DEVNULL, timeout=900).returncode
