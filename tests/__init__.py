@@ -52,6 +52,10 @@ def _report_times():
 
 
 unittest.TestCase.run = _timed_run
+
+if os.environ.get("YEEPHUB_TEST_HIDDEN") == "1":                      # 收更新時：視窗開在看不見的桌面（v0.49.0）
+    from tests import hidden_desktop  # noqa: E402
+    print("測試的視窗：" + ("開在看不見的桌面" if hidden_desktop.enter() else "開在畫面上"), flush=True)
 atexit.register(_report_times)
 
 
