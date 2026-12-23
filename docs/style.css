@@ -74,3 +74,16 @@ footer { margin-top: 24px; font-size: .9rem; }
 .howto { margin: .8rem 0; }
 .howto h3 { margin: 0 0 .3rem; font-size: 1rem; }
 .howto ol { margin: 0; padding-left: 1.3rem; }
+
+/* 首頁「我想…」、適合誰（v0.45.0） */
+.wants { margin: 4px 0 22px; }
+.wants h2 { margin: 0 0 8px; }
+.wants > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.wants a { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 8px 14px; background: var(--card); color: var(--text);
+           border: 1px solid var(--line); border-left: 4px solid var(--app, var(--accent)); border-radius: 8px; text-decoration: none; }
+.wants a:hover { border-color: var(--app, var(--accent)); }
+.wants a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wants b { font-weight: 600; min-width: 0; }
+.wants span { flex: none; font-size: .85rem; color: var(--muted); }
+.fit { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 20px; }
+.fit h3 { margin: 8px 0 0; font-size: 1rem; }

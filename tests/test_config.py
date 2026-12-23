@@ -29,9 +29,9 @@ class ConfigTest(unittest.TestCase):
     def test_daybook_entry(self):
         """v0.43.0：Daybook（每天的待辦、實驗日誌、記事本）。手機版＋電腦版；資料不在程式資料夾，所以更新時沒有要保留的資料檔。"""
         d = config.find(self.cfg, "daybook")
-        self.assertEqual([e["label"] for e in d["entries"]], ["手機版", "電腦版"])
-        self.assertTrue(d["entries"][0]["url"].startswith("https://yeep112.github.io/Daybook"))
-        self.assertEqual(d["entries"][1]["download"], "main_zip")
+        self.assertEqual([e["label"] for e in d["entries"]], ["先玩示範", "Windows 免安裝版", "手機版", "Mac、已經有 Python 的電腦"])
+        self.assertTrue(all(e["url"].startswith(("https://yeep112.github.io/Daybook/", "https://github.com/Yeep112/Daybook/releases/")) for e in d["entries"][:3]))
+        self.assertEqual(d["entries"][3]["download"], "main_zip")
         self.assertEqual((d["group"], d["color"], d["repo"]), ("life", "#d8455f", "Yeep112/Daybook"))
         self.assertEqual(d["accepts"], ["date", "sample", "tag", "view"])
         self.assertEqual(d["install"]["launch"], ["Daybook.pyw"])

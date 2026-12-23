@@ -236,7 +236,7 @@
       buttons.forEach(function (b) { if (b.note) h.push('<p class="note">' + esc(b.label) + "：" + esc(b.note) + "</p>"); });
     }
     if (app.disclaimer) h.push('<p class="warn">' + esc(app.disclaimer) + "</p>");
-    if (opts.page) h.push(howToInstall(app));
+    if (opts.page) h.push(renderFit(app) + howToInstall(app));
     if (info && (info.notes.length || info.history.length)) {
       // 軟體自己的頁面（v0.34.0）：直接攤開，只放最近三版
       h.push(opts.page ? "<details open><summary>最近三版改了什麼</summary>" : "<details><summary>這一版改了什麼、版本紀錄</summary>");
@@ -257,6 +257,26 @@
     return m ? m[1] : "";
   }
 
+  /** 適合誰、不適合誰（apps.json 的 fit）：不適合的先講清楚，才不會裝了才發現。 */
+  function renderFit(app) {
+    var f = app.fit || {};
+    if (!(f.yes || []).length && !(f.no || []).length) return "";
+    function part(title, items) { return (items || []).length ? "<div><h3>" + title + "</h3>" + list(items) + "</div>" : ""; }
+    return '<section class="fit">' + part("適合", f.yes) + part("不適合", f.no) + "</section>";
+  }
+
+  /** 首頁最上面「我想…」（apps.json 的 hub.wants）：新來的人不認得名字，從想做的事找。 */
+  function renderWants(cfg) {
+    var by = {};
+    (cfg.apps || []).forEach(function (a) { by[a.id] = a; });
+    var items = ((cfg.hub || {}).wants || []).filter(function (w) { return w && w.text && by[w.app]; });
+    if (!items.length) return "";
+    return '<section class="wants"><h2>我想…</h2><div>' + items.map(function (w) {
+      var a = by[w.app], color = /^#[0-9a-fA-F]{6}$/.test(a.color || "") ? a.color : "";
+      return '<a href="#app/' + esc(a.id) + '"' + (color ? ' style="--app:' + color + '"' : "") + "><b>" + esc(w.text) + "</b><span>" + esc(a.name) + "</span></a>";
+    }).join("") + "</div></section>";
+  }
+
   function howToInstall(app) {
     var kind = (app.published || {}).kind, h = ['<section class="howto"><h3>怎麼裝</h3><ol>'];
     if (app.id === "yeephub") {
@@ -264,6 +284,8 @@
         "<li>之後有新版，Yeep Hub 自己會通知你。</li>");
     } else if (kind === "tallomi_manifest") {
       h.push("<li>按上面的按鈕到 Tallomi 網站，照那裡的說明安裝（電腦版和手機版都在那裡）。</li>");
+    } else if (Array.isArray(app.howto) && app.howto.length) {       // 軟體自己的裝法（apps.json 的 howto，v0.45.0）
+      app.howto.forEach(function (s) { h.push("<li>" + esc(s) + "</li>"); });
     } else {
       h.push("<li>最省事：先裝 Yeep Hub，在裡面找到「" + esc(app.name) + "」按「安裝」；之後有新版會通知你，按一下就更新。</li>" +
         "<li>不裝 Yeep Hub 也可以：按上面的下載，解壓縮後照資料夾裡的說明打開。</li>");
@@ -486,7 +508,7 @@
           return;
         }
         doc.title = cfg.hub.name;
-        appsBox.innerHTML = renderAll(cfg, infoOf,
+        appsBox.innerHTML = (state.query || state.group ? "" : renderWants(cfg)) + renderAll(cfg, infoOf,
           { query: state.query, group: state.group, error: errorText, pendingOf: pendingOf });
         if (chips) {
           var gs = [{ id: "", label: "全部", apps: apps }].concat(groupsOf(cfg));
@@ -564,7 +586,7 @@
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
               startConnect: startConnect, UPDATE_EXAMPLE: UPDATE_EXAMPLE, shotSrcset: shotSrcset, pendingSource: pendingSource,
-              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall };
+              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall, renderWants: renderWants, renderFit: renderFit };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

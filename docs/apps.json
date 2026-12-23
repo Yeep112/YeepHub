@@ -6,7 +6,46 @@
   "repo": "Yeep112/YeepHub",
   "site_url": "https://yeep112.github.io/YeepHub/",
   "owner_name": "Yeep112",
-  "groups": [{"id": "lab", "name": "量測與分析"}, {"id": "life", "name": "生活與工具"}, {"id": "yeep", "name": "Yeep"}]
+  "groups": [
+   {
+    "id": "lab",
+    "name": "量測與分析"
+   },
+   {
+    "id": "life",
+    "name": "生活與工具"
+   },
+   {
+    "id": "yeep",
+    "name": "Yeep"
+   }
+  ],
+  "wants": [
+   {
+    "text": "分析低溫量測的數據（qcodes .db）",
+    "app": "lowtempanalysis"
+   },
+   {
+    "text": "畫 Raman、PPMS、SQUID 的圖",
+    "app": "magictool"
+   },
+   {
+    "text": "記蝕刻率、樣品做過哪些步驟",
+    "app": "magictool"
+   },
+   {
+    "text": "寫實驗日誌、排今天要做的事",
+    "app": "daybook"
+   },
+   {
+    "text": "打開 qcodes 資料庫看圖",
+    "app": "inspectr"
+   },
+   {
+    "text": "記帳，電腦和手機一起用",
+    "app": "tallomi"
+   }
+  ]
  },
  "apps": [
   {
@@ -113,7 +152,9 @@
   {
    "id": "magictool",
    "name": "Magic Tool",
-   "accepts": ["sample"],
+   "accepts": [
+    "sample"
+   ],
    "tagline": "Raman、蝕刻率、PPMS、SQUID 分析與作圖，樣品紀錄和研究日誌",
    "description": "實驗室常用的分析工具：Raman、Etching rate、PPMS、SQUID，樣品頁、蝕刻紀錄（寫進共用的 Google Sheet）和研究日誌。量測電腦（Python 3.9）也能用。",
    "repo": "Yeep112/MagicTool",
@@ -171,7 +212,12 @@
   },
   {
    "id": "lowtempanalysis",
-   "accepts": ["db", "run", "folder", "sample"],
+   "accepts": [
+    "db",
+    "run",
+    "folder",
+    "sample"
+   ],
    "name": "LowTempAnalysis",
    "tagline": "低溫量測（qcodes .db）的 1D／2D 分析",
    "description": "讀 qcodes 的 .db，1D、2D 分析、批次作圖、資料總表。每一版都有發佈者的簽章，Yeep Hub 會先驗證簽章再安裝。",
@@ -308,7 +354,9 @@
   {
    "id": "inspectr",
    "name": "Inspectr",
-   "accepts": ["db"],
+   "accepts": [
+    "db"
+   ],
    "tagline": "plottr-inspectr 的桌面啟動器（非官方）",
    "description": "把 plottr 的 plottr-inspectr 變成一般的桌面程式：雙擊打開、自己的圖示、拖 .db 進來就開。",
    "repo": "Yeep112/inspectr-launcher",
@@ -364,7 +412,10 @@
   {
    "id": "notebook",
    "name": "Notebook Launcher",
-   "accepts": ["notebook", "sample"],
+   "accepts": [
+    "notebook",
+    "sample"
+   ],
    "tagline": "Jupyter Notebook 的桌面啟動器（非官方）",
    "description": "雙擊就打開 Jupyter Notebook，自動找到裝了 Jupyter 的 Python／conda 環境。",
    "repo": "Yeep112/notebook-launcher",
@@ -441,14 +492,24 @@
    },
    "entries": [
     {
+     "label": "先玩示範",
+     "url": "https://yeep112.github.io/Daybook/?demo",
+     "note": "不用裝，內容都是編的，關掉就沒有。"
+    },
+    {
+     "label": "Windows 免安裝版",
+     "url": "https://github.com/Yeep112/Daybook/releases/latest/download/Daybook-Windows.zip",
+     "note": "解壓縮後雙擊 Daybook.bat，不用先裝 Python。"
+    },
+    {
      "label": "手機版",
      "url": "https://yeep112.github.io/Daybook/",
      "note": "用手機的瀏覽器打開，再「加入主畫面」。內容只存在那支手機。"
     },
     {
-     "label": "電腦版",
+     "label": "Mac、已經有 Python 的電腦",
      "download": "main_zip",
-     "note": "下載後解壓縮，雙擊「開啟 Daybook.bat」（Mac：Daybook.command）。要有 Python 3.9 以上，不用另外裝套件。"
+     "note": "下載後解壓縮，雙擊 Daybook.command（Windows：開啟 Daybook.bat）。要有 Python 3.9 以上，不用另外裝套件。"
     }
    ],
    "install": {
@@ -485,7 +546,23 @@
    "screenshot": "shots/daybook.png",
    "group": "life",
    "color": "#d8455f",
-   "added": "2026-12-23"
+   "added": "2026-12-23",
+   "howto": [
+    "Windows：下載免安裝版，解壓縮到你想放的地方，雙擊 Daybook.bat。Windows 第一次可能會問要不要執行：按「其他資訊」→「仍要執行」。",
+    "手機：打開手機版的網址，加到主畫面。",
+    "已經有 Yeep Hub 的話，在裡面按「安裝」也可以，之後有新版會通知你。"
+   ],
+   "fit": {
+    "yes": [
+     "自己做樣品、自己量測，想把每天做的事和樣品串起來",
+     "常在沒有網路的地方記東西",
+     "不想把日誌放在別人的雲端"
+    ],
+    "no": [
+     "要多人同時編輯同一頁",
+     "要簽核、防竄改的正式實驗紀錄本（Daybook 不能取代它）"
+    ]
+   }
   }
  ]
 }

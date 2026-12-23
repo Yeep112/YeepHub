@@ -253,3 +253,20 @@ test("connect page shows how to allow updates", () => {
     assert.ok(doc.includes(`"${k}": ` + JSON.stringify(S.UPDATE_EXAMPLE[k]).replace(/":"/g, '": "').replace(/","/g, '", "')), k);
   }
 });
+
+test("「我想…」：從想做的事找軟體，每一個都連得到", () => {
+  const html = S.renderWants(cfg);
+  assert.ok(cfg.hub.wants.length >= 4);
+  for (const w of cfg.hub.wants) { assert.ok(app(w.app), w.app); assert.ok(html.includes('href="#app/' + w.app + '"') && html.includes(w.text)); }
+  assert.ok(!html.includes("magpie"));                                      // 存社群影片的不和實驗室工具一起推
+  assert.strictEqual(S.renderWants({ apps: cfg.apps, hub: {} }), "");
+  assert.ok(!S.renderWants({ apps: cfg.apps, hub: { wants: [{ text: "<b>x", app: "daybook" }, { text: "沒有", app: "nope" }] } }).includes("<b>x</b>"));
+});
+
+test("適合誰、不適合誰、自己的裝法只在軟體自己的頁面", () => {
+  const page = S.renderPage(cfg, "daybook", () => null, {});
+  assert.ok(page.includes("不適合") && page.includes("正式實驗紀錄本") && page.includes("不用先裝 Python") && page.includes("仍要執行"));
+  assert.ok(!S.renderCard(app("daybook"), null).includes("正式實驗紀錄本"));
+  assert.strictEqual(S.renderFit(app("magictool")), "");
+  assert.ok(S.howToInstall(app("magictool")).includes("先裝 Yeep Hub"));
+});

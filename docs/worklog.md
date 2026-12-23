@@ -10,6 +10,16 @@
 
 ---
 
+## v0.45.0（2026-12-23）— 網站首頁「我想…」、適合誰／不適合誰｜狀態：已推 pending（接在還沒收的 v0.43.0、v0.44.0 後面）
+
+使用者 22:57 問怎麼說服其他人用我們的軟體、22:59「放大優點改善缺點」（在 Daybook 的對話裡）。八個軟體一次排出來，新來的人不知道從哪個開始。
+
+- `docs/apps.json`：`hub.wants`（一句想做的事 → 哪個軟體）；軟體可以有 `fit`（yes／no）和 `howto`（自己的裝法，沒有就照舊「先裝 Yeep Hub」）。Daybook 先寫了。桌面版不看這三個欄位。
+- `docs/app.js`：`renderWants`（只在首頁、沒有搜尋和篩選時）、`renderFit`（只在軟體自己的頁面）、`howToInstall` 先看 `howto`。`sw.js` CACHE v10。
+- Magpie 故意不放進「我想…」：下載社群影片的工具和實驗室工具擺在一起推會減分；下面的清單照舊有。
+- Daybook 的 `entries` 多了「先玩示範」「Windows 免安裝版」。**要先收 Daybook v0.8.1（發佈到 main、GitHub 做好 Release）這兩個連結才會通**，所以請使用者先收 Daybook 再收這個。
+- 還沒做完：其他軟體的 `fit`、`howto`、示範還沒寫；Magic Tool、LowTempAnalysis 還沒有免安裝版（它們要 numpy、matplotlib 這些套件，比較大）。
+
 ## v0.44.0（2026-12-23）— 新加入的標示、加新軟體的工具、收更新檢查也看使用者電腦；修 keep 子資料夾｜狀態：已推 pending
 
 - 使用者 19:17 貼回六條清單，全部做。接在還沒收的 v0.43.0（Daybook，另一個對話）後面，收一次就是 v0.44.0。
