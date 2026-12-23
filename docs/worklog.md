@@ -10,6 +10,37 @@
 
 ---
 
+## v0.43.0（2026-12-23）— 新軟體 Daybook 加進清單｜狀態：已推 pending
+
+- 使用者 2026-12-23 開了新軟體 **Daybook**（每天的待辦、實驗日誌、記事本；公開 repo `Yeep112/Daybook`，「要融入 yeephub」），17:59 問「放進 yeep hub 了嗎」→ 這版把它加進清單。
+  Daybook 那邊（v0.1.0，還在它的 pending）已經有 `yeep.json`、即時數據、`announce`、收 `open` 訊息、`receivemark`、`tools/prepush.py`；它的規則和紀錄在它自己的 repo。
+- **清單**：`docs/apps.json` 多一個 `daybook`（照第 23 條：group `life`、color `#d8455f`、圖示、截圖、`capture_shots` 一步、`交接.md` 一列）。
+  兩個入口（手機版的網站、電腦版 ZIP）；`published: main_release_json`；`install.launch: Daybook.pyw`（Yeep Hub 本來就會用 pythonw 開 .pyw）；
+  `install.preserve` 只有 `.git`、`__pycache__`：使用者的日誌和待辦不在程式資料夾（在 `%LOCALAPPDATA%\Daybook\data` 或自己選的資料夾），更新不會碰到；
+  `owner`：`D:\Daybook`、`收更新.bat`，沒有 `receive_asks`（它的收更新不問問題，可以在背景收）、沒有簽章。
+  和它的 `yeep.json` 比過一樣（`python tools/make_yeep_json.py --check daybook <Daybook 的資料夾>`）。
+- **放在清單最後一個**（不是和 Magpie 排在一起）：示範資料（`demo.make`）照清單的順序給每個軟體排版本號和雲端狀態，插在中間會讓後面每個軟體的狀態都換掉，
+  一堆不相干的測試要跟著改。卡片照分組排，所以畫面上它還是在「生活與工具」那一組。
+- **帶資料打開**：Daybook 的 `accepts` 是 `date, sample, tag, view`。所以 Magic Tool、LowTempAnalysis 回報正在看的樣品時，它們卡片的「⋯」多一項「用 Daybook 打開」；
+  指令面板打樣品編號也多一列（`SAMPLE_WHERE["daybook"]`＝「有這個編號的日誌」，`yeephub/gui.py`）。Daybook 自己的即時數據只有數字、不給 context（它的隱私規則），所以不會從 Daybook 帶東西出去。
+  `docs/integration.md` 的 accepts 清單補上。
+- **圖示** `docs/icons/daybook.png`（128×128，從 Daybook 的 `assets/daybook.png` 縮的，自己用程式畫的圖，沒有著作權問題）。
+- **截圖** `docs/shots/daybook*.png／webp`＋`sizes.json`：用 Daybook 自己帶的假資料（`python -m daybook --demo-data`，全部是編的）拍的。
+  `tools/capture_shots.py` 新的一步 `daybook()`：clone → 寫假資料到暫存 → `--no-window` 開起來 → 拍 1280×800 和 390×844。
+  **這次的圖不是雲端的 Windows 拍的**：Daybook 還沒發佈到 main，雲端 clone 不到程式。我在自己的環境（Linux，字型是 Noto）把 `clone` 換成本機那一份、`browser_shot` 換成本機的 Chrome，
+  其餘照正常的路走（`daybook()` → `keep()` 印成 log → `shots_from_log.py --only daybook`），每張都打開看過。
+  **之後要做**：Daybook 發佈到 main 之後，Actions → 截圖 → Run workflow（only: `daybook,yeephub`）用 Windows 的字型重拍；Yeep Hub 自己那張截圖也還沒有 Daybook 的卡片。
+- **還沒發佈的軟體先進清單可以嗎**：可以。`tools/make_yeep_json.py --github` 對 main 上還沒有 `yeep.json` 的 repo 只提醒、不算錯（我先前以為會擋，跟使用者說錯了，已更正）。
+  但**收的順序要對：先收 Daybook、再收 Yeep Hub**。反過來的話，Yeep Hub 的網站和大家的 Yeep Hub 會先出現一張 Daybook 的卡片，「下載」拿到的是只有 README 的空資料夾。
+  使用者第一次收 Daybook 還是要在 `D:\Daybook` 雙擊（資料夾要先切到 `pending` 分支才有 `收更新.bat`）；之後就能從卡片收。
+- 文件：README（軟體清單、Daybook 的兩個入口和「卡片只有數字」）、`CLAUDE.md` 第一行、`docs/交接.md`（多一列；「沒有私鑰的五個軟體」→ 六個）、網站的 meta description。
+- 測試：`tests/test_config.py`（清單順序、`test_daybook_entry`）、`tests/test_receive_flow.py`（收更新按鈕的數字 7 → 8）、`tests/test_v0170.py`（帶樣品編號多一個去處）、
+  `tests/test_v0250.py`（指令面板）、`tests/test_shots.py`（`daybook()` 那一步：假資料和即時數據都在暫存、只認 127.0.0.1 的網址、沒開起來或還沒發佈就不拍）。
+  `tests/site_shots.js` 原本寫死「7 張卡片」，改成照 `apps.json` 的數量算（本機先跑才發現，不然雲端會沒過）。
+- 本機：全部測試 542 項過（改之前 540）、排版自我測試全部通過、網站測試 18 項、網站截圖檢查（手機 390、電腦 1200）通過；網站上 Daybook 那張卡片手機和電腦兩種寬度都看過。
+- 改的檔：`docs/apps.json`、`docs/icons/daybook.png`（新）、`docs/shots/daybook*`（新，7 個）、`docs/shots/sizes.json`、`tools/capture_shots.py`、`yeephub/gui.py`（一行）、
+  `docs/integration.md`、`docs/交接.md`、`docs/index.html`、README、`CLAUDE.md`、`release.json`、上面那幾個測試檔。
+
 ## 2026-12-22 的 35 條建議（使用者：「都做，並且要保持輕量化、不要太重」）— 進度
 
 - 分批做，每版小、各自測過。輕量的原則：只用標準函式庫、不加輪詢、對話框用到才載入、不增加打開時要做的事。

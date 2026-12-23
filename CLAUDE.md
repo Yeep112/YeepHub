@@ -1,6 +1,6 @@
 # Yeep Hub：給 Claude 的專案說明（AI 程式審查也照這份）
 
-一個地方打開、更新 Yeep 的所有軟體（Tallomi、Magic Tool、LowTempAnalysis、Magpie、Inspectr、Notebook Launcher）。
+一個地方打開、更新 Yeep 的所有軟體（Tallomi、Magic Tool、LowTempAnalysis、Magpie、Daybook、Inspectr、Notebook Launcher）。
 兩個部分：
 - **桌面版**（`YeepHub.pyw`，tkinter，Windows 可以釘選到工作列，Mac 也能跑）：打開軟體、各自更新、一鍵還原；擁有者電腦上另外能收更新。
 - **網站**（`docs/`，GitHub Pages，免費）：每個軟體一張卡片、版本紀錄、下載；手機也能看。

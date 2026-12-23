@@ -416,6 +416,75 @@
    "screenshot": "shots/notebook.png",
    "group": "lab",
    "color": "#f59e0b"
+  },
+  {
+   "id": "daybook",
+   "name": "Daybook",
+   "accepts": [
+    "date",
+    "sample",
+    "tag",
+    "view"
+   ],
+   "tagline": "每天的待辦、實驗日誌和記事本；手機也能用，資料只留在自己的裝置",
+   "description": "今天要做的事和今天的日誌在同一頁；待辦可以重複，日誌有 #標籤 和搜尋，記事本邊打邊存。電腦上是自己的視窗，手機從網站加到主畫面，沒有網路也能用。沒有帳號、沒有伺服器：內容只存在你自己的裝置上，每個人的 Daybook 各自獨立。",
+   "repo": "Yeep112/Daybook",
+   "icon": "icons/daybook.png",
+   "platforms": [
+    "windows",
+    "mac",
+    "iphone",
+    "android"
+   ],
+   "published": {
+    "kind": "main_release_json"
+   },
+   "entries": [
+    {
+     "label": "手機版",
+     "url": "https://yeep112.github.io/Daybook/",
+     "note": "用手機的瀏覽器打開，再「加入主畫面」。內容只存在那支手機。"
+    },
+    {
+     "label": "電腦版",
+     "download": "main_zip",
+     "note": "下載後解壓縮，雙擊「開啟 Daybook.bat」（Mac：Daybook.command）。要有 Python 3.9 以上，不用另外裝套件。"
+    }
+   ],
+   "install": {
+    "folder_name": "Daybook",
+    "default_dirs": [
+     "D:\\Daybook",
+     "%USERPROFILE%\\Daybook"
+    ],
+    "launch": [
+     "Daybook.pyw"
+    ],
+    "version_probe": [
+     {
+      "file": "release.json",
+      "json": "version"
+     }
+    ],
+    "preserve": [
+     ".git",
+     "__pycache__"
+    ]
+   },
+   "owner": {
+    "clone": "D:\\Daybook",
+    "receive": "收更新.bat",
+    "pending": {
+     "kind": "branch",
+     "version_from": {
+      "file": "release.json",
+      "json": "version"
+     }
+    }
+   },
+   "screenshot": "shots/daybook.png",
+   "group": "life",
+   "color": "#d8455f"
   }
  ]
 }

@@ -177,7 +177,9 @@ except RM.Busy as e:
 - 什麼時候拿：打開時、視窗回到前面時（不要輪詢）。
 - `apps.json` 的 `accepts`：這個軟體認得哪幾個 key。Yeep Hub 拿 A 的即時數據 context，和 B 的 `accepts` 對得上，A 的卡片「⋯」就有「用 B 打開（…）」。
   目前：LowTempAnalysis `db, run, folder, sample`；Magic Tool `sample`；Inspectr `db`（只在自己最近開過的 .db 裡找）；
-  Notebook Launcher `notebook, sample`（只在自己最近開過的 .ipynb 裡找：名字一樣、或名字裡有那個樣品編號）。
+  Notebook Launcher `notebook, sample`（只在自己最近開過的 .ipynb 裡找：名字一樣、或名字裡有那個樣品編號）；
+  Daybook `date, sample, tag, view`（v0.43.0：`date` 到那一天、`sample`／`tag` 篩出日誌裡有那個 #標籤 的、`view` 只認 todos／journal／book；
+  格式不對的一律不理。它的即時數據只有數字、不給 context，所以不會從 Daybook 帶東西到別的軟體）。
   Magpie、兩個 launcher 不用 yeep-core：照這一節的檔案格式自己讀寫（收件匣的 json、`_apps/<id>.json`），一樣只能比對自己知道的東西。
 - 打開時呼叫一次 `yeepmsg.announce("<id>", 版本)`（寫收件匣旁的 `_apps/<id>.json`：認得第幾版的格式）：Yeep Hub 體檢比對 `FORMAT`，對不上就說先更新哪一個。
 - AI：Yeep Hub 的 MCP 會把其他軟體 `annotations.readOnlyHint = true` 的工具加上前綴轉過去（LowTempAnalysis 是 `lta__`），**只轉只能看的**；要修改請用那個軟體自己的連線。

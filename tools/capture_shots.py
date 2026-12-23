@@ -189,6 +189,40 @@ def magpie():
     return [out]
 
 
+def daybook():
+    """Daybook 自己帶假資料（python -m daybook --demo-data，全部是編的）：寫進暫存 → 照平常開起來（不開視窗）→ 拍電腦和手機兩種寬度。"""
+    d = clone("Yeep112/Daybook")
+    home = os.path.join(WORK, "daybook_home")
+    extra = {"DAYBOOK_HOME": home, "YEEPHUB_STATUS_DIR": os.path.join(WORK, "daybook_status"),
+             "YEEP_MSG_DIR": os.path.join(WORK, "daybook_inbox")}          # 不碰這台電腦真的 Daybook 和 Yeep Hub 的資料
+    if run([PY, "-m", "daybook", "--demo-data", os.path.join(home, "data")], cwd=d, env=extra, timeout=120) != 0:
+        log("Daybook：假資料寫不出來（main 上還沒有發佈的版本？）")
+        return []
+    proc = subprocess.Popen([PY, "-m", "daybook", "--no-window", "--seconds", "240"], cwd=d,
+                            env=dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", **extra),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    try:
+        url = daybook_url(proc.stdout.readline())
+        if not url:
+            log("Daybook 沒有開起來")
+            return []
+        got = []
+        for i, size in enumerate(((1280, 800), (390, 844))):
+            f = os.path.join(WORK, f"daybook{i}.png")
+            browser_shot(url, f, size=size, wait_ms=1500)
+            got.append(f)
+        return got
+    finally:
+        proc.terminate()
+
+
+def daybook_url(line):
+    """Daybook 開起來印的那一行 → 網址；只認這台電腦自己的位址（127.0.0.1）。"""
+    line = (line or "").strip()
+    head = "http://127.0.0.1:"
+    return line if line.startswith(head) and "/?k=" in line and " " not in line else ""
+
+
 def tallomi():
     d = clone("Yeep112/tallomi")
     zips = sorted(glob.glob(os.path.join(d, "Pennyworth-*.zip")))
@@ -263,7 +297,7 @@ def yeephub():
     return sorted(files, key=lambda f: "light" not in os.path.basename(f))  # 淺色的當網站用的那張
 
 
-STEPS = [yeephub, magictool, lowtempanalysis, magpie, tallomi, notebook, inspectr]
+STEPS = [yeephub, magictool, lowtempanalysis, magpie, daybook, tallomi, notebook, inspectr]
 
 
 def parse_args(argv):

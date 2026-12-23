@@ -137,6 +137,60 @@ class StepsTest(unittest.TestCase):
             ids = {a["id"] for a in json.load(f)["apps"]}
         self.assertEqual({s.__name__ for s in capture_shots.STEPS}, ids)
 
+    def test_daybook_step_uses_its_own_made_up_data_in_temp(self):
+        """v0.43.0：Daybook 的那一步：叫它自己寫假資料到暫存、不開視窗開起來、拍兩種寬度；只認這台電腦自己的網址。"""
+        from unittest import mock
+        self.assertEqual(capture_shots.daybook_url("http://127.0.0.1:5123/?k=abc\n"), "http://127.0.0.1:5123/?k=abc")
+        for bad in ("", "Traceback (most recent call last):", "http://example.com/?k=abc", "http://127.0.0.1:5123/",
+                    "http://127.0.0.1:5123/?k=a b", "https://127.0.0.1.evil.example/?k=abc"):
+            self.assertEqual(capture_shots.daybook_url(bad), "", bad)
+
+        work = tempfile.mkdtemp(prefix="yeephub-shots-test-")
+        self.addCleanup(shutil.rmtree, work, True)
+        runs, shots, popens = [], [], []
+
+        class Proc:
+            def __init__(self, line):
+                self.stdout = io.StringIO(line)
+                self.stopped = False
+
+            def terminate(self):
+                self.stopped = True
+
+        def popen(cmd, **kw):
+            popens.append((cmd, kw))
+            return popens_result[0]
+
+        def run(cmd, cwd=None, env=None, timeout=900):
+            runs.append((cmd, cwd, env))
+            return run_code[0]
+
+        popens_result, run_code = [Proc("http://127.0.0.1:5123/?k=abc\n")], [0]
+        with mock.patch.object(capture_shots, "WORK", work), mock.patch.object(capture_shots, "clone", return_value="/repo/Daybook"), \
+                mock.patch.object(capture_shots, "run", side_effect=run), mock.patch.object(capture_shots.subprocess, "Popen", side_effect=popen), \
+                mock.patch.object(capture_shots, "browser_shot", side_effect=lambda url, path, **kw: shots.append((url, kw["size"]))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            got = capture_shots.daybook()
+            self.assertEqual([os.path.basename(f) for f in got], ["daybook0.png", "daybook1.png"])
+            self.assertEqual(shots, [("http://127.0.0.1:5123/?k=abc", (1280, 800)), ("http://127.0.0.1:5123/?k=abc", (390, 844))])
+            cmd, cwd, env = runs[0]
+            self.assertEqual(cmd[1:4], ["-m", "daybook", "--demo-data"])
+            self.assertEqual(cwd, "/repo/Daybook")
+            for key in ("DAYBOOK_HOME", "YEEPHUB_STATUS_DIR", "YEEP_MSG_DIR"):          # 假資料、即時數據、訊息都在暫存裡
+                self.assertTrue(env[key].startswith(work), key)
+                self.assertTrue(popens[0][1]["env"][key].startswith(work), key)
+            self.assertTrue(cmd[4].startswith(env["DAYBOOK_HOME"]))
+            self.assertEqual(popens[0][0][1:4], ["-m", "daybook", "--no-window"])
+            self.assertTrue(popens_result[0].stopped)                                    # 拍完關掉
+
+            popens_result[0] = Proc("Traceback (most recent call last):\n")             # 沒開起來：不拍、也要關掉
+            self.assertEqual(capture_shots.daybook(), [])
+            self.assertTrue(popens_result[0].stopped)
+
+            run_code[0], n = 1, len(popens)                                              # 還沒發佈（main 上沒有程式）：不往下做
+            self.assertEqual(capture_shots.daybook(), [])
+            self.assertEqual(len(popens), n)
+
     def test_args(self):
         out, only = capture_shots.parse_args(["x", "--only", "inspectr, magpie"])
         self.assertTrue(out.endswith("x"))

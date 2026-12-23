@@ -6,6 +6,7 @@ const { chromium } = require("playwright");
 
 const DOCS = path.join(__dirname, "..", "docs");
 const OUT = process.argv[2] || "site-shots";
+const APP_COUNT = JSON.parse(fs.readFileSync(path.join(DOCS, "apps.json"), "utf8")).apps.length;   // 清單裡有幾個軟體就該有幾張卡片（v0.43.0：不寫死）
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
                 ".png": "image/png" };
 const rel = (v) => JSON.stringify({ version: v, date: "2026-12-13", notes: ["這一版改了一個很長的地方，讓手機上也要能換行，不會超出畫面" + "很長".repeat(10)],
@@ -46,7 +47,7 @@ const releases = JSON.stringify([{ tag_name: "v1.5.4", published_at: "2026-12-01
     const sizes = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth,
                                                cards: document.querySelectorAll(".card").length }));
     if (sizes.sw > sizes.w + 1) problems.push(`${label}: 內容比畫面寬（${sizes.sw} > ${sizes.w}），要左右捲`);
-    if (sizes.cards !== 7) problems.push(`${label}: 只有 ${sizes.cards} 張卡片`);
+    if (sizes.cards !== APP_COUNT) problems.push(`${label}: 有 ${sizes.cards} 張卡片，清單裡是 ${APP_COUNT} 個軟體`);
     await page.screenshot({ path: path.join(OUT, `site-${label}.png`), fullPage: true });
     await page.fill("#search", "magpie");                           // 搜尋：只剩 Magpie
     const left = await page.$$eval(".card", (cs) => cs.map((c) => c.id));

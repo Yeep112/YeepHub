@@ -1493,7 +1493,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.versions_dlg = VersionsDialog(self, tab)
 
     SAMPLE_RE = re.compile(r"^[A-Za-z]{0,8}[-_]?\d[A-Za-z0-9_\-]{0,23}$")
-    SAMPLE_WHERE = {"magictool": "樣品頁", "lowtempanalysis": "資料庫裡這顆的量測", "notebook": "這顆的 Notebook"}
+    SAMPLE_WHERE = {"magictool": "樣品頁", "lowtempanalysis": "資料庫裡這顆的量測", "notebook": "這顆的 Notebook",
+                    "daybook": "有這個編號的日誌"}
 
     def visible_cards(self):
         return [c for c in self.cards.values() if c.winfo_ismapped()]

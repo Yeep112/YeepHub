@@ -163,6 +163,7 @@ class GuiV0250Test(unittest.TestCase):
         names = [it["text"] for it in items]
         self.assertTrue(any("Magic Tool" in n and "P038" in n for n in names))
         self.assertTrue(any("LowTempAnalysis" in n for n in names))
+        self.assertTrue(any("Daybook" in n and "日誌" in n for n in names))          # v0.43.0
         self.assertEqual(self.win.palette_sample_items("檢查更新"), [])
         self.assertEqual(self.win.palette_sample_items("F5"), [])
         with mock.patch.object(self.win, "handoff") as h:

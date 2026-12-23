@@ -13,7 +13,7 @@ class ConfigTest(unittest.TestCase):
     def test_real_apps_json_is_valid(self):
         config.validate(self.cfg)
         ids = [a["id"] for a in config.apps(self.cfg)]
-        self.assertEqual(ids, ["yeephub", "tallomi", "magictool", "lowtempanalysis", "magpie", "inspectr", "notebook"])
+        self.assertEqual(ids, ["yeephub", "tallomi", "magictool", "lowtempanalysis", "magpie", "inspectr", "notebook", "daybook"])   # 新的加在最後（示範資料照順序排狀態）
 
     def test_name_lives_in_one_place(self):
         """改名只要改 apps.json 的 hub.name：程式碼和網站都不寫死名字。"""
@@ -23,6 +23,22 @@ class ConfigTest(unittest.TestCase):
             with open(os.path.join(root, rel), encoding="utf-8") as f:
                 text = f.read()
             self.assertNotIn('title("Yeep Hub', text, rel)
+
+    def test_daybook_entry(self):
+        """v0.43.0：Daybook（每天的待辦、實驗日誌、記事本）。手機版＋電腦版；資料不在程式資料夾，所以更新時沒有要保留的資料檔。"""
+        d = config.find(self.cfg, "daybook")
+        self.assertEqual([e["label"] for e in d["entries"]], ["手機版", "電腦版"])
+        self.assertTrue(d["entries"][0]["url"].startswith("https://yeep112.github.io/Daybook"))
+        self.assertEqual(d["entries"][1]["download"], "main_zip")
+        self.assertEqual((d["group"], d["color"], d["repo"]), ("life", "#d8455f", "Yeep112/Daybook"))
+        self.assertEqual(d["accepts"], ["date", "sample", "tag", "view"])
+        self.assertEqual(d["install"]["launch"], ["Daybook.pyw"])
+        self.assertEqual(d["install"]["preserve"], [".git", "__pycache__"])
+        self.assertEqual((d["owner"]["clone"], d["owner"]["receive"]), ("D:\\Daybook", "收更新.bat"))
+        self.assertNotIn("receive_asks", d["owner"])                       # 它的收更新不問問題：可以在背景收
+        self.assertNotIn("signing_key", d["owner"])
+        for rel in (d["icon"], d["screenshot"]):
+            self.assertTrue(os.path.isfile(os.path.join(config.ROOT, "docs", rel)), rel)
 
     def test_magpie_has_two_entries_and_disclaimer(self):
         m = config.find(self.cfg, "magpie")
