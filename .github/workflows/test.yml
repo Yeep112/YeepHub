@@ -65,6 +65,8 @@ jobs:
 
       - name: 全部測試（含視窗排版自我測試：3 種大小 × 100%／125%／150%）
         if: runner.os != 'Linux'
+        env:
+          YEEPHUB_SHOTS: ${{ matrix.python != '3.9' && 'shots' || '' }}      # Windows 3.9 不截圖：視窗開在看不見的桌面，和收更新一樣（v0.49.0）
         run: python -m unittest discover -s tests -t . -v
 
       - name: 全部測試（Linux 用虛擬螢幕）

@@ -7,7 +7,7 @@ import json
 import os
 import re
 import time
-from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
+from . import bundled, config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
 from .hub_util import *  # noqa: F401,F403
 
 __all__ = ["HealthOps"]
@@ -242,6 +242,10 @@ class HealthOps:
         slow = self._startup_issue()
         if slow:
             out.append(slow)
+        if bundled.outdated():
+            out.append({"app": None, "name": self.name, "level": "warn", "fix": "portable",
+                        "text": "免安裝版帶著的 Python 和分析套件有新的一組。更新 Yeep Hub 不會換掉它：重新下載免安裝版，"
+                                "解壓縮後把裡面的 python 資料夾整個換過來（先關掉 Yeep Hub；裝好的軟體和設定都不用動）"})
         out += self._compat_issues()
         return out
 

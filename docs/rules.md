@@ -348,3 +348,6 @@
     （v0.9.1：使用者收更新時跑測試，讀到真的「正在收」就沒過）；要測收更新紀錄的測試一定換成暫存資料夾再打開 `marks`。
 86. **免安裝版**（v0.46.0）：`tools/make_portable.py`、`yeephub/bundled.py`。下載的 Python 和套件一定要固定版本、比對指紋；`bundled.use` 只改自己這個程式的 PATH，不寫登錄檔、不改系統設定；
     不是免安裝版時什麼都不做（量測電腦的 qcodes 環境不能被影響）。換套件版本後要看雲端「Windows 免安裝版」那一台真的過。邀請頁（`docs/try.html`）不能送出或存任何內容。
+87. **測試的視窗在 Windows 開在看不見的桌面**（v0.49.0，`tests/hidden_desktop.py`）：使用者收更新時常在用電腦。視窗一定要由主執行緒開；要截圖（`YEEPHUB_SHOTS`）或 `YEEPHUB_TEST_HIDDEN=0` 才開在畫面上。
+    雲端「Windows Python 3.9」用看不見的桌面，「Windows」開在畫面上，兩種都要過。不要改成好幾組同時跑（v0.47.0 試過，Windows 上反而慢一倍）。
+88. **換免安裝版的 Python 或套件**（v0.49.0）：`bundled.SET` 改成 `make_portable.set_id()`（測試會擋），舊的免安裝版才會提醒使用者重新下載。`bundled.FIRST` 是 v0.46.0 的那一組，不要改。

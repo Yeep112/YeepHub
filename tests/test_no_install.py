@@ -7,8 +7,9 @@ import os
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
-from yeephub import ROOT, bundled, fsutil, installer
+from yeephub import ROOT, bundled, demo, fsutil, installer
 
 spec = importlib.util.spec_from_file_location("yh_make_portable", os.path.join(ROOT, "tools", "make_portable.py"))
 mp = importlib.util.module_from_spec(spec)
@@ -43,7 +44,7 @@ class PackageTest(Tmp):
         with zipfile.ZipFile(mp.build(buf.getvalue(), pk, out)) as z:
             names = z.namelist()
             site = "YeepHub/python/Lib/site-packages/"
-            for want in ("YeepHub/YeepHub.bat", "YeepHub/YeepHub.pyw", "YeepHub/python/pythonw.exe", "YeepHub/python/Lib/os.py", site + "numpy/__init__.py", site + "numpy/testing/__init__.py",
+            for want in ("YeepHub/YeepHub.bat", "YeepHub/YeepHub.pyw", "YeepHub/python/pythonw.exe", "YeepHub/python/yeephub-set.txt", "YeepHub/python/Lib/os.py", site + "numpy/__init__.py", site + "numpy/testing/__init__.py",
                          site + "numpy-1.dist-info/LICENSE.txt", "YeepHub/yeephub/gui.py", "YeepHub/docs/apps.json", "YeepHub/tools/shortcut.py", "YeepHub/tools/set_app_id.ps1", "YeepHub/請先看這裡.txt"):
                 self.assertIn(want, names)
             for bad in ("YeepHub/tests/", "收更新", "worklog", "CLAUDE", "交接", "__pycache__", "/tests/test_x", "f2py", "receive.py", "nmakehlp", "tix8"):
@@ -88,6 +89,23 @@ class BundledTest(Tmp):
         self.assertTrue(bundled.use(env, root=self.tmp, exe=exe))                       # 做兩次也不會重複
         py = os.path.join(self.tmp, "python")
         self.assertEqual(env["PATH"].split(os.pathsep), [py, os.path.join(py, "Scripts"), "/a", "/b"])
+
+    def test_says_when_the_python_is_an_older_set(self):
+        self.assertEqual(bundled.SET, mp.set_id(), "換了 Python 或套件：bundled.SET 要跟著改成 make_portable.set_id()")
+        py = os.path.join(self.tmp, "python")
+        os.makedirs(py)
+        exe = os.path.join(py, "pythonw.exe")
+        self.assertEqual(bundled.outdated(self.tmp, exe), bundled.FIRST != bundled.SET)          # v0.46.0 沒有寫是哪一組
+        for text, want in ((bundled.SET, False), ("0" * 12, True)):
+            with open(os.path.join(py, bundled.STAMP), "w", encoding="utf-8") as f:
+                f.write(text)
+            self.assertEqual(bundled.outdated(self.tmp, exe), want)
+        self.assertFalse(bundled.outdated(self.tmp, os.path.join(self.tmp, "python.exe")))        # 用自己的 Python 開的：不關它的事
+        hub, d = demo.make(owner_mode=False)
+        self.addCleanup(demo.cleanup, d)
+        with mock.patch.object(bundled, "outdated", return_value=True):
+            self.assertEqual([i["fix"] for i in hub.health() if i["fix"] == "portable"], ["portable"])
+        self.assertFalse([i for i in hub.health() if i["fix"] == "portable"])
 
     def test_updating_the_hub_keeps_the_python_folder(self):
         cfg = json.loads(read("docs/apps.json"))

@@ -12,6 +12,10 @@ import sys
 from . import ROOT
 
 FOLDER = "python"
+STAMP = "yeephub-set.txt"                                  # 打包時寫的：這份 Python 和套件是哪一組
+FIRST = "ff2d991bc67c"                                    # v0.46.0 的那一組（那時還沒有 STAMP）
+SET = "ff2d991bc67c"                                      # 現在要的那一組：tools/make_portable.py 的 set_id()，測試會比對
+DOWNLOAD = "https://github.com/Yeep112/YeepHub/releases/latest/download/YeepHub-Windows.zip"
 
 
 def folder(root=None, exe=None) -> str:
@@ -19,6 +23,19 @@ def folder(root=None, exe=None) -> str:
     d = os.path.join(root or ROOT, FOLDER)
     here = os.path.dirname(os.path.abspath(exe or sys.executable))
     return d if os.path.normcase(here) == os.path.normcase(os.path.abspath(d)) else ""
+
+
+def outdated(root=None, exe=None) -> bool:
+    """免安裝版帶著的 Python 或套件，和現在這一版要的不一樣（更新 Yeep Hub 不會換掉 python/，要重新下載；v0.49.0）。"""
+    d = folder(root, exe)
+    if not d:
+        return False
+    try:
+        with open(os.path.join(d, STAMP), encoding="utf-8") as f:
+            have = f.read(40).strip()
+    except OSError:
+        have = FIRST
+    return have != SET
 
 
 def use(env=None, root=None, exe=None) -> bool:

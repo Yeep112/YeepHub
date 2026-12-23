@@ -1,6 +1,7 @@
 """測試一律不碰這台電腦真的 Yeep Hub 資料（%LOCALAPPDATA%\\YeepHub）：先把資料夾指到暫存，跑完刪掉。"""
 import atexit
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -52,6 +53,10 @@ def _report_times():
 
 
 unittest.TestCase.run = _timed_run
+
+if sys.platform.startswith("win") and not os.environ.get("YEEPHUB_SHOTS") and os.environ.get("YEEPHUB_TEST_HIDDEN") != "0":      # 視窗開在看不見的桌面（v0.49.0）；要截圖的照舊開在畫面上
+    from tests import hidden_desktop  # noqa: E402
+    print("測試的視窗：" + ("開在看不見的桌面" if hidden_desktop.enter() else "開在畫面上"), flush=True)
 atexit.register(_report_times)
 
 

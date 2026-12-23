@@ -8,8 +8,9 @@ import sys
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+import webbrowser
 from tkinter import filedialog, messagebox, ttk
-from . import ROOT, __version__, config, estimate, procs, sources, textfix
+from . import ROOT, __version__, bundled, config, estimate, procs, sources, textfix
 from .gui_base import *  # noqa: F401,F403
 
 __all__ = [
@@ -1379,6 +1380,8 @@ class HealthDialog(_Dialog):
             return "檢查更新", lambda: (self.close(), win.start_refresh(auto=False))
         if it["fix"] == "housekeep":              # v0.16.0：打開變慢
             return "整理空間", win.do_housekeep
+        if it["fix"] == "portable":               # v0.49.0：免安裝版的 Python 舊了
+            return "下載", lambda: webbrowser.open(bundled.DOWNLOAD)
         if it["fix"] == "errorlog":               # v0.14.0：看過就不再列
             return "看錯誤紀錄", lambda: (win.open_error_log(), self.show())
         if card is not None:

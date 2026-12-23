@@ -44,6 +44,13 @@ FIRST = """Yeep Hub v{version}（Windows 免安裝版）
 """
 
 
+def set_id(text=None) -> str:
+    """這一組 Python 和套件的指紋（yeephub/bundled.py 的 SET 要一樣）。"""
+    text = PACKAGES.read_text(encoding="utf-8") if text is None else text
+    rows = [x.strip() for x in text.splitlines() if x.strip() and not x.startswith("#")]
+    return hashlib.sha256("\n".join([PYTHON] + rows).encode("utf-8")).hexdigest()[:12]
+
+
 def version(root=ROOT) -> str:
     return json.loads((Path(root) / "release.json").read_text(encoding="utf-8"))["version"]
 
@@ -102,6 +109,7 @@ def build(python_zip: bytes, packages, out, root=ROOT) -> Path:
                 rel = f.relative_to(packages).as_posix()
                 if f.is_file() and wanted(rel):
                     z.write(f, "YeepHub/python/Lib/site-packages/" + rel)
+            z.writestr("YeepHub/python/yeephub-set.txt", set_id())
             for rel in program_files(root):
                 z.write(root / rel, "YeepHub/" + rel)
             z.write(root / "開啟 Yeep Hub.bat", "YeepHub/YeepHub.bat")
