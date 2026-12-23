@@ -22,6 +22,9 @@ __all__ = [
     "MIN_ROW",
     "MAX_COLS",
     "RESIZE_SETTLE_MS",
+    "RESIZE_AGAIN_MS",
+    "RESIZE_HOLD_MS",
+    "mouse_down",
     "LIVE_AFTER_MS",
     "_WINDOWS",
     "THEMES",
@@ -106,6 +109,12 @@ MAX_COLS = 4
 
 
 RESIZE_SETTLE_MS = 160   # 拖曳改大小：停下來這麼久才重排卡片、換行（v0.10.0；之前每一下都整個重排，很卡）
+
+
+RESIZE_AGAIN_MS = 1000   # 離上一次改大小不到這麼久 → 還在拖曳（v0.48.0；以前用 160：電腦忙、一格就超過 160 毫秒時每一格都被當成第一下，全部重排）
+
+
+RESIZE_HOLD_MS = 400     # 滑鼠還按著邊框：停住這麼久才重排（v0.48.0）
 
 
 LIVE_AFTER_MS = 1500     # 剛打開的這段時間不算拖曳（開視窗時會連續改好幾次大小）
@@ -883,6 +892,17 @@ def tall_bg(widget, color):
     return color
 
 
+def mouse_down():
+    """滑鼠左鍵現在按著嗎（Windows 才知道；其他系統回傳 False，只靠時間判斷）。拖曳視窗邊框時 Tk 收不到滑鼠事件，要問系統。"""
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class ScrollFrame(tk.Frame):
     """直的放不下就能捲動（滑鼠滾輪也可以）。"""
 
@@ -899,12 +919,23 @@ class ScrollFrame(tk.Frame):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win, width=e.width))
+        self.on_width = None            # 寬度變了：有的話交給它決定什麼時候 fit_width（v0.48.0：拖曳中先不動）
+        self.canvas.bind("<Configure>", self._on_width)
         # 整個視窗只有這一塊會捲：滑鼠在哪裡滾都捲它（游標在卡片上也可以）
         # 只有游標在主視窗裡才捲（v0.23.1，使用者 2026-12-17 影片：在「上次收更新的紀錄」小視窗裡滾，後面的主視窗也一起動）
         self.canvas.bind_all("<MouseWheel>", lambda e: self._mine(e) and self._on_wheel(e))
         self.canvas.bind_all("<Button-4>", lambda e: self._mine(e) and self._scroll(-3))
         self.canvas.bind_all("<Button-5>", lambda e: self._mine(e) and self._scroll(3))
+
+    def _on_width(self, _e=None):
+        if self.on_width is not None:
+            self.on_width()
+        else:
+            self.fit_width()
+
+    def fit_width(self):
+        """裡面的內容跟捲動區一樣寬（裡面每個元件都會跟著重排，是改大小時最貴的一步）。"""
+        self.canvas.itemconfigure(self._win, width=self.canvas.winfo_width())
 
     def _yset(self, a, b):
         self.bar.set(a, b)

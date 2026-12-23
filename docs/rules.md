@@ -210,6 +210,9 @@
     標題列）記著、停下來做一次；拖曳中漸層用 `canvas.scale` 拉長。剛打開的 `LIVE_AFTER_MS` 內不算拖曳。視窗的 `<Configure>` 用 Tcl 的 `%W` 過濾只叫視窗本身
     （不要再用 `root.bind("<Configure>")`：每個子元件改大小都會叫一次 Python）。自我測試、測試量排版前 `_pump` 會 `settle_all()`。新的「跟著寬度重算」的工作要走 `defer`。
     一次性的 `after` 用 `self._later`（close 時一起取消，第 13 條）。
+    **v0.48.0**（使用者 2026-12-24「放大縮小視窗的時候會有卡頓」）：拖曳中捲動區裡面的寬度也不改（`ScrollFrame.on_width` → `HubWindow._on_width`），不然每一格幾百個元件都要重排；
+    還在拖曳的判斷用 `RESIZE_AGAIN_MS`（1 秒）和「滑鼠按著」（`mouse_down`，Windows），不能用停下來的時間（160 毫秒）判斷：電腦忙時一格就超過，等於沒有延後。
+    寬度變了一律先算欄數再改寬度，卡片照欄寬（`card_width`）算一次就好（`Card._fit_used`）。改到這裡要跑 `tests/test_resize.py`。
 48. **「有新版」列的一句話**（`update_highlight`、`one_line`）和**這週小結**（`Hub.weekly_lines`，動態視窗最上面、「⋯」和 Ctrl+K 都有）：只讀這台電腦存的資料。
 56. **v0.14.0**：右下角圖示的提示字＝`tray.progress_tip`／`Tray.set_tip`／`update_tray_tip`（背景收更新每一行進度時改，收完改回名字；只留「3/4」這種步驟）。
     錯誤紀錄：`Hub.write_error`／`recent_errors`／`error_issue`（體檢 `fix: errorlog`，只讀 `logs/error.log`；`errors_seen` 之後的才算），畫面的 `log_error` 一律走 `write_error`。

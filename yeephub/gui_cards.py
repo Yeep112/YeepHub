@@ -41,6 +41,7 @@ class Card(tk.Frame):
         self._width = 0
         self._band_key, self._band_w = None, 0
         self._fit_job = None
+        self._fit_used = None      # (欄寬, 上次照多寬換行)
         self._anim = None          # 卡片圖片是會動的 GIF 時
         self.activity = None       # 正在做什麼（動態島顯示用）：打開中、收更新中…
         self.columnconfigure(0, weight=1)
@@ -119,9 +120,14 @@ class Card(tk.Frame):
         self.bind("<Leave>", lambda e: self.configure(highlightbackground=self.edge()))
 
     # ---- 尺寸 ----
+    FIT_SLACK = 24           # 真的寬度和欄寬差這麼多以內＝已經排到位（左右留白每一欄差幾個像素）
+
     def _on_resize(self, e):
         if abs(e.width - self._width) > 2:
             self._width = e.width
+            used = self._fit_used
+            if used and used[0] == self.win.card_width() and 0 <= e.width - used[1] <= self.FIT_SLACK:
+                return                     # 已經照這個欄寬算過（v0.48.0）：Tk 會分好幾步把卡片改到最後的寬度，中間不用每步重算
             self.queue_fit()
 
     def queue_fit(self):
@@ -195,7 +201,13 @@ class Card(tk.Frame):
         width = self.winfo_width()
         if width <= 1:
             return
-        width = min(width, self.win.card_width())   # 卡片被撐寬時，照欄寬重算，下一輪就縮回來
+        want = self.win.card_width()
+        # 剛換欄數、改寬度，卡片還沒排到位：直接照新的欄寬算，等一下就是這個寬度。同一個欄寬只猜一次，之後一律看真的寬度：
+        # 一直猜的話，視窗還沒排好、寬度跟著文字變的時候會兩個寬度來回跳、停不下來
+        if abs(width - want) > self.FIT_SLACK and (self._fit_used or (want,))[0] != want:
+            width = max(100, want - GAP // 2)
+        width = min(width, want)
+        self._fit_used = (want, width)
         if self._anim is not None:
             self._anim.stop()
             self._anim = None

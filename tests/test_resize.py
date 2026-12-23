@@ -29,6 +29,10 @@ class ResizeTest(unittest.TestCase):
         self.root.geometry("1100x760")
         self.win = gui.HubWindow(self.root, self.hub)
         gui._pump(self.root, 6)
+        # 使用者電腦收更新時可能正按著滑鼠：測試不看真的滑鼠
+        p = mock.patch.object(gui, "mouse_down", return_value=False)
+        self.mouse = p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         self.win.close()
@@ -79,6 +83,98 @@ class ResizeTest(unittest.TestCase):
         self.assertTrue(win.resizing)
         self._wait(self.gui.RESIZE_SETTLE_MS / 1000 + 0.3)
         self.assertFalse(win.resizing)
+
+    def _inner_width(self):
+        return int(float(self.win.scroll.canvas.itemcget(self.win.scroll._win, "width")))
+
+    # ---- v0.48.0：使用者「放大縮小視窗的時候會有卡頓」 ----
+    def test_cards_hold_still_while_dragging(self):
+        """拖曳中裡面的卡片整塊不動（以前每一格全部的元件都跟著重排），停下來一次到位。"""
+        win, canvas = self.win, self.win.scroll.canvas
+        win._live = True
+        before = self._inner_width()
+        win.resizing = True
+        with mock.patch.object(canvas, "winfo_width", return_value=before + 300):
+            win._on_width()
+            self.assertEqual(self._inner_width(), before)
+            self.assertIn("width", win._deferred)
+            win.settle()
+            self.assertEqual(self._inner_width(), before + 300)
+        win._on_width()
+
+    def test_slow_computer_still_counts_as_dragging(self):
+        """一格就要 0.5 秒的電腦：還是算拖曳中（以前超過 160 毫秒就當成第一下，每一格都全部重排）。"""
+        win = self.win
+        win._live = True
+        win.settle()
+        win._last_resize_t = 0.0
+        win._note_resize(1000, 700)
+        self.assertFalse(win.resizing)
+        win._last_resize_t -= 0.5
+        win._note_resize(1010, 700)
+        self.assertTrue(win.resizing)
+        win.settle()
+
+    def test_holding_the_border_waits_longer(self):
+        win = self.win
+        win._live = True
+        win.settle()
+        win._last_resize_t = 0.0
+        self.mouse.return_value = True
+        win._note_resize(1000, 700)
+        self.assertTrue(win.resizing)                      # 按著邊框：第一下就算拖曳
+        win._settle_tick()
+        self.assertTrue(win.resizing)                      # 停一下但還按著：先不重排
+        self.assertIsNotNone(win._settle_job)
+        win._last_resize_t -= self.gui.RESIZE_HOLD_MS / 1000 + 0.1
+        win._settle_tick()
+        self.assertFalse(win.resizing)                     # 按著停很久：重排給你看
+        win._note_resize(1020, 700)
+        self.mouse.return_value = False
+        win._settle_tick()
+        self.assertFalse(win.resizing)                     # 放開了：馬上重排
+
+    def test_each_card_is_fitted_once(self):
+        """寬度和欄數一起變（最大化、還原）：每張卡片只重算一次（以前 2～3 次）。"""
+        win = self.win
+        self._wait(0.3)
+        for size in ("700x760", "1100x760"):
+            win._live = False                              # 只看一下到位的情況
+            counts = {}
+            real = self.gui.Card.fit
+
+            def fit(card, counts=counts, real=real):
+                counts[card.app["id"]] = counts.get(card.app["id"], 0) + 1
+                real(card)
+            with mock.patch.object(win, "_lazy_shots"), mock.patch.object(self.gui.Card, "fit", fit):
+                cols = win._cols
+                self.root.geometry(size)
+                for _ in range(30):
+                    self.root.update()
+                    time.sleep(0.01)
+            if win._cols == cols:
+                self.skipTest("視窗大小沒有真的改（視窗管理員不讓改）")
+            self.assertTrue(counts)
+            self.assertLessEqual(max(counts.values()), 1, counts)
+            want = win.card_width()
+            for aid, card in win.cards.items():
+                if card.winfo_ismapped():
+                    self.assertLessEqual(abs(card.winfo_width() - want), card.FIT_SLACK, aid)
+                    self.assertLessEqual(card._fit_used[1], card.winfo_width(), aid)
+
+    def test_guesses_the_width_only_once(self):
+        """欄寬沒變時不能一直猜：猜的寬度和真的寬度來回跳，視窗會整個停住（v0.48.0 開發時排版自我測試抓到）。"""
+        card = next(iter(self.win.cards.values()))
+        want = self.win.card_width()
+        real = want - card.FIT_SLACK - 10
+        with mock.patch.object(card, "winfo_width", return_value=real):
+            card._fit_used = (want + 50, want + 40)        # 上次是別的欄寬
+            card.fit()
+            self.assertGreater(card._fit_used[1], real)    # 先照新的欄寬算
+            card.fit()
+            self.assertEqual(card._fit_used, (want, real))  # 還是這麼窄：照真的寬度
+            card.fit()
+            self.assertEqual(card._fit_used, (want, real))
 
     def test_opening_window_is_not_a_drag(self):
         """剛打開的前 1.5 秒：開視窗時連續改好幾次大小，不算拖曳（測試、自我測試馬上量排版也對）。

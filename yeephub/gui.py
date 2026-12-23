@@ -234,7 +234,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         # 篩選
         self.filters = Flow(self.inner, t["bg"], hgap=6)
         self.filters.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(12, 4))
-        self.scroll.canvas.bind("<Configure>", lambda e: self._queue_layout(), add="+")
+        self.scroll.on_width = self._on_width
         # 空白狀態（v0.15.0）：一句話＋下一步的按鈕，不是空白一片
         self.empty = tk.Frame(self.inner, bg=t["bg"], pady=28)
         self.empty.columnconfigure(0, weight=1)
@@ -277,12 +277,17 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def _on_root_conf(self, e):
         if e.widget is self.root:
             self._note_resize(e.width, getattr(e, "height", 0))
-            try:
-                self.status.configure(wraplength=max(200, e.width - 2 * PAD - 12))
-            except tk.TclError:
-                pass
+            self._wrap_status()
             if self._dpi_job is None and not getattr(self, "_closed", False):
                 self._dpi_job = self.root.after(400, self._dpi_tick)   # 移動、改大小停下來之後才查一次
+
+    def _wrap_status(self):
+        if self.defer("status", self._wrap_status):
+            return
+        try:
+            self.status.configure(wraplength=max(200, self.root.winfo_width() - 2 * PAD - 12))
+        except tk.TclError:
+            pass
 
     # ---- Claude Desktop 的設定（v0.10.0）----
     def check_desktop_config(self, has=None):
@@ -324,21 +329,45 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._live = True
 
     def _note_resize(self, w, h):
-        """視窗大小變了。第一下馬上照常重排（最大化、還原只有一下）；接著 RESIZE_SETTLE_MS 內又變 → 拖曳中：
-        貴的工作（卡片換行、重排欄數、常用列、標題列）先記著，停下來再做一次。剛打開的前 1.5 秒不算（開視窗時會連續改好幾次）。"""
+        """視窗大小變了。第一下馬上照常重排（最大化、還原只有一下）；接著 RESIZE_AGAIN_MS 內又變、或滑鼠按著邊框 → 拖曳中：
+        裡面的內容先整塊不動（_on_width），貴的工作（卡片換行、重排欄數、常用列、標題列）記著，停下來再一次做完。
+        剛打開的前 1.5 秒不算（開視窗時會連續改好幾次）。"""
         if (w, h) == self._last_size or self._closed:
             return
         self._last_size = (w, h)
         now = time.monotonic()
-        if self._live and now - self._last_resize_t < RESIZE_SETTLE_MS / 1000:
+        if self._live and (now - self._last_resize_t < RESIZE_AGAIN_MS / 1000 or mouse_down()):
             self.resizing = True
         self._last_resize_t = now
+        self._settle_later(RESIZE_SETTLE_MS)
+
+    def _settle_later(self, ms):
         if self._settle_job is not None:
             try:
                 self.root.after_cancel(self._settle_job)
             except tk.TclError:
                 pass
-        self._settle_job = self.root.after(RESIZE_SETTLE_MS, self.settle)
+        self._settle_job = self.root.after(ms, self._settle_tick)
+
+    def _settle_tick(self):
+        """停了 RESIZE_SETTLE_MS：放開滑鼠了就重排；還按著的話多等一下（慢慢拖的時候中間停一下很常見，每停一次就重排會一頓一頓）。"""
+        if self.resizing and time.monotonic() - self._last_resize_t < RESIZE_HOLD_MS / 1000 and mouse_down():
+            self._settle_later(60)
+            return
+        self.settle()
+
+    def _on_width(self):
+        """捲動區的寬度變了：拖曳中先不動；不然先算好幾欄、再改寬度，卡片只重排一次（以前先用舊的欄數排一次、再換欄數排一次）。"""
+        if self._closed or self.defer("width", self._on_width):
+            return
+        if self._cols is not None:
+            if self._layout_job:
+                try:
+                    self.root.after_cancel(self._layout_job)
+                except tk.TclError:
+                    pass
+            self._relayout_cols()
+        self.scroll.fit_width()
 
     def defer(self, key, fn):
         """拖曳中：把 fn 記下來（同一個 key 只留一個），回傳 True；不是拖曳中回傳 False（呼叫的人照常做）。"""
@@ -888,7 +917,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def _lazy_fire(self):
         self._lazy_job = None
-        self._lazy_shots()
+        if not self.defer("shots", self._lazy_shots_soon):     # 拖曳改大小中：停下來再讀（v0.48.0）
+            self._lazy_shots()
 
     def _lazy_shots(self):
         job, self._lazy_job = getattr(self, "_lazy_job", None), None
