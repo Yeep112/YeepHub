@@ -28,6 +28,28 @@ test_v0320 test_v0340 test_v0350""".split())
 
 
 class RepoTest(unittest.TestCase):
+    def test_handover_doc_lists_every_app_that_can_be_received(self):
+        """docs/交接.md（v0.40.0）：每個有收更新的軟體都要有一列，開發資料夾、收更新 bat、私鑰位置和 apps.json 一樣。"""
+        import json
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "docs", "交接.md"), encoding="utf-8") as f:
+            doc = f.read()
+        with open(os.path.join(root, "docs", "apps.json"), encoding="utf-8") as f:
+            apps = json.load(f)["apps"]
+        rows = [ln for ln in doc.splitlines() if ln.startswith("| ")]
+        for app in apps:
+            own = app.get("owner") or {}
+            if not own.get("receive"):
+                continue
+            row = next((r for r in rows if r.startswith(f"| {app['name']} |")), None)
+            self.assertIsNotNone(row, f"docs/交接.md 少了 {app['name']}")
+            self.assertIn(f"`{own['clone']}`", row, app["name"])
+            self.assertIn(f"`{own['receive']}`", row, app["name"])
+            if own.get("signing_key"):
+                self.assertIn(f"`{own['signing_key']}`", row, app["name"])
+            else:
+                self.assertIn("| 沒有 |", row, app["name"])
+
     def test_new_tests_are_named_by_feature(self):
         here = os.path.dirname(os.path.abspath(__file__))
         found = {f[:-3] for f in os.listdir(here) if re.match(r"test_v\d+\.py$", f)}

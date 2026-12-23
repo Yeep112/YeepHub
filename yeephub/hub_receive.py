@@ -1,0 +1,502 @@
+"""收更新（擁有者的電腦）：待收的版本、紀錄、兩邊互相提醒、排隊、沒收成的原因、剛發佈。
+
+v0.40.0 從 hub.py 的 Hub 拆出來（mixin）。只 import hub_util 和其他模組，不能 import hub，也不能 import 另外兩個 hub_*。"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+import time
+from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
+from .yeep_core import receivemark as RM
+from . import receivelog as RL
+from .hub_util import *  # noqa: F401,F403
+
+__all__ = ["ReceiveOps"]
+
+
+class ReceiveOps:
+    """收更新（擁有者的電腦）：待收的版本、紀錄、兩邊互相提醒、排隊、沒收成的原因、剛發佈。
+    Hub 會繼承這個類別；這裡的方法照舊用 self.store、self.net、self.apps()…（v0.40.0 從 hub.py 搬出來，內容沒改）。"""
+
+    def receive_stats(self, per_app=10):
+        """[{app, name, n, ok, fails:[(分類, 次數)], avg_secs, last_at}]，沒過的多的排前面。
+        從動態（收更新那幾筆，留最近 400 筆動態）算；花多久用收更新紀錄（最近 20 次）。只讀這台電腦的資料。"""
+        title_code = {r[2]: r[0] for r in RL.REASONS}
+        group = dict(self.RECEIVE_GROUPS)
+        rows = {}
+        for e in reversed(self.events(kinds=("receive",))):      # 舊的在前
+            aid = e.get("app")
+            if not aid:
+                continue
+            txt = str(e.get("text", ""))
+            ok = "已發佈" in txt
+            m = re.search(r"沒有發佈（(.+?)）", txt)
+            cat = "" if ok else group.get(title_code.get(m.group(1) if m else "", ""), "其他")
+            rows.setdefault(aid, []).append((float(e.get("t", 0) or 0), ok, cat))
+        secs = {}
+        for it in self.receive_log():
+            if isinstance(it, dict) and it.get("done") and it.get("secs"):
+                secs.setdefault(it.get("app"), []).append(float(it["secs"]))
+        out = []
+        for aid, rs in rows.items():
+            rs = rs[-per_app:]
+            fails = {}
+            for _t, ok, cat in rs:
+                if not ok:
+                    fails[cat] = fails.get(cat, 0) + 1
+            sx = secs.get(aid) or []
+            out.append({"app": aid, "name": self._name(aid), "n": len(rs), "ok": sum(1 for r in rs if r[1]),
+                        "fails": sorted(fails.items(), key=lambda kv: -kv[1]),
+                        "avg_secs": round(sum(sx) / len(sx), 1) if sx else None, "last_at": rs[-1][0]})
+        out.sort(key=lambda r: (-(r["n"] - r["ok"]), r["name"]))
+        return out
+
+    @staticmethod
+    def receive_stats_line(r):
+        """一行給人看的：「Magic Tool：10 次裡 7 次發佈；沒過：本機測試 2、雲端測試 1；平均 2 分 10 秒」。"""
+        text = f"{r['name']}：{r['n']} 次裡 {r['ok']} 次發佈"
+        if r["fails"]:
+            text += "；沒過：" + "、".join(f"{c} {n}" for c, n in r["fails"])
+        if r["avg_secs"]:
+            m, s = divmod(int(round(r["avg_secs"])), 60)
+            text += "；收完平均 " + (f"{m} 分 {s} 秒" if m else f"{s} 秒")
+        return text
+
+    def note_published(self, app_id, version, now=None):
+        """收更新發佈了 version：記下來，之後幾分鐘內網站還是舊的就不說「比網站新・還沒發佈」，並且排再查一次。"""
+        if not version:
+            return
+        self.store.section("just_published")[app_id] = {"version": str(version), "t": time.time() if now is None else now,
+                                                        "checks": 0}
+
+    def _published_rec(self, app_id, now=None):
+        """還在等網站跟上的那一筆（跟上了、超過 30 分鐘 → 刪掉回傳 None）。"""
+        recs = self.store.section("just_published")
+        rec = recs.get(app_id)
+        if not isinstance(rec, dict):
+            recs.pop(app_id, None)
+            return None
+        now = time.time() if now is None else now
+        pub, _ = self.store.get_cache(app_id, "published")
+        latest = (pub or {}).get("version")
+        if (latest and not sources.newer(rec.get("version"), latest)) or now - float(rec.get("t") or 0) > self.JUST_PUBLISHED_S:
+            recs.pop(app_id, None)               # 網站跟上了，或等太久（那就是真的沒發佈成功：照舊說「還沒發佈」）
+            return None
+        return rec
+
+    def just_published(self, app_id, installed, latest, now=None):
+        """這台電腦的版本比網站新，是不是因為剛發佈、網站還沒跟上 → 那一版的版本號；不是 → None。"""
+        rec = self._published_rec(app_id, now)
+        if not rec or not installed or sources.newer(installed, rec["version"]):
+            return None
+        return rec["version"]
+
+    def publish_recheck_due(self, now=None):
+        """下一次要再查網站還有幾秒（沒有在等的 → None）。"""
+        now = time.time() if now is None else now
+        best = None
+        for aid in list(self.store.section("just_published")):
+            rec = self._published_rec(aid, now)
+            if not rec or rec.get("checks", 0) >= len(self.PUBLISH_RECHECK_S):
+                continue
+            due = float(rec["t"]) + self.PUBLISH_RECHECK_S[rec.get("checks", 0)] - now
+            best = due if best is None else min(best, due)
+        return None if best is None else max(1.0, best)
+
+    def publish_recheck_ids(self, now=None):
+        """現在該再查網站的軟體（查了就記一次，最多 len(PUBLISH_RECHECK_S) 次）。"""
+        now = time.time() if now is None else now
+        out = set()
+        for aid in list(self.store.section("just_published")):
+            rec = self._published_rec(aid, now)
+            n = (rec or {}).get("checks", 0)
+            if rec and n < len(self.PUBLISH_RECHECK_S) and now >= float(rec["t"]) + self.PUBLISH_RECHECK_S[n]:
+                rec["checks"] = n + 1
+                out.add(aid)
+        if out:
+            self.store.save()
+        return out
+
+    def tell_updated(self, app_id, version):
+        """收更新發佈了新版：跟那個軟體說一聲（它開著的話，下次回到前面時說「關掉再打開就是新版」）。同一版只說一次。"""
+        if not version or app_id == "yeephub":
+            return None
+        told = self.store.section("ui").setdefault("updated_told", {})
+        if told.get(app_id) == version:
+            return None
+        told[app_id] = version
+        return self.send_msg(app_id, "updated", {"version": version}, f"新版 v{version} 已發佈")
+
+    def receive_check(self, online=None):
+        """收更新前檢查（v0.9.1）：每個有收更新的軟體 → [{id, name, state, text}]，state 是 ready／wait／none／bad／offline。
+        GitHub 的部分和 tools/check_receive.py 同一套（receivecheck.check），再加這台電腦的部分（卡片上有沒有收更新、
+        另一邊是不是正在收）。沒有網路就只看這台電腦。只讀，不改任何東西；會連網，要在背景執行緒呼叫。"""
+        net_ok = self.online() if online is None else online
+        rows = []
+        for app in receivecheck.apps_with_pending(self.apps(include_hub=True)):
+            reason = receivecheck.local_reason(app, self.exists, marks=self.marks)
+            if net_ok:
+                state, text = receivecheck.combine(receivecheck.check(app, self.net), reason)
+            elif reason:
+                state, text = "bad", f"這台電腦：{reason}（沒有網路，GitHub 的部分沒查）"
+            else:
+                state, text = "offline", "這台電腦的收更新按鈕沒問題；沒有網路，GitHub 的部分沒查"
+            if state == "none" and reason and "沒有開發資料夾" in reason:
+                text += f"（{reason}）"
+            rows.append({"id": app["id"], "name": app["name"], "state": state, "text": text})
+        return rows
+
+    def _receive_health(self):
+        """擁有者：每個待收的版本現在收得了嗎（v0.9.0；和卡片的收更新按鈕、tools/check_receive.py 同一套判斷）。
+        只用上次檢查更新存下來的資料，不連網。開發資料夾在但收更新 bat 或金鑰不見了也說（不然卡片上就沒有收更新按鈕）。"""
+        out = []
+        for app in self.apps(include_hub=True):
+            aid, own = app["id"], app.get("owner") or {}
+            clone = config.expand(own.get("clone", "")) if own else ""
+            if not owner.dev_folder_ok(app, clone, self.exists):
+                # 收更新按鈕檢查（v0.9.1）：資料夾在、但不是 git 副本 → 卡片上沒有收更新（只在擁有者的電腦上說：
+                # 同事把軟體裝在同一個位置是正常的）
+                if clone and self.owner_mode and owner.needs_git(app) and self.exists(clone):
+                    out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                                "text": f"{clone} 在，但不是用 GitHub Desktop Clone 的（沒有 .git），所以卡片上沒有收更新："
+                                        f"用 GitHub Desktop 把 {app.get('repo', '這個 repo')} Clone 到這裡"})
+                continue
+            info = self.owners.get(aid)
+            if not info:
+                bat = os.path.join(clone, own.get("receive", "收更新.bat"))
+                why = (f"找不到收更新：{bat}" if not self.exists(bat)
+                       else f"找不到發佈金鑰：{config.expand(own.get('signing_key', ''))}")
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card",
+                            "text": f"有開發資料夾，但{why}，所以卡片上沒有收更新"})
+                continue
+            pend, _ = self.store.get_cache(aid, "pending")
+            if not pend or pend.get("same_as_main"):
+                continue
+            ok, why = owner.can_receive(pend)
+            if not ok:
+                out.append({"app": aid, "name": app["name"], "level": "bad", "fix": "card",
+                            "text": f"待收的 v{pend.get('version')} 現在收不了：{why}"})
+        return out
+
+    # ---- 離線時按收更新：先排隊（v0.6.0） ----
+    def receive_queue(self):
+        """排隊等連上網路再收的：[{app, version, at}]（舊的在前）。軟體已經不在清單裡的不列。"""
+        ids = {a["id"] for a in self.apps()}
+        return [q for q in self.store.section("receive_queue").get("items", []) if q.get("app") in ids]
+
+    def queue_receive(self, app_id, version=None, now=None):
+        items = self.store.section("receive_queue").setdefault("items", [])
+        items[:] = [q for q in items if q.get("app") != app_id]
+        items.append({"app": app_id, "version": version, "at": now or time.time()})
+        self.store.save()
+
+    def unqueue_receive(self, app_id):
+        items = self.store.section("receive_queue").setdefault("items", [])
+        items[:] = [q for q in items if q.get("app") != app_id]
+        self.store.save()
+
+    def queued(self, app_id):
+        return next((q for q in self.receive_queue() if q["app"] == app_id), None)
+
+    def receive_log(self):
+        """最近的收更新紀錄（新的在後面）：[{app, version, at, done, secs}]。"""
+        return list(self.store.section("receive_log").get("items", []))
+
+    def note_pending(self, app_id, pend, now=None):
+        """記下這一版待收的是什麼時候第一次看到（v0.10.0：待收很多個時，等最久的排前面）。"""
+        seen = self.store.section("pending_seen")
+        ver = str((pend or {}).get("version") or "")
+        if not ver:
+            seen.pop(app_id, None)
+            return
+        cur = seen.get(app_id)
+        if not isinstance(cur, dict) or cur.get("version") != ver:
+            seen[app_id] = {"version": ver, "since": now or time.time()}
+
+    def pending_since(self, app_id, pend=None):
+        """這一版從什麼時候開始等你收（time.time()）；不知道 → None。"""
+        cur = self.store.section("pending_seen").get(app_id)
+        if not isinstance(cur, dict):
+            return None
+        if pend is not None and str(pend.get("version")) != cur.get("version"):
+            return None
+        try:
+            return float(cur.get("since"))
+        except (TypeError, ValueError):
+            return None
+
+    def last_receive(self, app_id):
+        """這個軟體最近一次從 Yeep Hub 收更新的紀錄（沒有 → None）。"""
+        for it in reversed(self.receive_log()):
+            if isinstance(it, dict) and it.get("app") == app_id:
+                return it
+        return None
+
+    def receive_fail(self, app_id, pending=None):
+        """上次收更新沒發佈、而且待收的還是同一版 → {at, when, version, why, tail_lines}；不然 None。
+        why：receivelog.diagnose 的結果（舊紀錄沒有 → 重新從存下來的最後幾行判斷）。"""
+        it = self.last_receive(app_id)
+        mark = self._folder_mark(app_id)
+        if mark and float(mark.get("finished") or 0) > float((it or {}).get("at") or 0):
+            # 最近一次是在資料夾雙擊收的（v0.11.0，yeep-core 1.5.0 的 tail）：用那一次的結果
+            if mark.get("result") == "published":
+                return None
+            if pending is not None and str(pending.get("version")) != str(mark.get("version")):
+                return None
+            tail = mark.get("tail") or []
+            return {"at": mark.get("finished"), "when": _fmt_at(mark.get("finished")), "version": mark.get("version"),
+                    "why": RL.diagnose(tail, False), "tail_lines": len(tail), "by": "folder"}
+        if not it or it.get("done"):
+            return None
+        if pending is not None and str(pending.get("version")) != str(it.get("version")):
+            return None             # Claude 已經推了新的一版：舊的原因不算了
+        if pending is None and not it.get("still_pending"):
+            return None
+        tail = it.get("tail") or []
+        why = it.get("why") or RL.diagnose(tail, False)
+        return {"at": it.get("at"), "when": _fmt_at(it.get("at")), "version": it.get("version"), "why": why,
+                "tail_lines": len(tail)}
+
+    def ask_text(self, app_id):
+        """收不了的時候貼給那個軟體的對話的一段（v0.31.0）：軟體、版本、為什麼收不了、有紀錄就附最後 40 行。收得了 → ""。"""
+        app = self.app(app_id)
+        v = self.view(app)
+        pend = v.get("pending") or {}
+        if not pend or v.get("can_receive"):
+            return ""
+        why = v.get("receive_busy") or v.get("receive_note") or {
+            "running": "雲端測試還在跑", "failure": "雲端測試沒有通過：" + str(pend.get("ci_text") or ""),
+            "none": "雲端測試還沒有紀錄"}.get(pend.get("ci_state"), "Yeep Hub 判斷現在收不了")
+        text = f"{app['name']} v{pend.get('version')} 在 Yeep Hub 收不了。\n原因：{why}"
+        fail = v.get("receive_fail")
+        if fail:
+            tail = self.receive_tail(app_id)
+            text += "\n\n" + RL.for_claude(app["name"], fail.get("version") or pend.get("version"), fail.get("why"), tail)
+        return text + "\n\n請修好之後推新的 pending（版本號往上加），並用 Yeep Hub 的 tools/check_receive.py 確認收得了。"
+
+    def _folder_mark(self, app_id):
+        """開發資料夾的收更新紀錄裡「資料夾雙擊收完」的那一筆（沒有 → None）。"""
+        info = self.owners.get(app_id) if self.marks else None
+        if not info:
+            return None
+        mark = RM.read(info["clone"])
+        if not mark or mark.get("state") != "done" or mark.get("by") == "yeephub" or not mark.get("finished"):
+            return None
+        try:
+            float(mark["finished"])
+        except (TypeError, ValueError):
+            return None
+        return mark
+
+    def receive_tail(self, app_id):
+        """最近一次收更新視窗的最後幾行（list）。資料夾那邊比較新就用它的；再看紀錄裡存的，沒有再讀 logs/ 的檔。"""
+        it = self.last_receive(app_id)
+        mark = self._folder_mark(app_id)
+        if mark and mark.get("tail") and float(mark["finished"]) > float((it or {}).get("at") or 0):
+            return list(mark["tail"])
+        if it and it.get("tail"):
+            return list(it["tail"])
+        return RL.read_tail(app_id)
+
+    # ---- 收更新（擁有者） ----
+    def receive_marks_changed(self):
+        """哪幾個軟體的收更新紀錄（.git/yeep-receive.json）自上次問之後變了 → [id]。第一次問只記下來、不算變。只看檔案的 mtime。"""
+        now = {}
+        for aid, info in self.owners.items() if self.marks else []:
+            if info:
+                try:
+                    now[aid] = os.path.getmtime(RM.path(info["clone"]))
+                except OSError:
+                    now[aid] = None
+        before, self._mark_mtimes = self._mark_mtimes, now
+        if before is None:
+            return []
+        return [aid for aid, m in now.items() if before.get(aid) != m]
+
+    def receiving_now(self):
+        """另一邊（資料夾雙擊的收更新、別的視窗）正在收的軟體 → [id]。"""
+        if not self.marks:
+            return []
+        return [aid for aid, info in self.owners.items() if info and RM.busy(info["clone"])]
+
+    def mark_done_since(self, app_id, since):
+        """這次從 Yeep Hub 開的收更新，收更新程式寫了「收完」沒有（v0.23.0）：紀錄是這次開了之後才開始的、而且是 done。
+        收更新程式比較晚才寫開始時間（先下載、檢查），所以只要 started 不早於開視窗前 5 秒就算這一次的。"""
+        info = self.owners.get(app_id)
+        if not info or not self.marks:
+            return False
+        mark = RM.read(info["clone"]) or {}
+        try:
+            started = float(mark.get("started") or 0)
+        except (TypeError, ValueError):
+            return False
+        return mark.get("state") == "done" and started >= since - self.MARK_SLACK_S
+
+    def _started_after(self, mark, since):
+        try:
+            return float(mark.get("started") or 0) >= since - self.MARK_SLACK_S
+        except (TypeError, ValueError):
+            return False
+
+    def pending_stack(self, app_id, pending):
+        """這個軟體從上次發佈到現在，pending 上出現過哪幾版（v0.29.0）：Claude 疊了好幾版時卡片寫「一次收 N 版」。
+        只記在這台電腦；沒有待收的就清掉。"""
+        sec = self.store.section("pending_stack")        # （"pending_seen" 是 v0.10.0「等了幾天」用的，不要混）
+        ver = str((pending or {}).get("version") or "")
+        if not ver or (pending or {}).get("same_as_main"):
+            sec.pop(app_id, None)
+            return []
+        lst = [str(x) for x in sec.get(app_id) or []]
+        if ver not in lst:
+            lst = (lst + [ver])[-8:]
+            sec[app_id] = lst
+        return lst
+
+    def pending_summary(self):
+        """每個有開發資料夾的軟體：待收哪一版、雲端狀態、能不能收、不能收的原因（v0.29.0；AI 的 get_pending_summary、只讀存著的資料）。"""
+        rows = []
+        for app in self.apps():
+            v = self.view(app)
+            if not v.get("owner"):
+                continue
+            pend = v.get("pending") or {}
+            if not pend or pend.get("same_as_main"):
+                rows.append({"app": app["name"], "id": app["id"], "pending": None})
+                continue
+            fail = self.receive_fail(app["id"], pend)
+            rows.append({"app": app["name"], "id": app["id"], "pending": pend.get("version"),
+                         "stack": v.get("pending_stack") or [], "ci": pend.get("ci_state"), "ci_text": pend.get("ci_text", ""),
+                         "can_receive": bool(v.get("can_receive")),
+                         "why_not": "" if v.get("can_receive") else (v.get("receive_busy") or v.get("receive_note", "")),
+                         "last_failed": RL.describe(fail["why"]) if fail else ""})
+        return rows
+
+    def _ours(self, app_id, mark):
+        """這筆收更新紀錄是不是 Yeep Hub 現在正在跑的那一次（有的收更新程式記成「資料夾」，v0.23.0）。"""
+        since = self.receiving.get(app_id)
+        if since is None or not mark:
+            return False
+        try:
+            return float(mark.get("started") or 0) >= since - self.MARK_SLACK_S
+        except (TypeError, ValueError):
+            return False
+
+    def receive_news(self, now=None):
+        """資料夾那邊（直接雙擊收更新 bat）剛收完的 → [(軟體 id, 一句話)]，每一次只說一次（記在 state.json 的 receive_seen）。
+        Yeep Hub 打開、視窗回到前面時問；說了就記進動態，卡片重新檢查那個軟體。"""
+        now = time.time() if now is None else now
+        seen = self.store.section("receive_seen")
+        out, changed = [], False
+        for aid, info in self.owners.items() if self.marks else []:
+            if not info:
+                continue
+            mark = RM.read(info["clone"])
+            fin = (mark or {}).get("finished")
+            if not mark or mark.get("state") != "done" or not fin:
+                continue
+            try:
+                fin = float(fin)
+            except (TypeError, ValueError):
+                continue
+            if fin <= float(seen.get(aid) or 0):
+                continue
+            if self._ours(aid, mark):          # Yeep Hub 正在收的這一次：收完由 receive() 記，不要說成「資料夾那邊收了」
+                continue
+            seen[aid] = fin
+            changed = True
+            if mark.get("by") == "yeephub" or now - fin > self.NEWS_MAX_AGE:
+                continue                       # Yeep Hub 自己收的、或太久以前的：不用再說
+            app = self.app(aid) or {"name": aid}
+            text = f"{app['name']}：{RM.describe(mark, now=now)}"
+            if mark.get("result") != "published" and mark.get("tail"):        # 沒發佈：順便說原因（v0.11.0）
+                why = RL.diagnose(mark["tail"], False)
+                if why and why["key"] not in ("unknown", "no_tail"):
+                    text += f"：{why['title']}"
+            self.log_event("receive", aid, text, save=False)
+            out.append((aid, text))
+            if mark.get("result") == "published":
+                self.tell_updated(aid, mark.get("version"))
+                self.note_published(aid, mark.get("version"), now=fin)
+        if changed:
+            self.store.save()
+        return out
+
+    def receive_in_background(self, app_id, platform=None, confirmed=True):
+        """這個軟體的收更新可以在背景跑嗎（v0.12.0）→ (可以嗎, 為什麼不行)。
+        只有 Windows；收更新會問你問題的（apps.json owner.receive_asks，例如 Tallomi 問要不要套用、launcher 問要不要發佈）
+        一定開視窗，不然沒辦法回答；你在「⋯」關掉「收更新在背景跑」也開視窗。"""
+        if not (platform or sys.platform).startswith("win"):
+            return False, "只有 Windows 能在背景收"
+        if not self.ui_get("receive_bg", True):
+            return False, "你設定收更新開視窗"
+        try:
+            own = self.app(app_id).get("owner") or {}
+        except KeyError:
+            own = {}
+        if own.get("receive_asks"):
+            # v0.13.0：收更新程式認得「Yeep Hub 已經問過了」（YEEP_RECEIVE_CONFIRMED）就不會再問 → 可以在背景收；AI 叫的照舊開視窗問你
+            info = self.owners.get(app_id) or {}
+            if not (confirmed and owner.honors_confirm(info.get("clone"), own.get("confirm_marker"))):
+                if own.get("confirm_marker") and not confirmed:
+                    return False, "這次是 AI 叫的收更新，要你在視窗裡自己確認，所以開視窗"
+                return False, "這個軟體的收更新會問你問題（要你按 Y／Enter），所以開視窗"
+        pend, _ = self.store.get_cache(app_id, "pending")
+        if (pend or {}).get("ci_state") == "no_cloud":
+            return False, "這一版沒跑雲端測試，收更新要你按 Y，所以開視窗"
+        return True, ""
+
+    def receive(self, app_id, popen=None, auto_close=False, background=False, on_line=None, confirmed=False):
+        """執行收更新 bat，結束後重新看 pending。回傳 (成功了嗎, 秒)。auto_close：一次收好幾個時視窗跑完自己關。"""
+        info = self.owners.get(app_id)
+        if not info:
+            raise HubError("這台電腦沒有這個軟體的開發資料夾")
+        busy = RM.busy(info["clone"]) if self.marks else None
+        if busy:
+            raise HubError(str(RM.Busy(busy)))
+        before, _ = self.store.get_cache(app_id, "pending")
+        # 收更新視窗最後幾行（v0.10.0）：先刪掉上一次的，跑完再讀（沒發佈時看得到原因）
+        RL.clear(app_id)
+        log = RL.tail_path(app_id)
+        try:
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+        except OSError:
+            log = None
+        launched = time.time()
+        self.receiving[app_id] = launched
+        self.window_left.discard(app_id)
+        finished = (lambda: self.mark_done_since(app_id, launched)) if self.marks and not background else None
+        try:
+            code, secs = owner.run_receive(info, popen=popen, auto_close=auto_close, mark=self.marks, log=log,
+                                           background=background, on_line=on_line, confirmed=confirmed,
+                                           finished=finished)
+        finally:
+            self.receiving.pop(app_id, None)
+        if code is None:                       # 收完了、視窗還停在「按任意鍵」（v0.23.0）
+            self.window_left.add(app_id)
+        mark = RM.read(info["clone"]) if self.marks else None
+        if mark and mark.get("finished"):    # 這次是 Yeep Hub 自己收的：之後不再當成「資料夾那邊剛收了」提醒
+            self.store.section("receive_seen")[app_id] = mark["finished"]
+        self.refresh(auto=False, only={app_id})
+        after, _ = self.store.get_cache(app_id, "pending")
+        done = bool(before) and (not after or bool(after.get("same_as_main")))
+        # 花多久：收更新程式自己記的「收完」時間（v0.29.0），不算視窗停在「按任意鍵」等你的那一段
+        if mark and mark.get("finished") and self._started_after(mark, launched):
+            secs = max(1.0, min(secs, float(mark["finished"]) - launched))
+        if done:
+            self.store.add_timing(app_id, "receive_s", secs)
+        tail = RL.read_tail(app_id)
+        why = RL.local_only(RL.diagnose(tail, done), (before or {}).get("ci_state"))
+        items = self.store.section("receive_log").setdefault("items", [])
+        items.append({"app": app_id, "version": (before or {}).get("version"), "at": time.time(), "done": done,
+                      "secs": round(secs, 1), "still_pending": bool(after and not after.get("same_as_main")),
+                      "why": why, "tail": tail})
+        del items[:-20]
+        self.log_event("receive", app_id, f"收更新 v{(before or {}).get('version')}："
+                       + ("已發佈" if done else "沒有發佈" + (f"（{why['title']}）" if why else "")), save=False)
+        self.store.save()
+        if done:                               # 開著的那個軟體下次回到前面時會說「關掉再打開就是新版」（v0.17.0）
+            self.tell_updated(app_id, (before or {}).get("version"))
+            self.note_published(app_id, (before or {}).get("version"))   # 網站幾分鐘後才跟上（v0.20.0）
+            self.store.save()
+        return done, secs

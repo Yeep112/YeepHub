@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import time
+import webbrowser
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
@@ -89,6 +90,23 @@ class MenuMixin:
         self._after_focus_change()
 
     # ---- 「⋯」設定選單 ----
+    def send_feedback(self):
+        """回報問題、提建議（v0.40.0）：環境那幾行先複製到剪貼簿，再用瀏覽器開 GitHub 的新 issue 頁（內容已填好）。
+        Yeep Hub 自己不送任何東西：使用者在瀏覽器裡看、改、按送出。離線模式不開瀏覽器，只複製。"""
+        text = self.hub.feedback_text()
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+        except Exception:  # noqa: BLE001 — 剪貼簿用不了也照常開網頁
+            pass
+        url = self.hub.feedback_url(text)
+        if not url or self.hub.offline_mode():
+            self.show_flash("版本資訊已經複製好了（沒有路徑、帳號）。現在是離線模式：有網路時貼到 GitHub 的 Issues，或直接傳給作者。")
+            return None
+        webbrowser.open(url)
+        self.show_flash("瀏覽器開了 GitHub 的回報頁，內容已經填好（也複製到剪貼簿了）；要有 GitHub 帳號，按送出前看得到全部內容。")
+        return url
+
     def settings_items(self):
         """標題列「⋯」的項目：[(文字, 動作)]，None 是分隔線；("sub", 文字, [項目]) 是子選單。"""
         focus = [(f"專注 {name}" if h else "專注（到我關掉為止）", lambda h=h: self.focus_on(h))
@@ -119,6 +137,7 @@ class MenuMixin:
                 ("版本紀錄", self.open_versions),
                 ("打開 Yeep Hub 的資料夾", lambda: open_path(self.hub.data_dir)),
                 ("說明：yeep.json、即時數據、外掛", self.open_dev_help),
+                ("回報問題、提建議…（開 GitHub，送出前看得到全部內容）", self.send_feedback),
                 None,
                 ("sub", "按 ✕ 的時候", [(("● " if self.close_mode() == k else "○ ") + text.replace("按 ✕：", ""),
                                        lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES

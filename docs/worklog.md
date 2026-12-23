@@ -18,7 +18,22 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
-## v0.39.0（2026-12-22）— 上次做到哪的小字放寬＋滑鼠停留看完整的；三個舊測試檔依功能拆開｜狀態：已推 pending
+## v0.40.0（2026-12-23）— 回報問題、交接文件、hub.py 拆四個檔、規則收成 30 條原則｜狀態：已推 pending
+
+- 使用者 11:55 要我「當成想收購這個軟體的專業團隊」審視；我的結論是現在不會買（沒有外部使用者、只服務自己的六個軟體、功能長太快、單人風險、兩個檔太大），
+  11:57「那就代表有進步空間，繼續更新吧」。這版做我這邊做得了的四項；「找 3～5 個同事真的裝起來用」是使用者的事。
+- **回報**：`Hub.feedback_text`／`feedback_url`（`hub_health.py`）、`HubWindow.send_feedback`（`gui_win_menu.py`，「⋯」裡）。只帶版本、作業系統、Python、清單裡的軟體版本、體檢項目的名字；
+  不帶路徑、帳號、動態、即時數據，自己加的軟體只算數量。網址只組 `https://github.com/<hub.repo>/issues/new?body=…`（repo 格式不對就不組）；離線模式只複製。沒有加任何會自己連網送資料的東西。
+- **交接**：`docs/交接.md`；`tests/test_repo.py::test_handover_doc_lists_every_app_that_can_be_received` 比對 apps.json（開發資料夾、收更新 bat、私鑰位置）。`發佈與更新.md` 加一行連結。
+- **hub.py 拆檔**（腳本搬的，方法內容一個字沒改）：`hub_receive.py`（ReceiveOps，32 個方法）、`hub_update.py`（UpdateOps，34 個）、`hub_health.py`（HealthOps，25 個＋回報兩個）、
+  `hub_util.py`（HubError、`_fmt_at`、`_remove`、`_find_python`）。類別屬性（常數）都留在 `Hub`。只搬完那一步單獨跑過完整測試（512 過）。`tests/test_hub_split.py`。
+- **規則**：`CLAUDE.md` 的「Yeep Hub 自己的規則」整段原封不動搬到 `docs/rules.md`（82 條、編號不變、一樣有效），`CLAUDE.md` 留 30 條原則＋括號標原編號。
+  `tests/test_hub_split.py::RulesDocTest`：原則不超過 30 條、CLAUDE.md 少於 200 行、完整版編號不重複不跳號。**以後新規則寫進 `docs/rules.md`。**
+- 還沒做：讓「任何有 yeep.json 的 Python 小工具」也能從 Yeep Hub 更新（現在自己加的軟體不檢查更新，第 28 條）。這會改到安全規則（從使用者自己加的 repo 下載程式），先問使用者。
+- 改的檔：`yeephub/hub.py`、`hub_receive.py`（新）、`hub_update.py`（新）、`hub_health.py`（新）、`hub_util.py`（新）、`gui_win_menu.py`、`tests/test_feedback.py`（新）、`tests/test_hub_split.py`（新）、
+  `tests/test_repo.py`、`docs/交接.md`（新）、`docs/rules.md`（新）、`CLAUDE.md`、`發佈與更新.md`、README、`release.json`。
+
+## v0.39.0（2026-12-22）— 上次做到哪的小字放寬＋滑鼠停留看完整的；三個舊測試檔依功能拆開｜狀態：已收、已發佈
 
 - 使用者 20:00 貼回 6 條清單。這個 repo 做第 5、6 條；第 2、3 條在 yeep-core 1.14.0、LowTempAnalysis v2.109.0、Magic Tool v0.82.0（見那三邊的 worklog）。
 - 6：`DockTile`：有資料時小字寬度 `name_px × 1.6`、`resume_tip`（`on_enter`／`on_leave` 走主視窗的 `show_tip`）；`est_width` 本來就看小字的寬度，排版照算。
