@@ -142,5 +142,12 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout.decode("utf-8", "replace"))
 
 
+class TimingTest(unittest.TestCase):
+    def test_slowest_list(self):
+        import tests
+        self.assertEqual(tests._slowest({"test_a.T.one": 3.2, "test_b.T.two": 61.4, "test_c.T.x": 0.1}, 2), "最花時間的：two 61 秒、one 3 秒")
+        self.assertIs(unittest.TestCase.run, tests._timed_run)
+
+
 if __name__ == "__main__":
     unittest.main()

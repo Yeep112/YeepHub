@@ -3,6 +3,7 @@ import atexit
 import os
 import tempfile
 import time
+import unittest
 
 _DATA = tempfile.mkdtemp(prefix="yeephub-testdata-")
 os.environ["YEEPHUB_DATA"] = _DATA
@@ -21,6 +22,37 @@ os.environ.pop("YEEP_RECEIVE_BY", None)                              # 收更新
 from yeephub import fsutil  # noqa: E402  (要在設好資料夾之後才 import)
 
 atexit.register(fsutil.rmtree, _DATA)
+
+
+# 每個測試花多久（v0.47.0）：使用者電腦收更新比雲端 Windows 慢五倍，要看得到慢在哪。
+# 跑全部測試時最後印最花時間的 8 項；收更新視窗最後幾行會存下來（Yeep Hub 的 get_receive_tail 看得到）。
+_TIMES = {}
+_real_run = unittest.TestCase.run
+
+
+def _timed_run(self, result=None):
+    t0 = time.perf_counter()
+    try:
+        return _real_run(self, result)
+    finally:
+        _TIMES[self.id().replace("tests.", "", 1)] = time.perf_counter() - t0
+
+
+def _slowest(times, n=8):
+    top = sorted(times.items(), key=lambda kv: -kv[1])[:n]
+    return "最花時間的：" + "、".join(f"{k.split('.')[-1]} {v:.0f} 秒" for k, v in top)
+
+
+def _report_times():
+    if len(_TIMES) > 300:                                            # 只跑幾個測試時不用印
+        try:
+            print(_slowest(_TIMES), flush=True)
+        except (OSError, ValueError):
+            pass
+
+
+unittest.TestCase.run = _timed_run
+atexit.register(_report_times)
 
 
 # 收更新紀錄（yeep-core receivemark）只能讀寫暫存資料夾裡的（v0.23.1）：示範資料的開發資料夾是使用者電腦上真的 D:\\…，

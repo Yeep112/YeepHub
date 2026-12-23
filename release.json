@@ -1,14 +1,22 @@
 {
-  "version": "0.46.0",
+  "version": "0.47.0",
   "repo": "Yeep112/YeepHub",
   "branch": "main",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "notes": [
-    "Windows 免安裝版：下載一個檔、雙擊就開，不用先裝 Python；從裡面安裝的 LowTempAnalysis、Magic Tool、Daybook 也能直接打開（要的套件都帶著）。電腦上已經有 Anaconda 的照舊用自己的",
-    "網站多一頁「試兩週」，可以整頁傳給同學：先看示範、下載、講清楚限制、填完複製給你的回饋",
-    "Magic Tool、LowTempAnalysis、Inspectr、Notebook Launcher 的頁面也寫了適合誰、不適合誰"
+    "Daybook 的卡片換成新的畫面：一顆樣品的照片、待辦、日誌排在同一頁",
+    "擁有者：收 Yeep Hub 的更新時，最後會列出最花時間的測試（要找出為什麼在你電腦上要半小時）"
   ],
   "history": [
+    {
+      "version": "0.46.0",
+      "date": "2026-12-23",
+      "notes": [
+        "Windows 免安裝版：下載一個檔、雙擊就開，不用先裝 Python；從裡面安裝的 LowTempAnalysis、Magic Tool、Daybook 也能直接打開（要的套件都帶著）。電腦上已經有 Anaconda 的照舊用自己的",
+        "網站多一頁「試兩週」，可以整頁傳給同學：先看示範、下載、講清楚限制、填完複製給你的回饋",
+        "Magic Tool、LowTempAnalysis、Inspectr、Notebook Launcher 的頁面也寫了適合誰、不適合誰"
+      ]
+    },
     {
       "version": "0.45.0",
       "date": "2026-12-23",

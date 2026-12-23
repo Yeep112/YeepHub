@@ -70,7 +70,7 @@ def wait_http(url, seconds=60):
     return False
 
 
-def browser_shot(url, path, size=(1280, 800), wait_ms=2500, click=None):
+def browser_shot(url, path, size=(1280, 800), wait_ms=2500, click=None, hide=None):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         b = p.chromium.launch()
@@ -83,6 +83,8 @@ def browser_shot(url, path, size=(1280, 800), wait_ms=2500, click=None):
                 pg.wait_for_timeout(800)
             except Exception as e:
                 log("  （點不到", sel, e, "）")
+        if hide:                                     # 會蓋住畫面的提示（例如「已更新到 v…」）
+            pg.add_style_tag(content=f"{hide} {{ display: none !important }}")
         pg.screenshot(path=path)
         b.close()
 
@@ -190,7 +192,8 @@ def magpie():
 
 
 def daybook():
-    """Daybook 自己帶假資料（python -m daybook --demo-data，全部是編的）：寫進暫存 → 照平常開起來（不開視窗）→ 拍電腦和手機兩種寬度。"""
+    """現在卡片上的那張（v0.47.0）是示範的樣品頁（docs/index.html?demo#/tag/A012，1280×800），在 Claude 的環境拍：雲端 Windows 沒有好看的中文字型。
+    Daybook 自己帶假資料（python -m daybook --demo-data，全部是編的）：寫進暫存 → 照平常開起來（不開視窗）→ 拍電腦和手機兩種寬度。"""
     d = clone("Yeep112/Daybook")
     home = os.path.join(WORK, "daybook_home")
     extra = {"DAYBOOK_HOME": home, "YEEPHUB_STATUS_DIR": os.path.join(WORK, "daybook_status"),
@@ -209,7 +212,7 @@ def daybook():
         got = []
         for i, size in enumerate(((1280, 800), (390, 844))):
             f = os.path.join(WORK, f"daybook{i}.png")
-            browser_shot(url, f, size=size, wait_ms=1500)
+            browser_shot(url, f, size=size, wait_ms=1500, hide="#toast")
             got.append(f)
         return got
     finally:
