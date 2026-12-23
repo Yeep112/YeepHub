@@ -64,8 +64,12 @@ jobs:
         run: python -m pip install pillow
 
       - name: 全部測試（含視窗排版自我測試：3 種大小 × 100%／125%／150%）
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && matrix.python != '3.9'
         run: python -m unittest discover -s tests -t . -v
+
+      - name: 全部測試（分幾組同時跑，和收更新一樣；v0.47.0）
+        if: runner.os == 'Windows' && matrix.python == '3.9'
+        run: python tools/run_tests.py --workers 4
 
       - name: 全部測試（Linux 用虛擬螢幕）
         if: runner.os == 'Linux'

@@ -133,7 +133,10 @@ class Git:
 
 def run_tests(root):
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", YEEPHUB_TEST_NO_NETWORK="1")
-    p = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."], cwd=root, env=env)
+    fast = os.path.join(str(root), "tools", "run_tests.py")        # v0.47.0：分幾組同時跑（使用者電腦一個一個跑要 25～38 分鐘）
+    cmd = [sys.executable, fast] if os.path.isfile(fast) else \
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."]
+    p = subprocess.run(cmd, cwd=root, env=env)
     return p.returncode == 0
 
 
