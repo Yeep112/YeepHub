@@ -174,14 +174,18 @@ class CardTest(unittest.TestCase):
 
     def test_short_card_is_not_stretched_next_to_a_tall_one(self):
         win = self.win
-        if win.columns() < 2:
-            self.skipTest("這個螢幕只排得下一欄")
         self.gui._pump(self.root, 3)
-        rows = {}
-        for aid, card in win.cards.items():
+        # 不靠視窗剛好排成幾欄（雲端 Linux 有時還是一欄）：挑同一個分組裡的兩張卡片，自己把它們放在同一列
+        groups = {}
+        for card in win.cards.values():
             if card.winfo_manager() == "grid":
-                rows.setdefault((str(card.master), int(card.grid_info()["row"])), []).append(card)
-        row = sorted(next(cards for cards in rows.values() if len(cards) >= 2), key=lambda c: -c.winfo_reqheight())
+                groups.setdefault(str(card.master), []).append(card)
+        two = next((cards[:2] for cards in groups.values() if len(cards) >= 2), None)
+        self.assertIsNotNone(two, "示範資料裡要有一個分組有兩個以上的軟體")
+        two[0].grid_configure(row=90, column=0)
+        two[1].grid_configure(row=90, column=1)
+        self.root.update_idletasks()
+        row = sorted(two, key=lambda c: -c.winfo_reqheight())
         a, b = row[0], row[1]                                      # a 是這一列最高的
         # 字型、螢幕不同時卡片本來差多少不一定（雲端 Linux 就沒有「剛好差不多高」的一列）：把門檻設成「現在的差距再多一點」
         gap = a.winfo_reqheight() - b.winfo_reqheight()
