@@ -4,7 +4,7 @@
   python tools/make_portable.py [--out dist]                        做 dist/YeepHub-Windows.zip
   python tools/make_portable.py --check dist/YeepHub-Windows.zip    （Windows）解開來，當作電腦沒有 Python，真的打開那些軟體
 
-python.org 官方的 Python 原封不動（比對 SHA-256，雲端另外驗數位簽章），套件用 portable-packages.txt 固定的版本和指紋。
+python.org 官方的 Python（比對 SHA-256，雲端另外驗數位簽章；只拿掉 DROP 那幾個沒簽章、用不到的檔），套件用 portable-packages.txt 固定的版本和指紋。
 不打包成自己的 .exe：官方 python.exe 有簽章，自己做的沒有，反而容易被 Windows 擋。
 只有做安裝檔的時候（雲端）會下載；使用者那邊不會跑這支。
 """
@@ -31,6 +31,7 @@ PACKAGES = ROOT / "tools" / "portable-packages.txt"
 NAME = "YeepHub-Windows.zip"
 KEEP = ("yeephub", "docs", "assets", "YeepHub.pyw", "release.json", "yeep.json", "README.md", "LICENSE", "安裝捷徑.bat", "tools/shortcut.py", "tools/set_app_id.ps1")
 SKIP = ("docs/worklog.md", "docs/rules.md", "docs/rules-archive.md", "docs/交接.md")
+DROP = re.compile(r"(^|/)(tix\d+\.dll|[^/]*nmakehlp\.exe)$|(^|/)tix[\d.]+/", re.I)      # 官方 zip 裡沒有簽章、也用不到的（Tix、編譯用的小工具）
 FIRST = """Yeep Hub v{version}（Windows 免安裝版）
 
 1. 把整個 YeepHub 資料夾放到你想放的地方（例如 D:\\YeepHub）。不要直接在壓縮檔裡面打開。
@@ -94,8 +95,9 @@ def build(python_zip: bytes, packages, out, root=ROOT) -> Path:
     try:
         with zipfile.ZipFile(base) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for info in src.infolist():
-                if not info.is_dir():
-                    z.writestr("YeepHub/python/" + info.filename.replace("\\", "/"), src.read(info))
+                rel = info.filename.replace("\\", "/")
+                if not info.is_dir() and not DROP.search(rel):
+                    z.writestr("YeepHub/python/" + rel, src.read(info))
             for f in sorted(packages.rglob("*")):
                 rel = f.relative_to(packages).as_posix()
                 if f.is_file() and wanted(rel):

@@ -32,6 +32,8 @@ class PackageTest(Tmp):
         with zipfile.ZipFile(buf, "w") as z:
             z.writestr("pythonw.exe", b"MZ")
             z.writestr("Lib/os.py", b"")
+            for junk in ("DLLs/tix84.dll", "tcl/nmake/x86_64-w64-mingw32-nmakehlp.exe", "tcl/tix8.4.3/Tix.tcl"):
+                z.writestr(junk, b"")
         pk = os.path.join(self.tmp, "pk")
         for rel in ("numpy/__init__.py", "numpy/_core/tests/test_x.py", "numpy/testing/__init__.py", "bin/f2py.exe", "numpy-1.dist-info/LICENSE.txt"):
             p = os.path.join(pk, *rel.split("/"))
@@ -44,7 +46,7 @@ class PackageTest(Tmp):
             for want in ("YeepHub/YeepHub.bat", "YeepHub/YeepHub.pyw", "YeepHub/python/pythonw.exe", "YeepHub/python/Lib/os.py", site + "numpy/__init__.py", site + "numpy/testing/__init__.py",
                          site + "numpy-1.dist-info/LICENSE.txt", "YeepHub/yeephub/gui.py", "YeepHub/docs/apps.json", "YeepHub/tools/shortcut.py", "YeepHub/tools/set_app_id.ps1", "YeepHub/請先看這裡.txt"):
                 self.assertIn(want, names)
-            for bad in ("YeepHub/tests/", "收更新", "worklog", "CLAUDE", "交接", "__pycache__", "/tests/test_x", "f2py", "receive.py"):
+            for bad in ("YeepHub/tests/", "收更新", "worklog", "CLAUDE", "交接", "__pycache__", "/tests/test_x", "f2py", "receive.py", "nmakehlp", "tix8"):
                 self.assertFalse([n for n in names if bad in n and "yeephub/" not in n], bad)
             self.assertEqual(z.read("YeepHub/YeepHub.bat"), read("開啟 Yeep Hub.bat", "rb"))
         self.assertEqual(os.listdir(out), [mp.NAME])
