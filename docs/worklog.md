@@ -28,6 +28,8 @@
 - 3：`Hub.default_install_folder`、`Card.on_install_default`；「安裝到別的資料夾…」搬到「⋯ 更多」。
 - 測試：`tests/test_local_updates.py`（9 個：格式、沒同意不查、更新＋keep＋還原、沒有 SHA-256、被換過的檔、換 repo 要再問、開發資料夾、AI 沒有工具、卡片）、`tests/test_cards_open.py` 加兩個。
 - **沒驗證到的**：沒有拿真的 GitHub repo 跑過一次完整的下載安裝（測試用的是假的 GitHub）；Mac 的 .app 裡的 yeep.json 先不支援更新。
+- 雲端第一次推（3af55ed）Linux 沒過一個測試：`test_short_card_is_not_stretched_next_to_a_tall_one` 要找「本來差不多高的一列」，擁有者卡片多一行位置之後雲端 Linux 的字型下找不到。
+  測試改成自己把門檻設成「現在的差距再多一點」，不靠示範資料剛好長怎樣（1920、1024、800 寬的虛擬螢幕都過）。程式沒改。
 - 接在還沒收的 v0.41.0 後面（收一次就是 v0.42.0）。
 
 ## v0.41.0（2026-12-23）— 開發資料夾只有原始碼時從裝好的那一份開；矮的卡片不被拉長｜狀態：已推 pending

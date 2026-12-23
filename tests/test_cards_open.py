@@ -177,14 +177,16 @@ class CardTest(unittest.TestCase):
         if win.columns() < 2:
             self.skipTest("這個螢幕只排得下一欄")
         self.gui._pump(self.root, 3)
-        before = win.even_rows()
         rows = {}
         for aid, card in win.cards.items():
             if card.winfo_manager() == "grid":
                 rows.setdefault((str(card.master), int(card.grid_info()["row"])), []).append(card)
-        row = next(cards for cards in rows.values()
-                   if len(cards) >= 2 and not {c.app["id"] for c in cards[:2]} & before)      # 本來差不多高的一列
-        a, b = row[0], row[1]
+        row = sorted(next(cards for cards in rows.values() if len(cards) >= 2), key=lambda c: -c.winfo_reqheight())
+        a, b = row[0], row[1]                                      # a 是這一列最高的
+        # 字型、螢幕不同時卡片本來差多少不一定（雲端 Linux 就沒有「剛好差不多高」的一列）：把門檻設成「現在的差距再多一點」
+        gap = a.winfo_reqheight() - b.winfo_reqheight()
+        win.ROW_SLACK = int((gap + 60) / win.ui_scale()) + 1
+        self.assertNotIn(b.app["id"], win.even_rows())
         for i in range(30):                                        # 讓 a 變得很高（像字很多的卡片）
             tk.Label(a.body, text=f"第 {i} 行").grid(row=100 + i, column=0, sticky="w")
         self.root.update_idletasks()
