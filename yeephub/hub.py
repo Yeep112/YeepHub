@@ -638,10 +638,37 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             cands.insert(0, own["clone"])
         if app.get("role") == "hub":
             cands.insert(0, config.ROOT)
-        for d in cands:
-            if installer.looks_installed(app, d):
+        found = [d for d in cands if installer.looks_installed(app, d)]
+        for d in found:                      # v0.41.0：有啟動檔的優先。Inspectr／Notebook Launcher 的開發資料夾只有原始碼，
+            if self._has_launch(app, d):     # 發佈版（exe）裝在別的地方時，卡片要用打得開的那一份；收更新照舊用開發資料夾（owners）
+                return d
+        return found[0] if found else None
+
+    def _has_launch(self, app, folder):
+        return bool(folder) and bool(procs.find_launch(folder, app["install"].get("launch", []))[0])
+
+    def launch_folder(self, app):
+        """從哪個資料夾打開（v0.41.0）：卡片的資料夾有啟動檔就是它；沒有（例如選的是只有原始碼的開發資料夾）就找
+        Yeep Hub 上次裝的位置和平常裝的位置。都沒有 → None（卡片的「開啟」灰掉、寫原因，不會按了才說打不開）。"""
+        folder = self.folder(app)
+        if self._has_launch(app, folder):
+            return folder
+        rec = self.store.section("installed").get(app["id"]) or {}
+        for d in [rec.get("folder")] + [config.expand(x) for x in app["install"].get("default_dirs", [])]:
+            if d and d != folder and self._has_launch(app, d):
                 return d
         return None
+
+    def open_note(self, app):
+        """打不開的原因（給灰掉的「開啟」用）；打得開回傳空字串。"""
+        if self.launch_folder(app):
+            return ""
+        folder = self.folder(app)
+        names = "、".join(app["install"].get("launch", []))
+        if folder and installer.is_dev_folder(folder):
+            return (f"{self.display_folder(folder)} 是開發資料夾，裡面只有原始碼、沒有啟動檔（{names}）。"
+                    "按「安裝到…」裝一份發佈版就能開；收更新照舊用這個開發資料夾")
+        return f"在 {self.display_folder(folder)} 找不到啟動檔（{names}）" if folder else "這台電腦還沒安裝"
 
     def set_folder(self, app_id, path):
         self.store.section("dirs")[app_id] = os.path.abspath(path)
@@ -718,6 +745,8 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         dl = (pub or {}).get("download") or {}
         v["website_only"] = dl.get("kind") == "website"
         v["update"] = bool(latest and sources.newer(latest, cur) and v["is_installed"])
+        v["open_note"] = self.open_note(app) if v["is_installed"] and app.get("role") != "hub" else ""   # v0.41.0
+        v["can_open"] = v["is_installed"] and not v["open_note"]
         v["paused_until"] = self.paused_until(aid)
         v["queued"] = self.queued(aid) if self.owners.get(aid) else None
         v["local"] = bool(app.get("local"))
@@ -800,9 +829,11 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
     def open(self, app_id, opener=None, popen=None):
         """在背景打開（不跳黑色視窗）。回傳 {used, proc, log}；proc 給畫面看它是不是一開就失敗。"""
         app = self.app(app_id)
-        folder = self.folder(app)
-        if not folder:
+        if not self.folder(app):
             raise HubError("還沒有安裝，或還沒選它在哪個資料夾")
+        folder = self.launch_folder(app)
+        if not folder:
+            raise HubError(self.open_note(app))
         log = self.log_path(app_id)
         args = procs.split_args(self.launch_args(app_id))
         used, proc = procs.launch(folder, app["install"].get("launch", []), opener=opener, log_path=log,
@@ -852,7 +883,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
     def open_visible(self, app_id):
         """開不起來時：用看得到的視窗再開一次，才看得到錯誤。"""
         app = self.app(app_id)
-        folder = self.folder(app)
+        folder = self.launch_folder(app) or self.folder(app)
         if not folder:
             raise HubError("還沒有選它在哪個資料夾")
         return procs.launch_visible(folder, app["install"].get("launch", []))

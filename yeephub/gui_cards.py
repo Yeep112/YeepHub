@@ -254,6 +254,9 @@ class Card(tk.Frame):
             w.configure(wraplength=max(100, width - 2 * x - 12))
         for fl in [self.chips, self.actions] + [w for w in _descendants(self.body) if isinstance(w, Flow)]:
             fl.reflow()
+        q = getattr(self.win, "queue_even_rows", None)
+        if q is not None:
+            q()                         # 高度可能變了：同一列要不要拉成一樣高重新看一次（v0.41.0）
 
     # ---- 內容 ----
     def chip(self, text, tone="muted"):
@@ -638,7 +641,10 @@ class Card(tk.Frame):
                 self.open_btn.off("正在忙：等這個動作做完")
             elif not v["is_installed"]:
                 self.open_btn.off("這台電腦還沒安裝")
-            if not lst and not v["is_installed"] and not v["website_only"]:
+            elif not v.get("can_open", True):                 # v0.41.0：打不開就先灰掉、寫原因，不要按了才說
+                self.open_btn.off(v.get("open_note") or "找不到啟動檔")
+            need_copy = bool(v["is_installed"] and v.get("dev_folder") and not v.get("can_open", True))   # 開發資料夾只有原始碼：可以另外裝一份發佈版
+            if not lst and (not v["is_installed"] or need_copy) and not v["website_only"]:
                 b = self.actions.add(Btn(self.actions, self.win, "安裝到…", command=self.on_install_new,
                                          kind="primary" if main == "install" else "secondary"))
                 if not pub:

@@ -202,9 +202,10 @@ class HealthOps:
             if not v["is_installed"]:
                 continue
             folder = v["folder"]
-            if not procs.find_launch(folder, app["install"].get("launch", []))[0]:
+            if not self.launch_folder(app):
                 out.append({"app": aid, "name": app["name"], "level": "bad", "fix": "folder",
-                            "text": "找不到啟動檔，打不開"})
+                            "text": ("開發資料夾裡只有原始碼，沒有啟動檔：按卡片上的「安裝到…」裝一份發佈版"
+                                     if v.get("dev_folder") else "找不到啟動檔，打不開")})
             rec = self.store.section("opens").get(aid) or {}
             if rec.get("fail"):
                 out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "log",

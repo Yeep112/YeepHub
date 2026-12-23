@@ -347,6 +347,40 @@ class LayoutMixin:
         if abs(self.scroll.canvas.winfo_width() - getattr(self, "_dock_w", 0)) > 40:
             self.draw_dock()            # 視窗寬度變很多：上面幾列的名字重新截、標題改放左邊或上面
 
+    ROW_SLACK = 120      # 同一列的卡片：矮的比最高的矮超過這麼多（× 螢幕縮放）就不拉長
+
+    def queue_even_rows(self):
+        """排一次 even_rows（好幾張卡片同時改也只做一次；關視窗時跟著取消）。"""
+        if getattr(self, "_even_job", False) or getattr(self, "_closed", False) or not hasattr(self, "_later_jobs"):
+            return
+        self._even_job = True
+        self._later(30, self.even_rows)
+
+    def even_rows(self):
+        """同一列的卡片一樣高，按鈕才對得齊；但矮的那張比最高的矮太多時不拉長（v0.41.0，使用者 2026-12-23 的截圖：
+        隔壁卡片字很多，這張中間空了一大片），照自己的高度靠上放。回傳照自己高度放的卡片 id。"""
+        self._even_job = False
+        rows = {}
+        for aid, card in self.cards.items():
+            try:
+                if card.winfo_manager() != "grid":
+                    continue
+                info = card.grid_info()
+                rows.setdefault((str(card.master), int(info["row"])), []).append((aid, card, info))
+            except (tk.TclError, KeyError, ValueError):
+                continue
+        slack = int(self.ROW_SLACK * self.ui_scale())
+        short = set()
+        for items in rows.values():
+            top = max(card.winfo_reqheight() for _a, card, _i in items)
+            for aid, card, info in items:
+                want = "nsew" if top - card.winfo_reqheight() <= slack else "new"
+                if want == "new":
+                    short.add(aid)
+                if set(str(info.get("sticky", ""))) != set(want):
+                    card.grid_configure(sticky=want)
+        return short
+
     def columns(self):
         width = self.scroll.canvas.winfo_width()
         if width <= 1:
@@ -541,6 +575,7 @@ class LayoutMixin:
             if aid not in visible:
                 card.grid_remove()
         self._shown = {aid for g, _l, apps in groups if g not in closed for aid in (a["id"] for a in apps)}
+        self.queue_even_rows()
         if groups:
             self.empty.grid_remove()
         else:

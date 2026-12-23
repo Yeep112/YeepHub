@@ -18,7 +18,18 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
-## v0.40.0（2026-12-23）— 回報問題、交接文件、hub.py 拆四個檔、規則收成 30 條原則｜狀態：已推 pending
+## v0.41.0（2026-12-23）— 開發資料夾只有原始碼時從裝好的那一份開；矮的卡片不被拉長｜狀態：已推 pending
+
+- 使用者 14:33 只貼一張截圖（沒有字）：Inspectr、Notebook Launcher 兩張卡片下面紅字「打不開：在 D:\inspectr-launcher 找不到啟動檔（Inspectr.exe、Inspectr.app）」，
+  卡片中間空了一大片。我當成這兩件事來修。
+- 原因 1：`Hub.folder()` 把擁有者的開發資料夾排第一個，launcher 的開發資料夾有 `inspectr_launcher.py`（版本看得到＝「裝了」）但沒有 exe。
+  改：`folder()` 有啟動檔的優先、`launch_folder()`、`open_note()`、`view` 的 `can_open`；`open()`／`open_visible()` 用 `launch_folder`；體檢的字；卡片 `need_copy`。
+  查過 launcher 的原始碼：`Inspectr.exe` 是用對的那個環境的 pythonw 去跑 `.py`、在同一個 Python 裡 import plottr，所以**不能**改成用 Yeep Hub 的 Python 直接跑 `.py`。
+- 原因 2：同一列一樣高（v0.15.0 起），隔壁卡片字多就空一大片。`even_rows`（docs/rules.md 第 83 條）。
+- **不確定的地方**：使用者電腦上有沒有另外裝發佈版的 Inspectr（`%LOCALAPPDATA%\Programs\Inspectr`）我看不到。有 → 收完卡片直接打得開；沒有 → 「開啟」灰掉，要按一次「安裝到…」。
+- 測試 `tests/test_cards_open.py`（7 個）。改的檔：`yeephub/hub.py`、`hub_health.py`、`gui_cards.py`、`gui_win_layout.py`、`docs/rules.md`、README、`release.json`。
+
+## v0.40.0（2026-12-23）— 回報問題、交接文件、hub.py 拆四個檔、規則收成 30 條原則｜狀態：已收、已發佈
 
 - 使用者 11:55 要我「當成想收購這個軟體的專業團隊」審視；我的結論是現在不會買（沒有外部使用者、只服務自己的六個軟體、功能長太快、單人風險、兩個檔太大），
   11:57「那就代表有進步空間，繼續更新吧」。這版做我這邊做得了的四項；「找 3～5 個同事真的裝起來用」是使用者的事。

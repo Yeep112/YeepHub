@@ -74,6 +74,11 @@
     （`preflight` → 沒開著 `hub.update`；開著 `stage`＋`set_install_on_close`＋`start_close_watch`；看不出來 `stage`，下次從 Yeep Hub 打開時裝）；**不會替你關掉軟體**、開發資料夾和正在忙的不動、失敗就跳「點這裡再試一次」。
     間隔 `ui.quick_every`（`QUICK_CHOICES` 60／120／300 秒，看不懂的用 120）、`quick_interval(battery)`：用電池 2 倍、至少 `QUICK_BATTERY_MIN_S`（300）；`power.on_battery()`（ctypes `GetSystemPowerStatus`，Windows 以外 None＝當作插著電）每次排下一輪時看一次。
     「⋯」裡只有說明、按不了的一行寫成 `(文字, None)`（`_fill_menu` 灰掉）。網站：`isFresh(info, now)`（Release 用 `released_at` 的時間算 24 小時；只有日期的算今天、昨天），`renderCard` 加 `🆕`；`sw.js` CACHE 往上加。
+83. **從哪裡打開**（v0.41.0，使用者 2026-12-23 截圖：Inspectr、Notebook Launcher「打不開：找不到啟動檔」）：launcher 的開發資料夾只有原始碼，exe 是發佈時才打包的。
+    `Hub.folder()`：幾個「裝了」的位置裡有啟動檔的優先；`Hub.launch_folder()`：卡片的資料夾沒有啟動檔時找 Yeep Hub 上次裝的位置和 `default_dirs`；
+    `Hub.open_note()`／`view` 的 `can_open`、`open_note`：打不開就先灰掉「開啟」、寫原因，並給「安裝到…」（`Card` 的 `need_copy`）。**不要用 Yeep Hub 自己的 Python 去跑原始碼**（那個環境不一定有 plottr／Jupyter）。
+    收更新一律用 `owners[...]["clone"]`，和卡片的資料夾無關。
+    同一列的卡片（`LayoutMixin.even_rows`／`queue_even_rows`，`ROW_SLACK` = 120 × 縮放）：矮太多的 `sticky="new"`、其他 `nsew`；`Card.fit` 和 `layout` 最後各排一次（一次 `_later`，不輪詢）。
 
 ### 收更新（擁有者的電腦）
 
