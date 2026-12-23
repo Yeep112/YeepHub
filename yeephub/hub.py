@@ -114,6 +114,28 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
                 app["published"] = {"kind": "github_release", "assets": dict(app["update_from"]["assets"])}
                 app["local_updates"] = True
 
+    # ---- 新加入清單的軟體（v0.44.0） ----
+    NEW_APP_DAYS = 14
+
+    def is_new_app(self, app, now=None):
+        """兩週內加進清單（apps.json 的 added）、你還沒從 Yeep Hub 開過 → 卡片標「新加入」。"""
+        day = config.parse_day(app.get("added"))
+        if day is None or app.get("local"):
+            return False
+        now = time.time() if now is None else now
+        return -86400 <= now - day < self.NEW_APP_DAYS * 86400 and not self.last_opened(app["id"])
+
+    def new_apps_untold(self, now=None):
+        """還沒跟你說過的新軟體 → [(id, 名字, 一句話)]；說過就記著（每個只說一次）。"""
+        told = self.store.section("new_apps")
+        out = [(a["id"], a["name"], a.get("tagline", "")) for a in self.apps(include_hub=False)
+               if self.is_new_app(a, now) and a["id"] not in told]
+        for aid, _n, _t in out:
+            told[aid] = time.time() if now is None else now
+        if out:
+            self.store.save()
+        return out
+
     # ---- 自己加的軟體從 GitHub Release 更新（v0.42.0；docs/rules.md 第 84 條） ----
     def local_update_ok(self, app):
         """使用者同意過「這個軟體從這個 repo 更新」嗎。記的是 repo：yeep.json 換了 repo 就不算，要再問一次。"""
@@ -809,6 +831,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         v["paused_until"] = self.paused_until(aid)
         v["queued"] = self.queued(aid) if self.owners.get(aid) else None
         v["local"] = bool(app.get("local"))
+        v["new_app"] = self.is_new_app(app)            # v0.44.0
         v["local_updates"] = bool(app.get("local_updates"))            # v0.42.0：自己加的軟體，同意過從 GitHub Release 更新
         v["update_offer"] = self.local_update_offer(app)
         v["data"] = self.card_data(app)

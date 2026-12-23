@@ -87,6 +87,10 @@
     不要放寬成「任意網址」「任意分支的 zip」或「沒有 SHA-256 也裝」。
     同一版其他：擁有者的卡片打開的那一份和收更新的資料夾不一樣時兩個都寫（「打開用：…／收更新用：…」）；`Hub.default_install_folder`＋`Card.on_install_default`（「安裝發佈版」一鍵裝到 `default_dirs` 裡第一個
     不是開發資料夾、而且是空的／還不存在／本來就裝著它的位置；沒有才讓使用者選）。
+85. **v0.44.0**：加新軟體用 `tools/add_app.py`（讀 yeep.json → apps.json 加在最後、圖示、交接.md、名單；預設只印，`--write` 才寫；收更新程式像會問問題就先寫 `receive_asks`）。測試裡的軟體數量照清單算，不要再寫死。
+    `tools/check_receive.py --state`（`receivecheck.parse_pc`／`with_pc`）：同一版在使用者電腦收失敗過 → ✗；`Hub.receive_check` 也看 `receive_fail`＋`FAIL_BLOCKS`，和卡片同一個說法。
+    「新加入」：apps.json 的 `added`（日期）兩週內、還沒開過（`Hub.is_new_app`、`new_apps_untold`、`HubWindow.tell_new_apps`；網站 `isNewApp`）。`demo.make` 會拿掉 `added`，截圖和測試不跟著日期變。
+    `installer.is_preserved`：`preserve`／`keep` 可以是子資料夾裡的檔（以前只比最上層的名字，寫了 `config/my.json` 還是會被蓋掉）。
 
 ### 收更新（擁有者的電腦）
 
@@ -126,7 +130,7 @@
 45. **收更新沒發佈的原因**（v0.10.0，`yeephub/receivelog.py`、`yeephub/console_tail.ps1`）：Windows 上收更新那一行 cmd 在 `call "<bat>"` 後面、停下來之前多跑一次
     `console_tail.ps1`（同一個視窗的 PowerShell 讀畫面最後幾十行，存到 `logs/receive-<id>.txt`）。**bat 本身還是不帶參數**（第 12 條），雙擊資料夾的 bat 也不受影響；
     ps1 只能放 ASCII（PowerShell 5 讀沒有 BOM 的檔用系統編碼）、出錯一律吞掉。`receivelog.diagnose` 用關鍵字分類（`REASONS`），給白話原因、下一步；
-    各軟體的收更新改了訊息寫法時，在 `REASONS` 加關鍵字、在 `tests/test_v0100.py` 的 `DiagnoseTest.CASES` 加一行。卡片：原因、下一步、「再收一次」「看紀錄」；
+    各軟體的收更新改了訊息寫法時，在 `REASONS` 加關鍵字、在 `tests/test_receive_reason.py` 的 `DiagnoseTest.CASES` 加一行。卡片：原因、下一步、「再收一次」「看紀錄」；
     AI：`get_receive_log` 有 reason／next_step，`get_receive_tail` 只讀。Claude 推了新的一版，舊的原因就不顯示（`Hub.receive_fail` 比版本）。
 50. **資料夾雙擊收的那次也有原因**（yeep-core 1.5.0 receivemark `finish(tail=)`）：`Hub._folder_mark`、`receive_fail`（比 Yeep Hub 自己收的那次新就用它）、`receive_tail`、`receive_news` 的文字。
     各軟體的收更新程式結束時把印出來的最後幾行傳給 `RM.finish(..., tail=)`（Yeep Hub 自己的 `tools/receive.py` 已接；LowTempAnalysis、Magic Tool 跟著做，Magpie、launcher 之後）。

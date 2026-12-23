@@ -184,6 +184,15 @@
     return now - day >= -3600000 && now - day < 2 * FRESH_MS;
   }
 
+  // 兩週內加進清單的軟體（v0.44.0；apps.json 的 added，和桌面版一樣）
+  var NEW_APP_DAYS = 14;
+  function isNewApp(app, now) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((app || {}).added || ""));
+    if (!m) return false;
+    var age = (now || Date.now()) - new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+    return age >= -86400000 && age < NEW_APP_DAYS * 86400000;
+  }
+
   function renderCard(app, info, opts) {
     opts = opts || {};
     var h = [];
@@ -192,7 +201,8 @@
     var icon = assetUrl(app.icon);
     h.push('<div class="card-head">' + (icon ? '<img class="icon" src="' + esc(icon) + '" alt="" loading="lazy">'
       : '<div class="icon" aria-hidden="true">' + esc(app.name.charAt(0)) + "</div>"));
-    h.push("<div><h2>" + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") + "</h2>");
+    h.push("<div><h2>" + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") +
+      (isNewApp(app, opts.now) ? '<span class="badge new">新加入</span>' : "") + "</h2>");
     h.push('<p class="note">' + esc(app.tagline || "") + "</p></div></div>");
     var shot = assetUrl(app.screenshot);
     if (shot) h.push('<img class="shot" src="' + esc(shot) + '"' + shotSrcset(shot, app.screenshot_hd) + ' alt="' +
@@ -382,6 +392,9 @@
     return out;
   }
 
+  var UPDATE_EXAMPLE = { yeep: 1, id: "sample-tool", name: "樣品工具", launch: ["run.bat"], repo: "Owner/Repo",
+    version: { file: "release.json", json: "version" },
+    release: { windows: "Tool-windows.zip", mac: "Tool-macos.zip" }, keep: ["settings.json", "data"] };
   var STATUS_EXAMPLE = { updated: "2026-12-14T09:30:00",
     items: [{ label: "本月支出", value: "NT$12,340" }, { label: "預算剩", value: "32%", tone: "warn" }],
     line: "最近一次分析：P038_RT.db（1D）", context: { sample: "P038" } };
@@ -410,6 +423,14 @@
              version: { file: "release.json", json: "version" },
              actions: [{ label: "使用說明", open: "docs/說明.pdf" }] }),
       "</section>",
+      "<section class=\"card\"><h2>讓 Yeep Hub 幫它更新（可省略）</h2><p class=\"note\">yeep.json 再多寫這幾樣，" +
+        "使用者就可以在卡片上按「允許從 GitHub 更新…」：</p>",
+      code(UPDATE_EXAMPLE),
+      "<ul><li><b>repo、version</b>：一定要有。Release 的 tag 就是版本號（<code>v1.2.0</code>），要和 zip 裡 version 指的那個檔一樣。</li>",
+      "<li><b>release</b>：每個系統在 GitHub Release 裡的 zip 檔名。只看最新的正式 Release（草稿、pre-release 不算）。</li>",
+      "<li><b>keep</b>：更新時不動的檔案、資料夾（使用者的設定和資料）。<b>沒寫進來的，只要 zip 裡有同名的檔就會被蓋掉。</b></li></ul>",
+      "<p class=\"note\">下載後會比對 GitHub 給的 SHA-256，不一樣就不裝；上一版留著可以還原；不會自動更新，一定是使用者按「更新」。" +
+        "有 .git 的資料夾（開發資料夾）不更新。Mac 的 .app 裡的 yeep.json 還不支援。</p></section>",
       "<section class=\"card\"><h2>即時數據</h2><p class=\"note\">最多 6 個 items；tone 可以是 good、warn、bad、info；" +
         "context 給外掛按鈕的 {sample} 用。7 天沒更新的會標「舊資料」。</p>", code(STATUS_EXAMPLE), "</section>",
       "<section class=\"card\"><h2>外掛</h2><p class=\"note\">放在 Yeep Hub 資料夾的 plugins\\。open 要寫完整路徑；" +
@@ -542,8 +563,8 @@
               normalizeReleaseJson: normalizeReleaseJson, normalizeReleases: normalizeReleases,
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
-              startConnect: startConnect, shotSrcset: shotSrcset, pendingSource: pendingSource,
-              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall };
+              startConnect: startConnect, UPDATE_EXAMPLE: UPDATE_EXAMPLE, shotSrcset: shotSrcset, pendingSource: pendingSource,
+              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

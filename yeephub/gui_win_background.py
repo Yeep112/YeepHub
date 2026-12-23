@@ -34,6 +34,7 @@ class BackgroundMixin:
             self._later(300, lambda: self.root.attributes("-topmost", False))
             self.root.focus_force()
             self._later(600, self.tell_auto_updated)       # 你不在的時候自動更新了什麼（v0.34.0）
+            self._later(900, self.tell_new_apps)           # 清單多了什麼軟體（v0.44.0）
             self._later(700, self.maybe_welcome)           # 開機那次藏在背景：第一次叫出來才帶你做（v0.35.0）
             return True
         except tk.TclError:
@@ -52,6 +53,17 @@ class BackgroundMixin:
             self.show_flash("已自動更新：" + "、".join(f"{n} v{v}" for _a, n, v, _x in done) + "（卡片上有這版改了什麼）",
                             secs=10, force=True)
         return done
+
+    def tell_new_apps(self):
+        """清單多了新的軟體（v0.44.0）：動態島說一次它是做什麼的。第一次使用（引導會列全部軟體）只記下來、不說。"""
+        if self._closed or self.hidden():
+            return []
+        got = self.hub.new_apps_untold()
+        if got and not self.should_welcome():
+            name, line = got[0][1], got[0][2]
+            more = f"（另外還有 {len(got) - 1} 個）" if len(got) > 1 else ""
+            self.show_flash(f"清單多了新軟體：{name}　{line}{more}", secs=10, force=True)
+        return got
 
     def tray_ok(self):
         return bool(self.tray is not None and self.tray.ok)

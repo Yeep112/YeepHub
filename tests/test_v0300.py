@@ -73,7 +73,7 @@ class GuiTest(unittest.TestCase):
         del k
 
     def test_tray_quiet_and_no_news_while_focused(self):
-        from tests.test_v0110 import FakeTray
+        from tests.helpers import FakeTray
         win = self.win
         win.tray = FakeTray()
         win.on_tray("quiet")

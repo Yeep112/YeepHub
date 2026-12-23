@@ -167,3 +167,18 @@ def isolate_marks(hub, root, keep=None):
     for aid, info in list(hub.owners.items()):
         if info and aid != keep:
             hub.owners[aid] = dict(info, clone=_os.path.join(root, "not-here", aid))
+
+
+class FakeTray:
+    """假的右下角圖示：通知記在 notes（v0.44.0 從 test_v0110.py 搬來，好幾個測試檔共用）。"""
+    ok = True
+
+    def __init__(self):
+        self.notes = []
+
+    def notify(self, title, text):
+        self.notes.append((title, text))
+        return True
+
+    def stop(self):
+        self.ok = False

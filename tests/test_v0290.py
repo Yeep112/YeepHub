@@ -115,7 +115,7 @@ except Exception:  # noqa: BLE001
 @unittest.skipUnless(HAVE_TK, "沒有 tkinter")
 class GuiTest(unittest.TestCase):
     def test_many_news_one_short_notification_and_copy(self):
-        from tests.test_v0110 import FakeTray
+        from tests.helpers import FakeTray
         from yeephub import gui
         hub, d = demo.make(owner_mode=True)
         self.addCleanup(demo.cleanup, d)

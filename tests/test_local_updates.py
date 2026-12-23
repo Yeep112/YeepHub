@@ -116,6 +116,29 @@ class LocalUpdateTest(unittest.TestCase):
         self.assertEqual(hub.installed_version(hub.app("sample-tool")), "1.0.0")
         self.assertTrue(any(e.get("kind") == "local_updates" for e in hub.events()))
 
+    def test_keep_inside_a_folder_is_kept(self):
+        """v0.44.0：keep 可以寫子資料夾裡的檔。v0.42.0 只比最上層的名字，寫 config/my.json 也會被 zip 裡同名的檔蓋掉。"""
+        man = manifest(keep=["config/my.json", "Data"])
+        new = dict(files("1.1.0", man), **{"config/my.json": "新的預設", "config/other.json": "新", "data/a.txt": "新的預設"})
+        write(os.path.join(self.folder, "yeep.json"), json.dumps(man, ensure_ascii=False))
+        write(os.path.join(self.folder, "config", "my.json"), "我的設定")
+        write(os.path.join(self.folder, "config", "other.json"), "舊")
+        data = zip_bytes(new, top="SampleTool")
+        net = github(man=man)
+        asset = net.releases_[REPO][0]["assets"][0]
+        asset["digest"], asset["size"], net.files[URL] = "sha256:" + hashlib.sha256(data).hexdigest(), len(data), data
+        hub = self.hub(net)
+        hub.allow_local_updates("sample-tool")
+        hub.refresh(auto=False)
+        hub.update("sample-tool")
+
+        def read(*p):
+            with open(os.path.join(self.folder, *p), encoding="utf-8") as f:
+                return f.read()
+        self.assertEqual(read("config", "my.json"), "我的設定")
+        self.assertEqual(read("data", "a.txt"), "我的資料")                  # 大小寫不同也算
+        self.assertEqual(read("config", "other.json"), "新")                 # 沒列的照常更新
+
     def test_no_sha256_means_no_install(self):
         hub = self.hub(github(digest=False))
         hub.allow_local_updates("sample-tool")

@@ -342,6 +342,8 @@ class Card(tk.Frame):
         self.chip(text, tone)
         if has_pending(v):
             self.chip(f"待收 v{v['pending']['version']}", "owner")
+        if v.get("new_app"):
+            self.chip("新加入", "good")
         if v.get("queued"):
             self.chip("排隊等網路", "owner")
         if app.get("unofficial"):

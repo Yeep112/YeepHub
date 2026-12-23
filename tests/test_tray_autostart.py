@@ -1,11 +1,12 @@
-"""v0.11.0：右下角的小圖示（Windows）、開機自動啟動、藏在背景時收完跳通知、AI 連線跟著一起開、
-資料夾雙擊收的那次也看得到沒發佈的原因（yeep-core 1.5.0 receivemark 的 tail）。"""
+"""右下角小圖示、開機自動啟動、藏在背景時的通知、AI 跟著開。
+
+從 test_v0110.py 搬來（v0.44.0：測試檔依功能命名，內容沒改）。"""
 import os
 import sys
 import time
 import unittest
 
-from tests.helpers import isolate_marks, tempdir
+from tests.helpers import FakeTray, isolate_marks, tempdir
 from yeephub import autostart, demo, instance, tray as TR
 from yeephub.yeep_core import receivemark as RM
 
@@ -103,20 +104,6 @@ class InstancePingTest(unittest.TestCase):
                 self.assertEqual(got, [])                              # 開機那次：已經開著就什麼都不做
             finally:
                 srv.stop()
-
-
-class FakeTray:
-    ok = True
-
-    def __init__(self):
-        self.notes = []
-
-    def notify(self, title, text):
-        self.notes.append((title, text))
-        return True
-
-    def stop(self):
-        self.ok = False
 
 
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")

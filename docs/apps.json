@@ -484,7 +484,8 @@
    },
    "screenshot": "shots/daybook.png",
    "group": "life",
-   "color": "#d8455f"
+   "color": "#d8455f",
+   "added": "2026-12-23"
   }
  ]
 }

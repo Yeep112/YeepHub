@@ -107,5 +107,81 @@ class DefaultBranchTest(unittest.TestCase):
         self.assertEqual(check_receive.check(self.app("tallomi"), HeadNet(head="pending", ci="no_cloud"))[0], "ready")
 
 
+class PcStateTest(unittest.TestCase):
+    """v0.44.0：--state 把使用者電腦上的 Yeep Hub 狀態一起看（2026-12-23 Magic Tool v0.96.0：GitHub 說可以收、卡片說不能收）。"""
+    WHY = "這一版上次在這台電腦沒收成（雲端測試過了，只有這台電腦上的測試沒過）"
+
+    def state(self, version="9.9.9", can=False, failed="9.9.9", note=WHY):
+        app = {"id": "magictool", "name": "Magic Tool", "pending": {"version": version, "can_receive": can, "note": note}}
+        if failed:
+            app["last_receive_failed"] = {"version": failed, "reason": "測試沒過"}
+        return json.dumps({"hub": "Yeep Hub", "apps": [app, {"id": "magpie", "name": "Magpie", "pending": None}]}, ensure_ascii=False)
+
+    def run_with(self, text, ids=("magictool",), **net):
+        from tests.helpers import tempdir, write
+        import os
+        said = []
+        with tempdir() as d:
+            f = os.path.join(d, "state.json")
+            write(f, text)
+            code = check_receive.main(["--state", f] + list(ids), net=FakeNet(**net), out=said.append)
+        return code, "\n".join(said)
+
+    def test_failed_on_the_users_computer_means_no(self):
+        code, said = self.run_with(self.state())
+        self.assertEqual(code, 1)
+        self.assertIn("✗", said)
+        self.assertIn("只有這台電腦上的測試沒過", said)
+
+    def test_new_version_or_ready_is_fine(self):
+        code, said = self.run_with(self.state(version="9.9.8", failed="9.9.8"))
+        self.assertEqual(code, 0)
+        self.assertIn("還沒看到這一版", said)
+        code, said = self.run_with(self.state(can=True, failed=None, note=""))
+        self.assertEqual((code, "✓" in said), (0, True))
+        self.assertNotIn("你電腦上", said)
+        code, said = self.run_with(self.state(can=False, failed=None, note="另一邊正在收"))
+        self.assertEqual(code, 0)                                   # 不是收失敗：等一下就好，只註明
+        self.assertIn("另一邊正在收", said)
+
+    def test_app_not_in_that_hub_yet(self):
+        code, said = self.run_with(self.state(), ids=("lowtempanalysis",))
+        self.assertEqual(code, 0)
+        self.assertIn("清單裡還沒有這個軟體", said)
+
+    def test_summary_text_works_too(self):
+        lines = ["Yeep Hub：沒有待收", f"Magic Tool：待收 v9.9.9（疊了 2 版，從 v9.9.8）　雲端 success 全部通過　不能收：{self.WHY}　上次沒發佈：測試沒過：貼給 Claude",
+                 "Magpie：待收 v9.9.9　雲端 success 全部通過　可以收"]
+        for text in ("\n".join(lines), json.dumps(lines, ensure_ascii=False)):
+            code, said = self.run_with(text, ids=("magictool", "magpie"))
+            self.assertEqual(code, 1)
+            self.assertIn("✗ 不能收　Magic Tool", said)
+            self.assertIn("✓ 可以收　Magpie", said)
+
+    def test_unreadable_state_stops(self):
+        code, said = self.run_with("這不是狀態")
+        self.assertEqual(code, 2)
+        self.assertEqual(check_receive.main(["--state"], net=FakeNet(), out=lambda s: None), 2)
+
+    def test_reminder_without_state(self):
+        said = []
+        check_receive.main(["magictool"], net=FakeNet(), out=said.append)
+        self.assertIn("--state", said[-1])
+
+    def test_hub_window_check_says_the_same(self):
+        from unittest import mock
+        from yeephub import demo, receivecheck
+        hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        hub.exists = lambda p: True
+        fail = {"why": {"key": "tests_local", "title": "只有這台電腦上的測試沒過", "next": "貼給 Claude"}}
+        with mock.patch.object(receivecheck, "check", return_value=("ready", "v9.9.9：雲端測試 全部通過")):
+            hub.receive_fail = lambda aid, pend=None: fail if aid == "magictool" and pend["version"] == "9.9.9" else None
+            rows = {r["id"]: r for r in hub.receive_check(online=True)}
+        self.assertEqual(rows["magictool"]["state"], "bad")
+        self.assertIn("只有這台電腦上的測試沒過", rows["magictool"]["text"])
+        self.assertEqual(rows["magpie"]["state"], "ready")
+
+
 if __name__ == "__main__":
     unittest.main()

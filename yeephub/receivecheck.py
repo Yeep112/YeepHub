@@ -18,7 +18,9 @@ GitHub 的部分（和卡片上的收更新按鈕一樣：sources.pending、owne
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 
 from . import config, owner, sources
 from .net import NetError
@@ -111,6 +113,59 @@ def combine(remote, reason):
     state, text = remote
     if reason and state in ("ready", "wait"):
         return "bad", f"{text}\n但是這台電腦：{reason}"
+    return state, text
+
+
+def parse_pc(text):
+    """使用者電腦上的 Yeep Hub 怎麼說（v0.44.0）：AI 連線 `get_state`（JSON）或 `get_pending_summary`（一行一個軟體）的輸出
+    → {軟體的 id 或名字: {"version", "can", "why", "failed"}}。failed＝這一版在那台電腦收過、沒收成。看不懂 → ValueError。"""
+    text = (text or "").lstrip("\ufeff").strip()
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    rows = {}
+    if isinstance(data, dict) and isinstance(data.get("apps"), list):
+        for a in data["apps"]:
+            if not isinstance(a, dict) or not a.get("id"):
+                continue
+            p, last = a.get("pending") or {}, a.get("last_receive_failed") or {}
+            ver = p.get("version")
+            rows[a["id"]] = {"version": ver, "can": bool(p.get("can_receive")), "why": p.get("note") or last.get("reason") or "",
+                             "failed": bool(ver and last and str(last.get("version")) == str(ver))}
+    else:
+        lines = data if isinstance(data, list) else text.splitlines()
+        for ln in lines:
+            m = PC_LINE.match(str(ln).strip().strip('",'))
+            if m:
+                rest = m.group("rest") or ""
+                why = re.search(r"不能收：(.*?)(?:　上次沒發佈：|$)", rest)
+                rows[m.group("name")] = {"version": m.group("ver"), "can": "　可以收" in rest, "why": why.group(1) if why else "",
+                                         "failed": "上次沒發佈：" in rest}
+    if not rows:
+        raise ValueError("看不懂：要是 get_state 或 get_pending_summary 的輸出")
+    return rows
+
+
+PC_LINE = re.compile(r"^(?P<name>[^：]+)：(?:沒有待收|待收 v(?P<ver>[0-9][^\s（　]*)(?P<rest>.*))$")
+
+
+def with_pc(remote, app, rows, version=None):
+    """GitHub 的結果再加上使用者電腦的狀態（v0.44.0）。同一版在那台電腦收過沒收成 → bad（再收也一樣）。
+    那台電腦還沒看到這一版（舊的狀態、還沒檢查）→ 不改結果，只註明。"""
+    state, text = remote
+    row = rows.get(app["id"]) or rows.get(app["name"])
+    if state not in ("ready", "wait"):
+        return state, text
+    if row is None:
+        return state, text + "（你電腦上的 Yeep Hub 清單裡還沒有這個軟體：先收 Yeep Hub，或到資料夾雙擊收）"
+    ver = version or (re.match(r"v([^：\s]+)：", text) or [None, None])[1]
+    if str(row["version"]) != str(ver):
+        return state, text + "（你電腦上的 Yeep Hub 還沒看到這一版，會在下次檢查時出現）"
+    if not row["can"] and row["failed"]:
+        return "bad", f"{text}\n但是你電腦上：{row['why'] or '這一版上次沒收成'}"
+    if not row["can"] and row["why"]:
+        return state, f"{text}\n你電腦上的卡片寫：{row['why']}"
     return state, text
 
 

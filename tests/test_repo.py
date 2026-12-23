@@ -22,7 +22,7 @@ def files(exts):
 
 
 # v0.37.0：測試檔依功能命名。這是還沒併進功能檔的舊檔；不能再多（搬空一個就從這裡拿掉）。
-OLD_VERSION_TESTS = set("""test_v0100 test_v0110 test_v0120 test_v0130 test_v0140 test_v0150 test_v0160 test_v0170 test_v0180
+OLD_VERSION_TESTS = set("""test_v0130 test_v0140 test_v0150 test_v0160 test_v0170 test_v0180
 test_v0190 test_v0200 test_v0210 test_v0220 test_v0230 test_v0240 test_v0250 test_v0260 test_v0290 test_v0300 test_v0310
 test_v0320 test_v0340 test_v0350""".split())
 
@@ -84,7 +84,7 @@ class RepoTest(unittest.TestCase):
         ci_only = {os.path.join("tools", "capture_shots.py"): {"playwright"},
                    os.path.join("tools", "shot_inspectr.py"): {"numpy", "qcodes", "plottr"}}
         stdlib = set(sys.builtin_module_names) | {
-            "__future__", "ast", "atexit", "contextlib", "copy", "ctypes", "glob", "hashlib", "io", "json", "os",
+            "__future__", "argparse", "ast", "atexit", "contextlib", "copy", "ctypes", "glob", "hashlib", "io", "json", "os",
             "pathlib", "queue", "re", "shutil", "signal", "subprocess", "sys", "tempfile", "threading", "time",
             "tkinter", "typing", "unittest", "urllib", "webbrowser", "zipfile", "collections", "functools",
             "itertools", "math", "string", "struct", "datetime", "platform", "socket", "ssl", "errno", "stat",

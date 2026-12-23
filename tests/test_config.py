@@ -13,7 +13,9 @@ class ConfigTest(unittest.TestCase):
     def test_real_apps_json_is_valid(self):
         config.validate(self.cfg)
         ids = [a["id"] for a in config.apps(self.cfg)]
-        self.assertEqual(ids, ["yeephub", "tallomi", "magictool", "lowtempanalysis", "magpie", "inspectr", "notebook", "daybook"])   # 新的加在最後（示範資料照順序排狀態）
+        # 新的加在最後（示範資料照順序排狀態）：前面這幾個的順序不能變，後面加幾個都可以（v0.44.0）
+        first = ["yeephub", "tallomi", "magictool", "lowtempanalysis", "magpie", "inspectr", "notebook", "daybook"]
+        self.assertEqual(ids[:len(first)], first)
 
     def test_name_lives_in_one_place(self):
         """改名只要改 apps.json 的 hub.name：程式碼和網站都不寫死名字。"""

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import time
 
 from . import ROOT
 
@@ -50,11 +51,22 @@ def validate(cfg):
         pend = (app.get("owner") or {}).get("pending")
         if pend and pend.get("kind") not in KNOWN_PENDING:
             raise ConfigError(f"{aid} 的 owner.pending.kind 不認得：{pend.get('kind')}")
+        added = app.get("added")                   # 哪一天加進清單（v0.44.0）：兩週內卡片和網站標「新加入」
+        if added is not None and not (isinstance(added, str) and parse_day(added)):
+            raise ConfigError(f"{aid} 的 added 要寫成 2026-12-23 這種日期")
         acc = app.get("accepts")                   # 帶資料打開時認得哪幾個 key（v0.17.0，和即時數據的 context 一樣）
         if acc is not None and (not isinstance(acc, list) or not all(
                 isinstance(k, str) and re.match(r"^[a-z][a-z0-9_]{0,23}$", k) for k in acc)):
             raise ConfigError(f"{aid} 的 accepts 要是 key 的清單（小寫英文開頭）")
     return True
+
+
+def parse_day(text):
+    """'2026-12-23' → 那天 0 點（這台電腦的時區）的時間；不是日期 → None。"""
+    try:
+        return time.mktime(time.strptime(text, "%Y-%m-%d"))
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def hub_name(cfg):

@@ -3,7 +3,7 @@ import sys
 import time
 import unittest
 
-from tests.test_v0110 import FakeTray
+from tests.helpers import FakeTray
 from yeephub import demo, power, prefs
 
 try:

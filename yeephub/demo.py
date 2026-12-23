@@ -60,6 +60,8 @@ def make(owner_mode=True, root=None, extra=0):
     extra=N：多加 N 個假軟體（看軟體很多時的排版）。"""
     root = root or tempfile.mkdtemp(prefix="yeephub-demo-")
     cfg = config.load()
+    for a in cfg["apps"]:
+        a.pop("added", None)          # 「新加入」照今天的日期算：示範資料、截圖、測試不能跟著日期變
     if extra:
         cfg["apps"] = cfg["apps"] + extra_apps(cfg, extra)
     store = Store(os.path.join(root, "data", "state.json"))

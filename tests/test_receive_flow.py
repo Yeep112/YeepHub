@@ -94,11 +94,13 @@ class ReceiveHealthTest(unittest.TestCase):
         ok = hub.health_ok()
         self.assertEqual(len(ok), 1)
         self.assertTrue(ok[0]["all"])
-        self.assertIn("8 個軟體都有 ✓", ok[0]["text"])
+        from yeephub import receivecheck
+        n = len(receivecheck.apps_with_pending(hub.cfg["apps"]))        # 照清單算：加新軟體不用改這裡（v0.44.0）
+        self.assertIn(f"{n} 個軟體都有 ✓", ok[0]["text"])
         hub.owners["magpie"] = None
         ok = hub.health_ok()[0]
         self.assertFalse(ok["all"])
-        self.assertIn("7 個有；Magpie 沒有", ok["text"])
+        self.assertIn(f"{n - 1} 個有；Magpie 沒有", ok["text"])
         self.assertFalse([i for i in hub.health() if "收更新按鈕" in i["text"]])
         mate, d2 = demo.make(owner_mode=False)
         self.addCleanup(demo.cleanup, d2)

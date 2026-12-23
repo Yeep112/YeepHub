@@ -1,11 +1,13 @@
-"""v0.12.0：收更新在背景跑（不開視窗、進度寫在卡片上）、在背景自動檢查更新（新的版本跳通知）、軟體開著時「你關掉時自動更新」。"""
+"""收更新在背景跑、背景自動檢查更新、你關掉時自動更新。
+
+從 test_v0120.py 搬來（v0.44.0：測試檔依功能命名，內容沒改）。"""
 import io
 import os
 import time
 import unittest
 from unittest import mock
 
-from tests.helpers import tempdir
+from tests.helpers import FakeTray, tempdir
 from yeephub import demo, owner, receivelog as RL
 
 try:
@@ -149,20 +151,6 @@ class HubBackgroundTest(unittest.TestCase):
         self.assertIn("關掉後自動更新到 v0.5.4", hub.events("magpie")[0]["text"])
 
 
-class FakeTray:
-    ok = True
-
-    def __init__(self):
-        self.notes = []
-
-    def notify(self, title, text):
-        self.notes.append((title, text))
-        return True
-
-    def stop(self):
-        pass
-
-
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")
 class GuiV0120Test(unittest.TestCase):
     def setUp(self):
@@ -287,10 +275,6 @@ class GuiV0120Test(unittest.TestCase):
         self.assertIsNone(win._close_job)                                            # 沒有在等的了就不再排
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TallomiBackgroundTest(unittest.TestCase):
     """v0.28.0（使用者 2026-12-21「收更新時在背景執行」）：Tallomi 的收更新認得 YEEP_RECEIVE_CONFIRMED 之後也在背景收；
     沒跑雲端（要你親自按 Y）、AI 叫的照舊開視窗。"""
@@ -311,3 +295,7 @@ class TallomiBackgroundTest(unittest.TestCase):
             pend, _ = hub.store.get_cache("tallomi", "pending")
             hub.store.put_cache("tallomi", "pending", dict(pend or {}, version="9.9.9", ci_state="no_cloud"))
             self.assertIn("按 Y", hub.receive_in_background("tallomi", platform="win32")[1])              # 沒跑雲端
+
+
+if __name__ == "__main__":
+    unittest.main()

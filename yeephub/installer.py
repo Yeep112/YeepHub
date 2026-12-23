@@ -3,7 +3,7 @@
 做法（和各軟體自己的自動更新一樣「蓋上去」，不整個資料夾換掉，使用者自己的檔案不會不見）：
   1. 下載的 zip 先驗證：zip 沒壞、路徑安全、版本號對得上；有簽章的軟體（LowTempAnalysis）先驗簽章
   2. 要被蓋掉的檔案先複製一份到 %LOCALAPPDATA%\\YeepHub\\rollback\\<軟體>\\（只留上一版一份）
-  3. 新檔案寫進安裝資料夾（apps.json 的 preserve 列的第一層檔案／資料夾不碰，例如設定檔、jobs）
+  3. 新檔案寫進安裝資料夾（apps.json 的 preserve、yeep.json 的 keep 列的檔案／資料夾不碰，例如設定檔、jobs、config/my.json）
   4. 中途失敗 → 馬上恢復成原本的樣子
 「還原上一版」= 把備份的檔案放回去、刪掉這一版新加的檔案。
 開發資料夾（有 .git，例如 D:\\MagicTool）不會被 Yeep Hub 更新：那邊用收更新.bat。
@@ -169,6 +169,18 @@ def verify(app, zpath, folder, expected_version=None):
 KEEP_MIN, KEEP_MAX, KEEP_DEFAULT = 1, 3, 2
 
 
+def is_preserved(rel, preserve):
+    """zip 裡的 rel（用 / 分開）是不是「更新時不動」的：就是 preserve 裡的那個檔，或在那個資料夾底下。
+    v0.44.0 起可以寫子資料夾裡的檔（config/my.json）；以前只比最上層的名字，寫了也沒用、會被蓋掉。
+    大小寫不同也算（Windows、Mac 上是同一個檔）。"""
+    rel = rel.lower()
+    for p in preserve:
+        p = str(p).replace("\\", "/").strip("/").lower()
+        if p and (rel == p or rel.startswith(p + "/")):
+            return True
+    return False
+
+
 class Installer:
     """備份（v0.16.0 起可以留好幾版）：最新的一份在 rollback/<id>/（rollback.json＋files/，和以前一樣），
     更早的在 rollback/<id>/older/1、older/2…（1 是第二新的）。每一份只存「那次更新蓋掉的檔＋新加的檔名」，
@@ -265,7 +277,7 @@ class Installer:
         marker = app["install"].get("marker")
         if marker:
             preserve.add(marker)
-        members = [(n, rel) for n, rel in zip_members(zpath) if rel.split("/", 1)[0] not in preserve]
+        members = [(n, rel) for n, rel in zip_members(zpath) if not is_preserved(rel, preserve)]
         os.makedirs(folder, exist_ok=True)
 
         rb = self.rollback_dir(app["id"])

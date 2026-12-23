@@ -77,6 +77,13 @@
 - **閒置休眠**：Yeep Hub 不在前面 5 分鐘就停掉會動的圖片，回到前面再繼續；不會關任何軟體。
 - 上面「有新版」「最近開過」只排一行，放不下的收成「＋N 個」：卡片早點出現。
 
+### v0.44.0
+
+- 清單多了新軟體：卡片和網站標「新加入」兩週，打開 Yeep Hub 時說一次它是做什麼的。
+- 修正 `keep` 寫子資料夾裡的檔沒有作用（會被新版蓋掉）。
+- 加新軟體：`python tools/add_app.py <那個軟體的資料夾或 Owner/Repo>`（先看會改什麼，加 `--write` 才寫）。
+- `python tools/check_receive.py --state <get_state 的輸出>`：GitHub 和使用者電腦一起看。
+
 ### v0.42.0
 
 - **自己加的軟體也能更新**：任何放了 `yeep.json` 的 Python 小工具，多寫 `repo`、`version`、`release`（GitHub Release 裡的 zip 檔名）就可以讓使用者選擇從 Yeep Hub 更新。

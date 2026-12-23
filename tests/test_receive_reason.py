@@ -1,6 +1,6 @@
-"""v0.10.0：拖曳改大小不卡、收更新沒發佈的原因（收更新視窗最後幾行、白話原因和下一步、看紀錄、再收一次）、
-這台電腦比已發佈的新、一個一個收的總結、等最久的排前面、AI 看得到原因、Claude Desktop 的設定不被蓋掉、
-「有新版」列的一句話重點、這週小結。"""
+"""收更新沒發佈的原因：最後幾行、白話原因和下一步、卡片和 AI 看得到、一個一個收的總結。
+
+從 test_v0100.py 搬來（v0.44.0：測試檔依功能命名，內容沒改）。"""
 import json
 import os
 import shutil
@@ -126,7 +126,9 @@ class ReceiveCommandTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")
-class V0100GuiTest(unittest.TestCase):
+class ReceiveReasonGuiTest(unittest.TestCase):
+    """收更新沒發佈時卡片、紀錄、總結怎麼寫。"""
+
     def setUp(self):
         from yeephub import gui
         self.gui = gui
@@ -150,73 +152,6 @@ class V0100GuiTest(unittest.TestCase):
 
     def _labels(self, w):
         return "\n".join(x.cget("text") for x in self.gui._descendants(w) if x.winfo_class() == "Label")
-
-    # ---- 拖曳改大小 ----
-    def test_drag_resize_defers_until_settled(self):
-        win = self.win
-        self.assertIn("if {\"%W\" eq \".\"}", self.root.bind("<Configure>"))    # 只聽視窗本身
-        win._live = True
-        win.settle()
-        win._last_resize_t = 0.0                            # 很久沒改大小了（Mac 開視窗後還會來幾個改大小的事件）
-        win._note_resize(1000, 700)
-        self.assertFalse(win.resizing)                     # 第一下（最大化、還原）馬上照常重排
-        win._note_resize(1010, 700)
-        self.assertTrue(win.resizing)                      # 連續改 → 拖曳中
-        card = next(iter(win.cards.values()))
-        card._fit_job = None
-        card.queue_fit()
-        self.assertIsNone(card._fit_job)                   # 換行、換截圖先記著
-        self.assertIn(("fit", id(card)), win._deferred)
-        if win._layout_job:                                # Mac：開視窗時排著的那一次還沒跑
-            self.root.after_cancel(win._layout_job)
-            win._layout_job = None
-        win._queue_layout()
-        self.assertIn("layout", win._deferred)
-        win.settle()
-        self.assertFalse(win.resizing)
-        self.assertEqual(win._deferred, {})
-        self.assertIsNotNone(card._fit_job)                # 停下來才做一次
-        self._wait(0.1)
-
-    def test_drag_resize_settles_by_itself(self):
-        win = self.win
-        win._live = True
-        win._note_resize(900, 700)
-        win._note_resize(905, 700)
-        self.assertTrue(win.resizing)
-        self._wait(self.gui.RESIZE_SETTLE_MS / 1000 + 0.3)
-        self.assertFalse(win.resizing)
-
-    def test_opening_window_is_not_a_drag(self):
-        """剛打開的前 1.5 秒：開視窗時連續改好幾次大小，不算拖曳（測試、自我測試馬上量排版也對）。
-        （不直接看 _live：電腦忙的時候開視窗本身就超過 1.5 秒，使用者電腦收更新時就是這樣）"""
-        self.win._live = False
-        self.win.resizing = False
-        self.win._note_resize(800, 600)
-        self.win._note_resize(810, 600)
-        self.assertFalse(self.win.resizing)
-
-    def test_band_stretches_without_redrawing(self):
-        card = next(iter(self.win.cards.values()))
-        c = card.band
-        card._band_key, card._band_w = None, 0
-        card.draw_band()
-        n = len(c.find_all())
-        self.assertGreater(n, 10)
-        first = c.find_all()
-        w0 = card._band_w
-        with mock.patch.object(c, "winfo_width", return_value=w0 + 200):
-            card.draw_band()
-        self.assertEqual(c.find_all(), first)              # 同一批方塊，只拉長
-        self.assertEqual(card._band_w, w0 + 200)
-        card.busy, card.stage, card.stage_pct = True, "download", 30
-        card.draw_band()
-        self.assertNotEqual(c.find_all(), first)           # 進度變了 → 重畫
-
-    def test_dock_tile_width_estimate_matches_tk(self):
-        for tiles in self.win.shelf_tiles.values():
-            for tile in tiles:
-                self.assertLessEqual(abs(tile.est_width() - tile.winfo_reqwidth()), 2, tile.app["id"])
 
     # ---- 收更新沒發佈的原因 ----
     def _fail_receive(self, aid, lines):
@@ -335,185 +270,6 @@ class V0100GuiTest(unittest.TestCase):
         hub.note_pending(last, dict(pend, version="0.0.1-new"))      # 換了一版：重新算
         self.assertGreater(hub.pending_since(last), time.time() - 5)
 
-    # ---- 「有新版」列的一句話、這週小結 ----
-    def test_update_highlight(self):
-        self.assertEqual(self.gui.one_line("16:44 追加：推 pending 之前的檢查 tools/prepush.py。後面不要"),
-                         "推 pending 之前的檢查 tools/prepush.py")
-        self.assertEqual(self.gui.one_line("**粗體**；第二句"), "粗體")
-        self.assertTrue(self.gui.one_line("字" * 100).endswith("…"))
-        tiles = self.win.shelf_tiles.get("updates") or []
-        self.assertTrue(tiles)
-        self.assertTrue(any(t.note_lbl is not None and t.note_lbl.cget("text") for t in tiles))
-        self.hub.ui_set("shelf_highlight", False)
-        self.assertEqual(self.win.update_highlight(tiles[0].app), "")
-
-    def test_weekly_lines(self):
-        hub = self.hub
-        now = time.time()
-        hub.log_event("receive", "magictool", "收更新 v0.64.0：已發佈", now=now)
-        hub.log_event("receive", "tallomi", "收更新 v1.81.25：沒有發佈（這台電腦上的測試沒過）", now=now)
-        hub.log_event("open", "tallomi", "打開", now=now)
-        hub.log_event("open", "tallomi", "打開", now=now)
-        hub.log_event("update", "magpie", "更新到 v0.5.4", now=now)
-        rows = dict(hub.weekly_lines(now=now + 1))
-        self.assertIn("Magic Tool v0.64.0 ✓", rows["收更新"])
-        self.assertIn("Tallomi v1.81.25 ✗（這台電腦上的測試沒過）", rows["收更新"])
-        self.assertIn("Tallomi 2 次", rows["打開"])
-        self.assertIn("Magpie", rows["更新"])
-        dlg = self.win.open_activity()
-        self.assertTrue(dlg.week_rows)
-        self.assertIn("這週小結", self._labels(dlg.top))
-        dlg.close()
-
-    # ---- Claude Desktop 的設定 ----
-    def test_desktop_config_not_added_while_claude_runs(self):
-        from yeephub.ai import mcp_server as MS
-        self.win.on_ai()
-        dlg = self.win.ai_dlg
-        path = os.environ["YEEP_CLAUDE_CONFIG"]
-        if os.path.exists(path):
-            os.remove(path)
-        self.assertFalse(dlg._desktop_checked(None, True, None, ask=lambda text: False))   # 開著、你按取消
-        self.assertFalse(MS.desktop_has_us())
-        self.assertIn("沒有加", dlg.note.cget("text"))
-        asked = []
-        self.assertTrue(dlg._desktop_checked(None, True, None, ask=lambda text: asked.append(text) or True))
-        self.assertIn("結束", asked[0])
-        self.assertTrue(MS.desktop_has_us(exact=True))
-        self.assertTrue(self.hub.ui_get("ai_desktop_added"))
-        self.assertIn("確認在裡面", dlg.note.cget("text"))
-        self.assertIn("有 Yeep Hub ✓", dlg.desk_text())
-        self.assertTrue(dlg._desktop_checked(None, False, None, ask=lambda text: self.fail("關著就不用問")))
-        dlg.close()
-
-    def test_startup_notice_when_config_overwritten(self):
-        win = self.win
-        self.hub.demo_root = None             # demo 平常不檢查；這裡要測
-        self.hub.ui_set("ai_desktop_added", False)
-        self.assertFalse(win.check_desktop_config(has=True))
-        self.assertTrue(self.hub.ui_get("ai_desktop_added"))          # 設定裡有 → 記下來
-        win.set_notice(None)
-        self.assertTrue(win.check_desktop_config(has=False))          # 之後被蓋掉 → 提醒
-        self.assertIn("Claude Desktop 的設定裡沒有 Yeep Hub", win.notice_state["text"])
-        win.forget_desktop()
-        self.assertIsNone(win.notice_state)
-        self.assertFalse(win.check_desktop_config(has=False))         # 說不用了就不再提醒
-
-    def test_bridge_last_seen(self):
-        from yeephub.ai.bridge import Bridge
-        b = Bridge(self.win, lambda fn, t=60: fn(), owner=False)
-        self.assertIsNone(b.last_seen)
-        b.handle({"op": "hello"})
-        self.assertIsNotNone(b.last_seen)
-        self.assertEqual(b.last_what, "hello")
-        self.win.ai = b
-        self.win.on_ai()
-        self.assertIn("Claude 最後一次連進來：剛剛", self.win.ai_dlg.seen_text())
-        self.win.ai_dlg.close()
-        self.win.ai = None
-
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class InstanceTest(unittest.TestCase):
-    """一直在背景開著：同一台電腦只開一個；再打開一次就把現有的叫出來。"""
-
-    def test_hand_over_to_running(self):
-        from yeephub import instance
-        with tempdir() as d:
-            self.assertFalse(instance.hand_over(d))                     # 沒有開著的
-            got = []
-            srv = instance.Server(d, lambda a, arg: got.append((a, arg))).start()
-            try:
-                self.assertTrue(instance.hand_over(d, "show"))
-                self.assertTrue(instance.hand_over(d, "open", "magictool"))
-                for _ in range(50):
-                    if len(got) >= 2:
-                        break
-                    time.sleep(0.02)
-                self.assertEqual(got, [("show", None), ("open", "magictool")])
-                self.assertFalse(instance.hand_over(d, "delete_everything"))   # 只認得 show / open
-                with open(os.path.join(d, instance.FILE), encoding="utf-8") as f:
-                    info = json.load(f)
-                # 金鑰不對：不接
-                with open(os.path.join(d, instance.FILE), "w", encoding="utf-8") as f:
-                    json.dump(dict(info, token="wrong"), f)
-                self.assertFalse(instance.hand_over(d, "show"))
-                with open(os.path.join(d, instance.FILE), "w", encoding="utf-8") as f:
-                    json.dump(info, f)
-                # 當掉留下的舊檔（pid 不在了）→ 自己開
-                self.assertFalse(instance.hand_over(d, "show", pid_alive=lambda pid: False))
-            finally:
-                srv.stop()
-            self.assertFalse(os.path.exists(os.path.join(d, instance.FILE)))   # 真的結束才刪
-            self.assertFalse(instance.hand_over(d))
-
-
-@unittest.skipUnless(HAVE_TK, "沒有 Tk")
-class BackgroundTest(unittest.TestCase):
-    def setUp(self):
-        from yeephub import gui
-        self.gui = gui
-        self.hub, self.d = demo.make(owner_mode=True)
-        self.root = tk.Tk()
-        self.win = gui.HubWindow(self.root, self.hub)
-        gui._pump(self.root, 4)
-
-    def tearDown(self):
-        if not self.win._closed:
-            self.win.close()
-        try:
-            self.root.destroy()
-        except tk.TclError:
-            pass
-        demo.cleanup(self.d)
-
-    def test_close_button_keeps_running(self):
-        win = self.win
-        told = []
-        self.assertEqual(win.close_mode(), "minimize")
-        self.assertEqual(win.on_close_button(tell=told.append), "minimize")
-        self.gui._pump(self.root, 2)
-        self.assertFalse(win._closed)                                   # 沒有結束
-        self.assertEqual(len(told), 1)
-        self.assertIn("結束 Yeep Hub", told[0])
-        win.on_close_button(tell=told.append)
-        self.assertEqual(len(told), 1)                                  # 只說第一次
-        win.q.put(("instance", "show", None))                            # 又從捷徑打開一次
-        self.gui._pump(self.root, 2)
-        time.sleep(0.15)
-        self.gui._pump(self.root, 2)
-        self.assertIn(self.root.state(), ("normal", "zoomed"))          # Mac 叫回來時可能是 zoomed
-        win.set_close_mode("hide")
-        self.assertEqual(win.on_close_button(tell=told.append), "hide")
-        self.gui._pump(self.root, 2)
-        self.assertEqual(self.root.state(), "withdrawn")
-        self.assertTrue(win.show_window())
-        items = [it[0] for it in win.settings_items() if it]
-        self.assertIn("結束 Yeep Hub", items)
-
-    def test_quit_mode_and_quit_app(self):
-        win = self.win
-        stopped = []
-        win.on_quit = lambda: stopped.append(1)
-        win.set_close_mode("quit")
-        self.assertEqual(win.on_close_button(tell=lambda t: self.fail("結束就不用說")), "quit")
-        self.assertTrue(win._closed)
-        self.assertEqual(stopped, [1])
-        self.assertNotIn(win, self.gui._WINDOWS)
-
-    def test_long_in_background_checks_again_when_shown(self):
-        win = self.win
-        calls = []
-        win.start_refresh = lambda auto=True: calls.append(auto)
-        win._refresh_t = time.time() - win.REFRESH_AFTER_S - 10
-        win.on_focus_in()
-        time.sleep(0.6)
-        self.gui._pump(self.root, 3)
-        self.assertEqual(calls, [True])
-        win.on_focus_in()                                               # 剛查過：不再查
-        time.sleep(0.6)
-        self.gui._pump(self.root, 3)
-        self.assertEqual(calls, [True])

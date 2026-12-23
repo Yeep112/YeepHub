@@ -138,6 +138,7 @@ class ReceiveOps:
             reason = receivecheck.local_reason(app, self.exists, marks=self.marks)
             if net_ok:
                 state, text = receivecheck.combine(receivecheck.check(app, self.net), reason)
+                state, text = self._receive_check_failed(app, state, text)
             elif reason:
                 state, text = "bad", f"這台電腦：{reason}（沒有網路，GitHub 的部分沒查）"
             else:
@@ -146,6 +147,16 @@ class ReceiveOps:
                 text += f"（{reason}）"
             rows.append({"id": app["id"], "name": app["name"], "state": state, "text": text})
         return rows
+
+    def _receive_check_failed(self, app, state, text):
+        """GitHub 說可以收，但同一版剛在這台電腦沒收成、再收也一樣（FAIL_BLOCKS）→ 和卡片一樣說不能收（v0.44.0）。"""
+        m = re.match(r"v([^：\s]+)：", text)
+        if state != "ready" or not m:
+            return state, text
+        fail = self.receive_fail(app["id"], {"version": m.group(1)})
+        if not fail or (fail.get("why") or {}).get("key") not in self.FAIL_BLOCKS:
+            return state, text
+        return "bad", f"{text}\n但是這台電腦：這一版上次沒收成（{RL.describe(fail['why'])}）"
 
     def _receive_health(self):
         """擁有者：每個待收的版本現在收得了嗎（v0.9.0；和卡片的收更新按鈕、tools/check_receive.py 同一套判斷）。

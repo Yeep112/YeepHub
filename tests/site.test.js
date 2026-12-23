@@ -232,3 +232,24 @@ test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
   assert.ok(S.howToInstall(cfg.apps.find((a) => a.id === "tallomi")).includes("Tallomi 網站"));
   assert.ok(!S.renderPage(cfg, "tallomi", () => null, {}).includes("待收"));
 });
+
+test("newly added apps get a badge for two weeks", () => {
+  const day = (n) => new Date(2036, 2, 10 + n, 12).getTime();
+  const app = { id: "x", name: "X", repo: "A/B", published: { kind: "main_release_json" }, added: "2036-03-10" };
+  assert.ok(S.isNewApp(app, day(0)));
+  assert.ok(S.isNewApp(app, day(13)));
+  assert.ok(!S.isNewApp(app, day(14)));
+  assert.ok(!S.isNewApp({ id: "x" }, day(0)));
+  assert.ok(!S.isNewApp({ added: "<b>" }, day(0)));
+  assert.ok(S.renderCard(app, null, { now: day(1) }).includes("新加入"));
+  assert.ok(!S.renderCard(app, null, { now: day(30) }).includes("新加入"));
+});
+
+test("connect page shows how to allow updates", () => {
+  const html = S.renderConnect({ apps: [] });
+  for (const must of ["release", "keep", "Tool-windows.zip", "SHA-256", "允許從 GitHub 更新"]) assert.ok(html.includes(must), must);
+  const doc = require("fs").readFileSync(require("path").join(__dirname, "..", "docs", "integration.md"), "utf8");
+  for (const k of ["release", "keep"]) {      // 和 docs/integration.md 的範例一樣
+    assert.ok(doc.includes(`"${k}": ` + JSON.stringify(S.UPDATE_EXAMPLE[k]).replace(/":"/g, '": "').replace(/","/g, '", "')), k);
+  }
+});

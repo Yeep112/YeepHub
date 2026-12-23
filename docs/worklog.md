@@ -10,6 +10,22 @@
 
 ---
 
+## v0.44.0（2026-12-23）— 新加入的標示、加新軟體的工具、收更新檢查也看使用者電腦；修 keep 子資料夾｜狀態：已推 pending
+
+- 使用者 19:17 貼回六條清單，全部做。接在還沒收的 v0.43.0（Daybook，另一個對話）後面，收一次就是 v0.44.0。
+- 1 截圖：Daybook v0.1.0 已發佈，Actions → 截圖（only: daybook,yeephub）用雲端 Windows 重拍，兩張都打開看過。Yeep Hub 那張的「今天」寫 8 個，Daybook 收在「+3 個」裡（畫面寬度放不下，不是漏掉）。
+- 2 `tools/check_receive.py --state 檔案`：`get_state`（JSON）或 `get_pending_summary`（文字）都吃；同一版在那台電腦收失敗過 → ✗。沒給時最後提醒一行。
+  桌面版「收更新前檢查」（`Hub.receive_check`）以前也沒看 `receive_fail`，一起補。
+- 3 `tools/add_app.py`：用 Daybook 對過——把它從清單拿掉再用工具加回來，和人工寫的只差說明、手機版入口、平台（yeep.json 沒有這些）。截圖那一步、更新說明不自動做，會列出來。
+  `tests/test_config.py`、`tests/test_receive_flow.py` 的數量改成照清單算；`docs/交接.md` 不再寫「幾個軟體」。
+- 4 「新加入」：apps.json 新欄位 `added`（只有 daybook 有寫）；桌面版的小標籤＋動態島說一次，網站的 badge。
+- 5 `docs/connect.html`（`app.js` 的 `UPDATE_EXAMPLE`）、`sw.js` CACHE v9。
+- **做第 5 條時發現的 bug（v0.42.0 的）**：`installer.apply` 只比最上層的名字，`keep: ["config/my.json"]` 沒有作用、更新會蓋掉使用者的設定。
+  改 `installer.is_preserved`（子資料夾、大小寫）；`tests/test_local_updates.py::test_keep_inside_a_folder_is_kept`。清單裡的軟體都只寫最上層的名字，沒有受影響。
+- 6 `test_v0100`／`v0110`／`v0120` 拆成 `test_receive_reason`、`test_resize`、`test_home_lines`、`test_claude_desktop`、`test_background`、`test_tray_autostart`、`test_receive_background`
+  （腳本搬的，前後都是 50 項；`FakeTray` 搬到 `tests/helpers.py`）。還剩 20 個舊檔。
+- 沒驗證到的：`add_app.py` 還沒有用在一個真的還沒加的新軟體上。
+
 ## v0.43.0（2026-12-23）— 新軟體 Daybook 加進清單｜狀態：已推 pending
 
 - 使用者 2026-12-23 開了新軟體 **Daybook**（每天的待辦、實驗日誌、記事本；公開 repo `Yeep112/Daybook`，「要融入 yeephub」），17:59 問「放進 yeep hub 了嗎」→ 這版把它加進清單。
