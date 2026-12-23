@@ -400,6 +400,9 @@ class Card(tk.Frame):
             r += 1
         # 位置
         loc = self.win.hub.display_folder(v["folder"]) or ""
+        clone = (v.get("owner") or {}).get("clone")           # v0.42.0：擁有者的電腦上打開的那一份和收更新的資料夾不一樣時，兩個都寫
+        if loc and clone and os.path.normcase(os.path.abspath(clone)) != os.path.normcase(os.path.abspath(v["folder"])):
+            loc = f"打開用：{loc}\n收更新用：{self.win.hub.display_folder(clone)}"
         if compact:
             pass
         elif v["website_only"]:
@@ -426,6 +429,10 @@ class Card(tk.Frame):
         else:
             self.label(self.body, "這台電腦還沒安裝（裝在別的資料夾的話：按「⋯」選資料夾）", "muted").grid(
                 row=r, column=0, sticky="ew")
+            r += 1
+        if v.get("update_offer") and v["is_installed"] and not compact:      # v0.42.0：自己加的軟體可以從 GitHub Release 更新，但要你先同意
+            self.label(self.body, f"可以從 GitHub（{v['update_offer']}）的 Release 更新：按「允許從 GitHub 更新…」之後才會檢查、才能更新。",
+                       "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
             r += 1
         # 更新
         if v["update"] and v["dev_folder"]:
@@ -644,8 +651,11 @@ class Card(tk.Frame):
             elif not v.get("can_open", True):                 # v0.41.0：打不開就先灰掉、寫原因，不要按了才說
                 self.open_btn.off(v.get("open_note") or "找不到啟動檔")
             need_copy = bool(v["is_installed"] and v.get("dev_folder") and not v.get("can_open", True))   # 開發資料夾只有原始碼：可以另外裝一份發佈版
+            if not lst and v.get("update_offer") and v["is_installed"]:
+                self.actions.add(Btn(self.actions, self.win, "允許從 GitHub 更新…", command=self.on_allow_updates, kind="secondary"))
             if not lst and (not v["is_installed"] or need_copy) and not v["website_only"]:
-                b = self.actions.add(Btn(self.actions, self.win, "安裝到…", command=self.on_install_new,
+                b = self.actions.add(Btn(self.actions, self.win, "安裝發佈版" if need_copy else "安裝到…",
+                                         command=self.on_install_default if need_copy else self.on_install_new,
                                          kind="primary" if main == "install" else "secondary"))
                 if not pub:
                     b.off("還沒查到已發佈的版本：先按上面的「檢查更新」")
@@ -1097,9 +1107,53 @@ class Card(tk.Frame):
                                                                self.win.draw_dock())))
         items += [None, ("往前移一格（自訂順序）", lambda: self.win.nudge_card(self.app["id"], -1)),
                   ("往後移一格（自訂順序）", lambda: self.win.nudge_card(self.app["id"], 1))]
+        if v.get("is_installed") and v.get("dev_folder") and not v.get("can_open", True) and not v.get("website_only"):
+            items.append(("安裝發佈版到別的資料夾…", self.on_install_new))
         if self.app.get("local"):
-            items += [None, ("拿掉這張卡片（資料夾裡的東西不動）", self.on_remove_local)]
+            items.append(None)
+            if v.get("update_offer"):
+                items.append(("允許從 GitHub 更新…", self.on_allow_updates))
+            elif v.get("local_updates"):
+                items.append(("不要再從 GitHub 更新這個軟體", self.on_forbid_updates))
+            items.append(("拿掉這張卡片（資料夾裡的東西不動）", self.on_remove_local))
         return items
+
+    ALLOW_TEXT = ("要讓 Yeep Hub 從 GitHub 更新「{name}」嗎？\n\n"
+                  "來源：github.com/{repo} 最新的正式 Release（這是這個軟體自己的 yeep.json 寫的，不是 Yeep Hub 的清單）。\n\n"
+                  "· 只有你按「更新」才會下載、安裝，不會自動更新。\n"
+                  "· 下載後比對 GitHub 給的 SHA-256，不一樣或沒有就不裝。\n"
+                  "· 上一版會留著，可以一鍵還原。\n"
+                  "· 這等於信任這個 repo 的作者：新版的程式會在你的電腦上執行。不認識的來源請按取消。")
+
+    def on_allow_updates(self):
+        hub, aid = self.win.hub, self.app["id"]
+        repo = hub.local_update_offer(hub.app(aid))
+        if not repo:
+            return False
+        if not messagebox.askokcancel(hub.name, self.ALLOW_TEXT.format(name=self.app["name"], repo=repo),
+                                      parent=self.win.root, default=messagebox.CANCEL):
+            return False
+        win, name = self.win, self.app["name"]
+        hub.allow_local_updates(aid)
+        win.rebuild()                       # 這個軟體的資料換了（多了發佈的來源）：卡片重畫，這張（self）之後不能再用
+        win.show_flash(f"之後會檢查 {name} 在 GitHub（{repo}）有沒有新版；要停掉：卡片「⋯ 更多」")
+        win.run_bg(None, lambda: hub.refresh(auto=True, only=[aid]), lambda *_a: win.refresh_cards())
+        return True
+
+    def on_forbid_updates(self):
+        win, name = self.win, self.app["name"]
+        win.hub.forbid_local_updates(self.app["id"])
+        win.rebuild()
+        win.show_flash(f"不再從 GitHub 更新 {name}（已經裝好的版本不動）")
+
+    def on_install_default(self):
+        """開發資料夾只有原始碼（v0.42.0）：一鍵把發佈版裝到平常的位置，不用先選資料夾；找不到合適的位置才讓你選。"""
+        folder = self.win.hub.default_install_folder(self.app)
+        if not folder:
+            return self.on_install_new()
+        self.say(f"安裝到 {self.win.hub.display_folder(folder)}…")
+        self.win.start_update(self, folder=folder, new=True)
+        return folder
 
     def on_remove_local(self):
         if messagebox.askokcancel(self.win.hub.name, f"拿掉「{self.app['name']}」這張卡片？\n"

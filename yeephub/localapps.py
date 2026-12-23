@@ -11,7 +11,9 @@
     "color": "#7c5cff",  "group": "lab",
     "launch": ["run.bat", "run.command"],    第一個存在的檔案用來打開（跟 apps.json 一樣）
     "version": {"file": "release.json", "json": "version"}    或 {"file": "x.py", "regex": "VERSION = \"(.+)\""}
-    "repo": "Owner/Repo",                GitHub（只拿來放連結）
+    "repo": "Owner/Repo",                GitHub（放連結；有 release 時也是更新的來源）
+    "release": {"windows": "Tool-windows.zip", "mac": "Tool-macos.zip"}    v0.42.0：可以從這個 repo 的 GitHub Release 更新（見下面）
+    "keep": ["settings.json", "data"],   更新時不動的檔案、資料夾（使用者的設定和資料）
     "status": "yeep_status.json",        卡片上的即時數據（見 status.py；不寫就用共用的位置）
     "actions": [{"label": "使用說明", "open": "docs/說明.pdf"}, {"label": "網站", "url": "https://…"}]
   }
@@ -20,7 +22,13 @@ Mac 的 .app（v0.8.0）：yeep.json 放在 `<名字>.app/Contents/Resources/yee
 （例如 version.file = "Contents/Resources/x.py"）。選資料夾時選 .app 或它所在的資料夾都可以；
 Yeep Hub 把 .app 所在的資料夾當成「裝在哪」，用 .app 本身打開（和 apps.json 寫 "X.app" 一樣）。
 
-自己加的軟體（不在 apps.json 裡）只能打開、看版本和即時數據；**不從 Yeep Hub 更新**（沒有發佈的地方）。
+自己加的軟體（不在 apps.json 裡）預設只能打開、看版本和即時數據，不檢查更新。
+v0.42.0 起可以更新，四個條件都要有（docs/rules.md 第 84 條）：
+  · yeep.json 寫了 repo、version、release（每個系統一個 zip 的檔名）；
+  · 使用者在卡片上按過「允許從 GitHub 更新…」（記的是那個 repo；yeep.json 之後換了 repo 要再問一次）；
+  · 只收那個 repo **最新的正式 Release** 裡那個檔名的 zip，而且 GitHub 有給它的 SHA-256（下載後比對，沒有就不裝）；
+  · 和清單裡的軟體同一條路：驗證版本號和啟動檔 → 逐檔覆蓋（keep 的不動）→ 留上一版可以一鍵還原。
+不會自動更新（一定是使用者按「更新」），開發資料夾（有 .git）一樣不更新。
 id 跟 apps.json 裡的軟體一樣 → 當作「那個軟體裝在這裡」（等於「選資料夾」），不另外加卡片。
 """
 from __future__ import annotations
@@ -34,6 +42,9 @@ FORMAT = 1
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_BYTES = 64 * 1024
+ASSET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,79}\.zip$")     # Release 裡的檔名：只能是簡單的 .zip 檔名
+RELEASE_OS = ("windows", "mac", "linux")
+KEEP_MAX = 20
 
 
 class ManifestError(ValueError):
@@ -130,6 +141,14 @@ def validate(man):
         out["version"] = spec
     if _rel_ok(man.get("status")):
         out["status"] = man["status"]
+    rel = man.get("release")
+    if isinstance(rel, dict) and out.get("repo") and out.get("version"):     # 沒有 repo、看不出版本就不能更新
+        assets = {k: rel[k] for k in RELEASE_OS if isinstance(rel.get(k), str) and ASSET_RE.match(rel[k])}
+        if assets:
+            out["release"] = assets
+    keep = man.get("keep")
+    if isinstance(keep, list):
+        out["keep"] = [k.replace("\\", "/").strip("/") for k in keep if _rel_ok(k)][:KEEP_MAX]
     from . import plugins
     out["actions"] = plugins.clean_actions(man.get("actions"))
     return out
@@ -153,8 +172,11 @@ def to_app(man, folder):
            "published": {"kind": "local"}, "local": True, "local_folder": folder,
            "install": {"folder_name": os.path.basename(folder), "default_dirs": [folder],
                        "launch": list(man["launch"]),
-                       "version_probe": [man["version"]] if man.get("version") else []},
+                       "version_probe": [man["version"]] if man.get("version") else [],
+                       "preserve": list(man.get("keep", []))},
            "actions": list(man.get("actions", []))}
+    if man.get("release") and not bundle:           # .app 裡的 yeep.json 先不支援（zip 的結構不一樣）
+        app["update_from"] = {"repo": man["repo"], "assets": dict(man["release"])}
     for k in ("color", "group"):
         if man.get(k):
             app[k] = man[k]

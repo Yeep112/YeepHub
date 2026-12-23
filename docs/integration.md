@@ -49,6 +49,26 @@ Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程�
 
 拿掉：卡片「⋯ 更多」→「拿掉這張卡片」（資料夾裡的東西不動，之後自動找也不會再加回來）。
 
+### 讓自己加的軟體也能從 Yeep Hub 更新（v0.42.0，可省略）
+
+不在 Yeep Hub 清單裡的軟體，預設只能打開、看版本。yeep.json 多寫三樣，使用者就可以選擇讓 Yeep Hub 幫它更新：
+
+```json
+{
+  "repo": "Owner/Repo",
+  "version": {"file": "release.json", "json": "version"},
+  "release": {"windows": "Tool-windows.zip", "mac": "Tool-macos.zip"},
+  "keep": ["settings.json", "data"]
+}
+```
+
+- `release`：每個系統在 GitHub Release 裡的 zip 檔名（只能是簡單的檔名，`windows`／`mac`／`linux`）。Yeep Hub 只看這個 repo **最新的正式 Release**（草稿、pre-release 不算），tag 就是版本號（`v1.2.0`）。
+- zip 裡要有 `launch` 寫的啟動檔和 `version.file`，版本號要和 tag 一樣；最外面包一層資料夾或不包都可以。
+- `keep`：更新時不動的檔案、資料夾（使用者的設定和資料）。
+- **使用者要先同意**：卡片上會出現「允許從 GitHub 更新…」，按了、看過說明、按確定才開始檢查。同意的是那個 repo；之後 yeep.json 換了 repo 會再問一次。隨時可以在「⋯ 更多」停掉。
+- 下載後比對 GitHub 給那個檔的 SHA-256（GitHub 自動算的）；沒有或不一樣就不裝。裝之前留上一版，可以一鍵還原。
+- 不會自動更新，一定是使用者按「更新」。有 `.git` 的資料夾（開發資料夾）不更新。
+
 ## 即時數據
 
 每個軟體自己寫一個小 JSON（覆蓋就好，Yeep Hub 打開時、視窗回到前面時讀；不輪詢、離線也看得到）：

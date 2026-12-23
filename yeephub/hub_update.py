@@ -44,6 +44,11 @@ class UpdateOps:
         return mode if mode in ("on", "off") else "follow"
 
     def auto_update_for(self, app_id):
+        try:
+            if self.app(app_id).get("local"):       # 自己加的軟體（v0.42.0）不自動更新：一定是使用者自己按「更新」
+                return False
+        except KeyError:
+            return False
         mode = self.auto_update_mode(app_id)
         return self.auto_update_on() if mode == "follow" else mode == "on"
 
@@ -224,6 +229,9 @@ class UpdateOps:
         dl = pub.get("download") or {}
         if dl.get("kind") != "zip" or not dl.get("url"):
             raise HubError(dl.get("why") or "這個軟體不能從這裡更新")
+        if app.get("local") and not dl.get("sha256"):
+            # 自己加的軟體（v0.42.0）：GitHub 沒給這個檔的 SHA-256 就沒辦法確認下載到的是不是那一份 → 不裝
+            raise HubError("這一版在 GitHub 上沒有 SHA-256，沒辦法確認下載的檔案是對的，為了安全不安裝")
         tmpdir = os.path.join(self.data_dir, "downloads")
         os.makedirs(tmpdir, exist_ok=True)
         fd, zpath = tempfile.mkstemp(prefix=app["id"] + "-", suffix=".zip", dir=tmpdir)

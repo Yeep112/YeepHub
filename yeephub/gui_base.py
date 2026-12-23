@@ -396,7 +396,7 @@ def dot_state(v, status=None):
 def card_status(v):
     """卡片的狀態：update / skipped / paused / latest / missing / dev / website / unknown。"""
     pub = v.get("published") or {}
-    if v.get("local") and not v["dev_folder"]:
+    if v.get("local") and not v["dev_folder"] and not (v.get("local_updates") and v["is_installed"]):
         return "local" if v["is_installed"] else "missing"
     if v["dev_folder"]:
         return "dev"

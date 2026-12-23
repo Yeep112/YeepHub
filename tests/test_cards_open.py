@@ -76,12 +76,12 @@ class LaunchFolderTest(unittest.TestCase):
         self.assertTrue(v["is_installed"])
         self.assertFalse(v["can_open"])
         self.assertIn("開發資料夾", v["open_note"])
-        self.assertIn("安裝到", v["open_note"])
+        self.assertIn("安裝發佈版", v["open_note"])
         with self.assertRaises(HubError) as e:
             hub.open("inspectr", opener=lambda *a: None)
         self.assertIn("開發資料夾", str(e.exception))
         issue = [i for i in hub.health() if i["app"] == "inspectr" and "啟動檔" in i["text"]]
-        self.assertTrue(issue and "安裝到" in issue[0]["text"])
+        self.assertTrue(issue and "安裝發佈版" in issue[0]["text"])
 
     def test_installed_by_yeep_hub_elsewhere_is_found(self):
         hub = self.hub
@@ -126,11 +126,51 @@ class CardTest(unittest.TestCase):
         self.assertTrue(card.open_btn.instate(["disabled"]))
         self.assertIn("開發資料夾", card.open_btn.reason)
         texts = [w.cget("text") for w in self.gui._descendants(card.actions) if isinstance(w, self.gui.Btn)]
-        self.assertIn("安裝到…", texts)
+        self.assertIn("安裝發佈版", texts)
+        self.assertNotIn("安裝到…", texts)                           # 要選別的位置：在「⋯ 更多」
+        self.assertIn("安裝發佈版到別的資料夾…", [i[0] for i in card.more_items() if i])
         opened = []
         self.win.open_app = lambda c: opened.append(c)
         card.on_open()
         self.assertEqual(opened, [])                               # 灰掉的按了沒反應，不會跳「打不開」
+
+    def test_install_release_goes_to_the_usual_place_in_one_click(self):
+        win, hub = self.win, self.hub
+        card = win.cards["inspectr"]
+        inst = os.path.join(self.d, "Programs", "Inspectr")
+        self.assertEqual(hub.default_install_folder(hub.app("inspectr")), inst)
+        started = []
+        win.start_update = lambda c, folder=None, new=False: started.append((c.app["id"], folder, new))
+        self.assertEqual(card.on_install_default(), inst)
+        self.assertEqual(started, [("inspectr", inst, True)])
+        os.makedirs(inst)
+        with open(os.path.join(inst, "別人的檔案.txt"), "w", encoding="utf-8") as f:
+            f.write("x")
+        self.assertIsNone(hub.default_install_folder(hub.app("inspectr")))      # 那裡已經有別的東西：不蓋，改成讓你選
+        asked = []
+        card.on_install_new = lambda: asked.append(1)
+        card.on_install_default()
+        self.assertEqual(asked, [1])
+        app = next(a for a in hub.cfg["apps"] if a["id"] == "inspectr")
+        app["install"]["default_dirs"] = [self.dev]
+        self.assertIsNone(hub.default_install_folder(hub.app("inspectr")))      # 不會裝進開發資料夾
+
+    def test_owner_card_shows_both_folders_when_they_differ(self):
+        win, hub = self.win, self.hub
+        inst = os.path.join(self.d, "Programs", "Inspectr")
+        write(os.path.join(inst, "inspectr_launcher.py"), SRC)
+        write(os.path.join(inst, "Inspectr.exe"), "MZ")
+        win.refresh_cards()
+        self.gui._pump(self.root, 2)
+        card = win.cards["inspectr"]
+        text = "\n".join(w.cget("text") for w in self.gui._descendants(card.body) if w.winfo_class() == "Label")
+        self.assertIn("打開用：" + hub.display_folder(inst), text)
+        self.assertIn("收更新用：" + hub.display_folder(self.dev), text)
+        hub.owners["inspectr"]["clone"] = inst                        # 同一個資料夾：照舊只寫一個
+        win.refresh_cards()
+        self.gui._pump(self.root, 2)
+        text = "\n".join(w.cget("text") for w in self.gui._descendants(win.cards["inspectr"].body) if w.winfo_class() == "Label")
+        self.assertNotIn("收更新用：", text)
 
     def test_short_card_is_not_stretched_next_to_a_tall_one(self):
         win = self.win

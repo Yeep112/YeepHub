@@ -109,7 +109,41 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
                 continue
             if man["id"] in known:
                 continue
-            self._local[man["id"]] = localapps.to_app(man, folder)
+            app = self._local[man["id"]] = localapps.to_app(man, folder)
+            if self.local_update_ok(app):            # v0.42.0：使用者同意過這個 repo → 和 launcher 一樣從 GitHub Release 更新
+                app["published"] = {"kind": "github_release", "assets": dict(app["update_from"]["assets"])}
+                app["local_updates"] = True
+
+    # ---- 自己加的軟體從 GitHub Release 更新（v0.42.0；docs/rules.md 第 84 條） ----
+    def local_update_ok(self, app):
+        """使用者同意過「這個軟體從這個 repo 更新」嗎。記的是 repo：yeep.json 換了 repo 就不算，要再問一次。"""
+        src = app.get("update_from") or {}
+        rec = self.store.section("local_updates").get(app.get("id")) or {}
+        return bool(src.get("repo")) and rec.get("repo") == src["repo"]
+
+    def local_update_offer(self, app):
+        """這個自己加的軟體可以更新、但使用者還沒同意 → 那個 repo；其他情況回傳空字串。"""
+        src = app.get("update_from") or {}
+        return src["repo"] if app.get("local") and src.get("repo") and not self.local_update_ok(app) else ""
+
+    def allow_local_updates(self, app_id, now=None):
+        """使用者按了「允許從 GitHub 更新」（畫面問過一次才叫這個；AI 沒有這個工具）。"""
+        app = self.app(app_id)
+        repo = self.local_update_offer(app)
+        if not repo:
+            raise HubError("這個軟體的 yeep.json 沒有寫可以從哪裡更新")
+        self.store.section("local_updates")[app_id] = {"repo": repo, "at": now or time.time()}
+        self.log_event("local_updates", app_id, f"允許從 GitHub 的 {repo} 更新", save=False)
+        self.store.save()
+        self.reload_local()
+        return repo
+
+    def forbid_local_updates(self, app_id):
+        if self.store.section("local_updates").pop(app_id, None) is not None:
+            self.store.section("cache").pop(app_id, None)          # 查到的「已發佈」也丟掉：卡片不再寫有新版
+            self.log_event("local_updates", app_id, "不再從 GitHub 更新", save=False)
+            self.store.save()
+        self.reload_local()
 
     def add_folder(self, path, now=None):
         """「加入既有資料夾」：回傳 (種類, 軟體 id)。種類：known（清單裡的軟體裝在這裡）／local（新加一張卡片）。
@@ -667,12 +701,37 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         names = "、".join(app["install"].get("launch", []))
         if folder and installer.is_dev_folder(folder):
             return (f"{self.display_folder(folder)} 是開發資料夾，裡面只有原始碼、沒有啟動檔（{names}）。"
-                    "按「安裝到…」裝一份發佈版就能開；收更新照舊用這個開發資料夾")
+                    "按「安裝發佈版」裝一份就能開；收更新照舊用這個開發資料夾")
         return f"在 {self.display_folder(folder)} 找不到啟動檔（{names}）" if folder else "這台電腦還沒安裝"
 
     def set_folder(self, app_id, path):
         self.store.section("dirs")[app_id] = os.path.abspath(path)
         self.store.save()
+
+    def default_install_folder(self, app):
+        """「安裝發佈版」一鍵裝到哪（v0.42.0）：apps.json 的 default_dirs 裡第一個能用的——不是開發資料夾，
+        而且還不存在、是空的、或本來就裝著這個軟體（不會蓋到別的東西）；所在的磁碟要在。沒有 → None（改成讓使用者選）。"""
+        own = (self.owners.get(app["id"]) or {}).get("clone")
+        for d in [config.expand(x) for x in app["install"].get("default_dirs", [])]:
+            if not d or "%" in d or (own and os.path.normcase(os.path.abspath(d)) == os.path.normcase(os.path.abspath(own))):
+                continue
+            if installer.is_dev_folder(d):
+                continue
+            if os.path.isdir(d):
+                try:
+                    empty = not os.listdir(d)
+                except OSError:
+                    continue
+                if not (empty or installer.looks_installed(app, d)):
+                    continue
+            elif os.path.exists(d):
+                continue
+            root = d
+            while root and not os.path.isdir(root) and os.path.dirname(root) != root:
+                root = os.path.dirname(root)
+            if os.path.isdir(root):
+                return os.path.abspath(d)
+        return None
 
     def default_new_folder(self, app, parent):
         return os.path.join(parent, app["install"].get("folder_name", app["id"]))
@@ -750,6 +809,8 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         v["paused_until"] = self.paused_until(aid)
         v["queued"] = self.queued(aid) if self.owners.get(aid) else None
         v["local"] = bool(app.get("local"))
+        v["local_updates"] = bool(app.get("local_updates"))            # v0.42.0：自己加的軟體，同意過從 GitHub Release 更新
+        v["update_offer"] = self.local_update_offer(app)
         v["data"] = self.card_data(app)
         v["running_old"] = self.running_old(app, cur)
         v["running"] = self.running_now(app)

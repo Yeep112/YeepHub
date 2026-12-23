@@ -79,6 +79,14 @@
     `Hub.open_note()`／`view` 的 `can_open`、`open_note`：打不開就先灰掉「開啟」、寫原因，並給「安裝到…」（`Card` 的 `need_copy`）。**不要用 Yeep Hub 自己的 Python 去跑原始碼**（那個環境不一定有 plottr／Jupyter）。
     收更新一律用 `owners[...]["clone"]`，和卡片的資料夾無關。
     同一列的卡片（`LayoutMixin.even_rows`／`queue_even_rows`，`ROW_SLACK` = 120 × 縮放）：矮太多的 `sticky="new"`、其他 `nsew`；`Card.fit` 和 `layout` 最後各排一次（一次 `_later`，不輪詢）。
+84. **自己加的軟體從 GitHub Release 更新**（v0.42.0，使用者 2026-12-23 要做；第 28 條「自己加的軟體不從 Yeep Hub 更新」的例外）：四個條件缺一個就不更新、不檢查——
+    ① yeep.json 有 `repo`＋`version`＋`release`（`localapps.ASSET_RE`：只能是簡單的 .zip 檔名）；② 使用者在卡片上同意過**那個 repo**（`Hub.allow_local_updates`，
+    state 的 `local_updates`；yeep.json 換了 repo → `local_update_ok` 不成立、要再問；`forbid_local_updates` 可以收回）；③ GitHub 有給那個檔的 SHA-256（`hub_update.download`：`app.local` 沒有 sha256 就丟錯）；
+    ④ 和清單裡的軟體同一條安裝路（`installer.verify`、`keep` → `install.preserve`、留上一版）。同意之後才把 `published` 換成 `github_release`（`reload_local`）。
+    **不自動更新**（`auto_update_for` 對 `local` 一律 False）、開發資料夾不更新、**AI 沒有也不能加「同意」的工具**、同意的對話框預設按鈕是取消。
+    不要放寬成「任意網址」「任意分支的 zip」或「沒有 SHA-256 也裝」。
+    同一版其他：擁有者的卡片打開的那一份和收更新的資料夾不一樣時兩個都寫（「打開用：…／收更新用：…」）；`Hub.default_install_folder`＋`Card.on_install_default`（「安裝發佈版」一鍵裝到 `default_dirs` 裡第一個
+    不是開發資料夾、而且是空的／還不存在／本來就裝著它的位置；沒有才讓使用者選）。
 
 ### 收更新（擁有者的電腦）
 

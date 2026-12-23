@@ -18,6 +18,18 @@
 - 接下來 v0.31.0：1、3、17（卡片狀態點、鍵盤、設定預設值）＋速度和網站 8、20、25～27、29～31。
 - 之後（大項／要動別的 repo）：5、6、13～16、18、32（gui.py 拆檔）、33、34（yeep-core 測試防護）、11、35（Tallomi 的對話）。
 
+## v0.42.0（2026-12-23）— 自己加的軟體從 GitHub Release 更新（要先同意）；卡片寫兩個資料夾；安裝發佈版一鍵｜狀態：已推 pending
+
+- 使用者 14:53 貼回三條。第 1 條是我在評估裡說「會改到安全規則、先問」的那一項，使用者貼回來＝要做，照我當時說的限制做。
+- 1：`localapps.validate`（`release`、`keep`）、`to_app` 的 `update_from`；`Hub.local_update_ok`／`local_update_offer`／`allow_local_updates`／`forbid_local_updates`、`reload_local`；
+  `hub_update.download`（local 沒有 SHA-256 不裝）、`auto_update_for`（local 一律不自動）；卡片：說明一行、「允許從 GitHub 更新…」（確認框預設取消）、「⋯ 更多」可以停掉。
+  docs/rules.md 第 84 條、CLAUDE.md 原則 21、`docs/integration.md` 一節。沒有加任何 AI 工具。
+- 2：`gui_cards.py` 位置那一行（`v["owner"]["clone"]` 和 `v["folder"]` 不一樣時）。展示模式本來就把 owner 拿掉，所以不會露出來。
+- 3：`Hub.default_install_folder`、`Card.on_install_default`；「安裝到別的資料夾…」搬到「⋯ 更多」。
+- 測試：`tests/test_local_updates.py`（9 個：格式、沒同意不查、更新＋keep＋還原、沒有 SHA-256、被換過的檔、換 repo 要再問、開發資料夾、AI 沒有工具、卡片）、`tests/test_cards_open.py` 加兩個。
+- **沒驗證到的**：沒有拿真的 GitHub repo 跑過一次完整的下載安裝（測試用的是假的 GitHub）；Mac 的 .app 裡的 yeep.json 先不支援更新。
+- 接在還沒收的 v0.41.0 後面（收一次就是 v0.42.0）。
+
 ## v0.41.0（2026-12-23）— 開發資料夾只有原始碼時從裝好的那一份開；矮的卡片不被拉長｜狀態：已推 pending
 
 - 使用者 14:33 只貼一張截圖（沒有字）：Inspectr、Notebook Launcher 兩張卡片下面紅字「打不開：在 D:\inspectr-launcher 找不到啟動檔（Inspectr.exe、Inspectr.app）」，
