@@ -79,7 +79,9 @@ class ReceiveStartTest(unittest.TestCase):
         return True, 2.0
 
     def spots(self):
+        """每張卡片的位置和高度。同一列的卡片會晚一點點才對齊高度（even_rows）：等它排完再量，不然慢的電腦量到一半的樣子。"""
         self.gui._pump(self.root, 6)
+        self.assertTrue(until(self.root, lambda: not self.win._even_job, settle=4))
         return {a: (c.winfo_rooty() - self.win.inner.winfo_rooty(), c.winfo_height()) for a, c in self.win.cards.items()}
 
     def test_nothing_moves_when_it_starts(self):
