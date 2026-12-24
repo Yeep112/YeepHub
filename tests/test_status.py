@@ -83,12 +83,30 @@ class StatusTest(unittest.TestCase):
     def test_hub_card_data_and_hide(self):
         hub, d = demo.make(owner_mode=False)
         self.addCleanup(demo.cleanup, d)
-        self.assertEqual(hub.view(hub.app("tallomi"))["data"]["items"][0][0], "本月支出")
+        self.assertEqual(hub.view(hub.app("tallomi"))["data"]["items"][0][0], "上次備份")
         hub.hide_card_data("tallomi")
         self.assertIsNone(hub.view(hub.app("tallomi"))["data"])
         hub.hide_card_data("tallomi", False)
         hub.ui_set("card_data", False)
         self.assertIsNone(hub.view(hub.app("magictool"))["data"])
+
+
+class PrivateTest(unittest.TestCase):
+    """v0.56.0：卡片誰走過去都看得到，金額和記帳的事不顯示（數字都是編的）。"""
+
+    def test_no_money_on_any_card(self):
+        for text in ("+1,234 TWD", "NT$99", "-5 元", "US$3", "¥1200", "3.5 萬", "1,000USD"):
+            self.assertIsNone(status.for_screen("x", status.parse({"items": [{"label": "某某", "value": text}]})), text)
+        keep = status.for_screen("magictool", status.parse({"items": [{"label": "樣品", "value": "18 片"},
+                                                                      {"label": "蝕刻速率", "value": "0.4 nm/s hBN"}], "line": "選的樣品 A1"}))
+        self.assertEqual((len(keep["items"]), keep["line"]), (2, "選的樣品 A1"))
+
+    def test_tallomi_only_shows_the_backup(self):
+        raw = status.parse({"items": [{"label": "本月結餘", "value": "+1,234 TWD"}, {"label": "待確認", "value": "2 筆"},
+                                      {"label": "以後新加的", "value": "7"}, {"label": "上次備份", "value": "今天 09:10"}],
+                            "line": "最近一筆：2030-01-01 12:00"})
+        got = status.for_screen("tallomi", raw)
+        self.assertEqual(([i[0] for i in got["items"]], got["line"]), (["上次備份"], ""))
 
 
 if __name__ == "__main__":

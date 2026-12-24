@@ -198,17 +198,17 @@ class WindowTest(unittest.TestCase):
 
     def test_card_data_and_actions(self):
         win = self.win
-        self.assertIn("NT$12,340", self.labels(win.cards["tallomi"]))
-        status.write("tallomi", [("本月支出", "NT$99")], base=os.path.join(self.d, "status"))
+        self.assertIn("今天 09:10", self.labels(win.cards["tallomi"]))
+        status.write("tallomi", [("上次備份", "3 天前")], base=os.path.join(self.d, "status"))
         os.utime(os.path.join(self.d, "status", "tallomi.json"), (time.time() + 5, time.time() + 5))
         self.assertGreaterEqual(win.refresh_data(), 1)
-        self.assertIn("NT$99", self.labels(win.cards["tallomi"]))
+        self.assertIn("3 天前", self.labels(win.cards["tallomi"]))
         self.assertEqual(win.refresh_data(), 0)              # 沒變就不重畫
         card = win.cards["tallomi"]
         labels = [it[0] for it in card.more_items() if it]
         self.assertTrue(any("隱藏卡片上的數據" in x for x in labels))
         win.toggle_card_data("tallomi", False)
-        self.assertNotIn("NT$99", self.labels(win.cards["tallomi"]))
+        self.assertNotIn("3 天前", self.labels(win.cards["tallomi"]))
 
     def test_add_folder_action_and_remove(self):
         win = self.win

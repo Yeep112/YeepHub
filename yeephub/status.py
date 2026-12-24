@@ -6,8 +6,8 @@ Yeep Hub 打開時、視窗回到前面時讀一次（不連網、不輪詢；�
 
   {
     "updated": "2026-12-14T09:30:00",          可省略（用檔案的修改時間）
-    "items": [{"label": "本月支出", "value": "NT$12,340"},
-              {"label": "預算剩", "value": "32%", "tone": "warn"}],     tone：good / warn / bad / info（可省略）
+    "items": [{"label": "樣品", "value": "18 片"},
+              {"label": "上次備份", "value": "3 天前", "tone": "warn"}],     tone：good / warn / bad / info（可省略）
     "line": "最近一次分析：P038_RT.db（1D）",    一行說明（可省略）
     "context": {"sample": "P038"},              外掛按鈕的 {sample} 會換成這個（v0.8.0；可省略）
     "running": {"version": "1.81.23", "pid": 1234}   正在跑的那一份（v0.9.1；可省略）：pid 還活著、又和硬碟上的版本不一樣時，
@@ -28,6 +28,9 @@ import time
 MAX_BYTES = 64 * 1024
 STALE_DAYS = 7
 TONES = {"good", "warn", "bad", "info"}
+# v0.56.0（使用者 2026-12-24「tallomi那邊不要顯示個人隱私」）：卡片誰走過去都看得到
+MONEY = re.compile(r"NT\$|US\$|HK\$|[$＄€£¥￥]\s*[-+−]?\d|\d[\d,.]*\s*(?:元|塊|萬|TWD|NTD|USD|JPY|EUR|CNY|KRW|HKD|GBP|AUD|SGD)\b", re.I)
+SHOW_ONLY = {"tallomi": ("上次備份",)}        # 記帳的只放行這幾個；要多放一種，先照 CLAUDE.md「會涉及使用者隱私的改動」問過
 CTX_KEY = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 
 
@@ -84,6 +87,18 @@ def parse(data, mtime=None, now=None):
     now = now or time.time()
     return {"updated": updated, "items": items, "line": line.strip()[:80], "context": ctx, "running": running,
             "stale": bool(updated and now - updated > STALE_DAYS * 86400)}
+
+
+def for_screen(app_id, data):
+    """卡片、啟動磚可以顯示的部分：任何軟體的金額都不顯示；記帳軟體只留 SHOW_ONLY，也不寫「最近一筆」是什麼時候。"""
+    if not data:
+        return data
+    only = SHOW_ONLY.get(app_id)
+    items = [it for it in data["items"] if not MONEY.search(it[1]) and (only is None or it[0] in only)]
+    line = "" if only is not None or MONEY.search(data["line"]) else data["line"]
+    if not items and not line and data["items"]:
+        return None
+    return dict(data, items=items, line=line)
 
 
 class Reader:

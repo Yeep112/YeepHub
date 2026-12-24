@@ -5,7 +5,7 @@ Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程�
 | 想做什麼 | 放什麼 | 放在哪 |
 |---|---|---|
 | 讓 Yeep Hub 認得這個軟體（加一張卡片／知道它裝在哪） | `yeep.json` | 軟體資料夾的最上層 |
-| 卡片上顯示即時數據（本月支出、最近分析的檔…） | `<id>.json` | `%LOCALAPPDATA%\Yeep\status\` |
+| 卡片上顯示即時數據（樣品數、最近分析的檔…） | `<id>.json` | `%LOCALAPPDATA%\Yeep\status\` |
 | 幫卡片加按鈕（網址、資料夾、文件） | 外掛 `*.json` | Yeep Hub 資料夾的 `plugins\` |
 
 這三種都只能「宣告」，**不能讓 Yeep Hub 執行任意程式**（按鈕只能打開 https 網址、資料夾、文件；.exe、.bat、.py 這類程式檔一律不行）。
@@ -80,8 +80,8 @@ Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程�
 {
   "updated": "2026-12-14T09:30:00",
   "items": [
-    {"label": "本月支出", "value": "NT$12,340"},
-    {"label": "預算剩", "value": "32%", "tone": "warn"}
+    {"label": "樣品", "value": "18 片"},
+    {"label": "上次備份", "value": "3 天前", "tone": "warn"}
   ],
   "line": "最近一次分析：P038_RT.db（1D）"
 }

@@ -111,7 +111,7 @@ def make(owner_mode=True, root=None, extra=0):
     # 卡片上的即時數據（v0.7.0）：示範三個軟體
     from . import status
     sdir = os.path.join(root, "status")
-    status.write("tallomi", [("本月支出", "NT$12,340"), ("預算剩", "32%", "warn")], base=sdir)
+    status.write("tallomi", [("上次備份", "今天 09:10", "good")], base=sdir)
     status.write("magictool", [("樣品", "18 片"), ("本週蝕刻", "3 次")], "最近：P038 蝕刻速率 2.1 nm/min", base=sdir)
     status.write("lowtempanalysis", [("最近分析", "P038_RT.db")], "1D：R–T，2 K～300 K", base=sdir)
     hub = Hub(cfg=cfg, store=store, net=OfflineNet(), inst=Installer(os.path.join(root, "data")),

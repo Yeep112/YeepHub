@@ -447,7 +447,7 @@
     version: { file: "release.json", json: "version" },
     release: { windows: "Tool-windows.zip", mac: "Tool-macos.zip" }, keep: ["settings.json", "data"] };
   var STATUS_EXAMPLE = { updated: "2026-12-14T09:30:00",
-    items: [{ label: "本月支出", value: "NT$12,340" }, { label: "預算剩", value: "32%", tone: "warn" }],
+    items: [{ label: "樣品", value: "18 片" }, { label: "上次備份", value: "3 天前", tone: "warn" }],
     line: "最近一次分析：P038_RT.db（1D）", context: { sample: "P038" } };
   var PLUGIN_EXAMPLE = { yeep_plugin: 1, name: "實驗室連結", "for": ["magictool"],
     actions: [{ label: "儀器預約", url: "https://example.com/booking" },

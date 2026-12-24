@@ -18,6 +18,8 @@
 - 改的地方：`Card.refresh_if_changed`／`show_opening`、`HubWindow.card_sig`（多放會影響卡片的東西、不看查詢時間）、`draw_dock` 的 `_dock_sig`／`_dock_touch`、`DockTile.set_sub`、`draw_filters`、`_layout`、`even_rows`（高度剛變時再看一次）、`gui_cards.ci_short`、`estimate.typical`。
 - 測試：`tests/test_steady.py`。
 - 影片裡的 LowTempAnalysis：從按下去到能用約 14 秒，中間先出現黑白的空視窗、介面一塊一塊長出來，接著跳兩個小視窗。這是 LowTempAnalysis 自己的，沒有在這裡改，請使用者貼到那個對話。
+- 22:35 使用者：「tallomi那邊不要顯示個人隱私 可以顯示這個月記了幾筆帳這樣如何」→ `status.for_screen`：金額一律不顯示，Tallomi 只留「上次備份」（`SHOW_ONLY`）。**記了幾筆還沒做：涉及隱私，等使用者確認兩次**。
+  Tallomi 寫的那個小檔裡還有結餘，要 Tallomi 自己不寫才算完全拿掉（記在 `tallomi-dev` 的 worklog）。
 - 還沒做完：真的 Windows 上順多少要使用者收了才知道；收更新開始時那張卡片還是會多一行（只影響它下面的）。
 
 ## v0.55.0（2026-12-24）— 沒有功能改變的可以晚點收、電腦忙不擋、檢查每個 repo 的隱私規則｜狀態：已推 pending（接在 v0.54.0 後面）

@@ -558,7 +558,7 @@ class Card(RoundFrame):
             fl.add(Btn(fl, self.win, "用一般視窗開", command=self.on_open_visible))
             fl.add(Btn(fl, self.win, "看紀錄", command=self.on_show_log))
             fl.add(Btn(fl, self.win, "知道了", command=self.on_clear_fail, kind="ghost"))
-        # 即時數據（v0.7.0）：軟體自己在本機寫的小檔（本月支出、最近分析的檔名…），離線也看得到
+        # 即時數據（v0.7.0）：軟體自己在本機寫的小檔（樣品數、最近分析的檔名…；金額不顯示），離線也看得到
         data = v.get("data")
         if data:
             r = self.draw_data(r, data, compact)

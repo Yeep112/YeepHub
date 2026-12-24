@@ -378,7 +378,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         override = self._status_override(app)
         if override:
             app = dict(app, status_file=override)
-        return self.status.read(app)
+        return status.for_screen(app["id"], self.status.read(app))
 
     def running_old(self, app, installed):
         """正在跑的那一份比硬碟上的舊 → 正在跑的版本；不然 None（v0.9.1）。軟體在即時數據檔寫 running：{version, pid}，
