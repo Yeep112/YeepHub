@@ -121,28 +121,22 @@ class LayoutMixin:
             fl = Flow(d, t["bg"], hgap=10, vgap=10)
             fl.grid(row=r, column=1 if side else 0, sticky="ew", pady=(gap if side else 8, 0))
             if items:
-                tiles = [DockTile(fl, self, app, name_px, sub=sub, shelf=kind,
-                                  note=self.update_highlight(app) if kind == "updates" else "",
-                                  resume=None if kind == "updates" else self.hub.resume_of(app["id"]))
-                         for app, sub, kind in items]
-                if key != "pins" and self._dock_w > 1:      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
-                    # 「今天」只排一行（v0.7.0 起）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
-                    row_w = (avail - (title_w if side else 0)) - 24
-                    if hint_here and key == "today" and row_w > 700 * self.ui_scale():
-                        row_w -= self.f.small.measure("按卡片的 ☆ 釘在這裡") + px(self, 28) + 10
-                    more_w = self.f.chip.measure("＋99 個") + px(self, 44)
-                    used, keep = 0, 0
-                    for i, tile in enumerate(tiles):
-                        w = tile.est_width() + 10      # 不等整個視窗排版（v0.10.0）
-                        last = i == len(tiles) - 1
-                        if used + w > row_w - (0 if last else more_w):
-                            break
-                        used += w
-                        keep += 1
-                    keep = max(1, keep)
-                    for tile in tiles[keep:]:
+                one_row = key != "pins" and self._dock_w > 1      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
+                # 「今天」只排一行（v0.7.0 起）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
+                row_w = (avail - (title_w if side else 0)) - 24
+                if hint_here and key == "today" and row_w > 700 * self.ui_scale():
+                    row_w -= self.f.small.measure("按卡片的 ☆ 釘在這裡") + px(self, 28) + 10
+                more_w = self.f.chip.measure("＋99 個") + px(self, 44)
+                tiles, used = [], 0
+                for i, (app, sub, kind) in enumerate(items):      # 一個一個做，放不下就停（以前先做全部再丟掉，v0.50.0）
+                    tile = DockTile(fl, self, app, name_px, sub=sub, shelf=kind,
+                                    note=self.update_highlight(app) if kind == "updates" else "",
+                                    resume=None if kind == "updates" else self.hub.resume_of(app["id"]))
+                    used += tile.est_width() + 10                 # 不等整個視窗排版（v0.10.0）
+                    if one_row and tiles and used > row_w - (0 if i == len(items) - 1 else more_w):
                         tile.destroy()
-                    tiles = tiles[:keep]
+                        break
+                    tiles.append(tile)
                 for tile in tiles:
                     fl.add(tile)
                     self.shelf_tiles.setdefault(tile.shelf, []).append(tile)
@@ -423,10 +417,14 @@ class LayoutMixin:
 
     def ui_scale(self):
         """螢幕縮放：Tk 的 scaling（點 → 像素）÷ 96 DPI 的值。100% = 1.0、150% = 1.5（自我測試用 tk scaling 模擬）。"""
-        try:
-            return max(1.0, float(self.root.tk.call("tk", "scaling")) * 72 / 96)
-        except (tk.TclError, ValueError):
-            return 1.0
+        k = getattr(self, "_scale", None)
+        if k is None:                   # 問過就記著（圓角、圖示每個都要用；換螢幕縮放時 check_dpi 會整個 rebuild）
+            try:
+                k = max(1.0, float(self.root.tk.call("tk", "scaling")) * 72 / 96)
+            except (tk.TclError, ValueError):
+                return 1.0
+            self._scale = k
+        return k
 
     def tag_lines(self, width):
         """卡片的說明要留幾行（v0.50.0）：這個寬度下最長的那個要幾行（最多 2），同一列的按鈕才會對齊；都只要一行就不留空。"""

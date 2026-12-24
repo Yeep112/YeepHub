@@ -24,6 +24,8 @@
 - 小視窗由系統決定開在哪 → `center_on` 主視窗中間。
 - Ctrl+K 第一頁全部是「更新…」→ 先列 5 個軟體，每一列有圖示。
 - 開發時踩到：圓角的像素運算一開始讓打開 48 張卡片慢 0.7 秒 → `mix` 記著算過的、整塊在外面的像素跳過；截圖捲進畫面只重做上緣（`fit_top`）。
+  第一次推上去時雲端 Windows 測試從 250 秒變 915 秒：還沒排好時卡片照暫時的寬度換行、越縮越窄，一張重算 10 次 → 欄寬沒變就不理暫時的寬度（`Card._on_resize`）。
+  本機要用 Python 3.9（Tk 8.6）量，3.12 的 Tk 9 看不出來。
 - 改的檔案：`paint.py`（新）、`gui_base.py`、`gui_cards.py`、`gui_dialogs.py`、`gui.py`、`gui_win_layout.py`、`gui_win_keys.py`、`looks.py`、`docs/style.css`、`docs/sw.js`（CACHE v13）、
   `tests/test_look.py`（新，13 項）和八個跟著改的測試檔、`docs/rules.md` 第 89 條、CLAUDE.md 第 17 條。
 - 還沒做完：迷你列、錯誤紀錄視窗的內容還是舊樣子（按鈕已經換）；啟動磚沒有自己選大小；真的 Windows 上的感覺要使用者看。

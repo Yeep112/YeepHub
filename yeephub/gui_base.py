@@ -73,6 +73,7 @@ __all__ = [
     "Check",
     "center_on",
     "painter",
+    "forget_widths",
     "px",
     "Flow",
     "tall_bg",
@@ -684,28 +685,38 @@ def px(win, n):
     return max(1, int(round(n * (fn() if fn else 1.0))))
 
 
-_WIDTHS = {}
+_WIDTHS = {}               # 字型 → {字: 寬}。換外觀、換螢幕縮放（build）時清掉
+
+
+def forget_widths():
+    _WIDTHS.clear()
 
 
 def _measurer(font):
-    """量字寬（同一個字型、同一個大小的字只問 Tk 一次）。font 不是 Font 物件 → None。"""
+    """量字寬（同一個字型的同一個字只問 Tk 一次；每問一次都要進出 Tcl，打開視窗時會問幾千次）。
+    回傳的函式另外有 .line（一行多高）。font 不是 Font 物件 → None。"""
     if not isinstance(font, tkfont.Font):
         return None
-    try:
-        key = (str(font), font.metrics("linespace"), font.metrics("ascent"))
-    except tk.TclError:
-        return None
-    cache = _WIDTHS.setdefault(key, {})
-    if len(cache) > 6000:
-        cache.clear()
+    key = (id(getattr(font, "_tk", None)), str(font))
+    hit = _WIDTHS.get(key)
+    if hit is not None:
+        return hit
+    cache = {}
 
     def measure(text):
         w = cache.get(text)
         if w is None:
             w = font.measure(text)
-            if len(text) <= 40:
+            if len(cache) > 6000:
+                cache.clear()
+            if len(text) <= 60:
                 cache[text] = w
         return w
+    try:
+        measure.line = font.metrics("linespace")
+    except tk.TclError:
+        return None
+    _WIDTHS[key] = measure
     return measure
 
 
@@ -836,7 +847,8 @@ class Pill(tk.Label):
     def __init__(self, master, win, text, fg, bg, font=None, padx=9, pady=2, outer=None):
         self._pill_text = str(text)
         f = font or win.f.chip
-        w, h = f.measure(self._pill_text) + 2 * px(win, padx), f.metrics("linespace") + 2 * px(win, pady)
+        m = _measurer(f)
+        w, h = m(self._pill_text) + 2 * px(win, padx), m.line + 2 * px(win, pady)
         self._draw = lambda c: painter(win).rounded(w, h, h // 2, bg, c)
         out = outer or str(master.cget("bg")) or win.t["surface"]
         self.image = painter(win).rounded(w, h, h // 2, bg, out)
@@ -1071,7 +1083,9 @@ class Btn(tk.Label):
             return super().configure(cnf) if cnf is not None else super().configure()
         dirty = False
         if "text" in kw:
-            self._text, dirty = str(kw.pop("text")), True
+            text = str(kw.pop("text"))
+            dirty = text != self._text
+            self._text = text
         if "font" in kw:
             self._font, dirty = kw["font"], True
         if "padx" in kw or "pady" in kw:
@@ -1233,15 +1247,16 @@ class Btn(tk.Label):
         glyph, words = paint.split_glyph(self._text)
         f, (pad_x, pad_y) = self._font, self._pad
         try:
-            line = f.metrics("linespace")
+            m = _measurer(f)
+            line = m.line
             lines = words.split("\n")
-            text_w = max(f.measure(x) for x in lines) if words else 0
+            text_w = max(m(x) for x in lines) if words else 0
             size = max(10, int(line * 0.74)) if glyph else 0
             size -= size % 2
             gap = max(4, line // 4) if glyph and words else 0
             pre = 0
             if glyph and words:                       # 字是置中畫的：前面補空白，讓出圖示的位置
-                sp = max(1, f.measure(" "))
+                sp = max(1, m(" "))
                 pre = -(-(size + gap) // sp)
                 text_w += pre * sp
         except (AttributeError, tk.TclError):

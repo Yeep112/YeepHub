@@ -43,6 +43,7 @@ class Card(RoundFrame):
         self._band_key, self._band_w = None, 0
         self._fit_job = None
         self._fit_used = None      # (欄寬, 上次照多寬換行)
+        self._top_key = None       # 上緣的圖是照什麼做的；一樣就不重做（v0.50.0）
         self._anim = None          # 卡片圖片是會動的 GIF 時
         self.activity = None       # 正在做什麼（動態島顯示用）：打開中、收更新中…
         self.columnconfigure(0, weight=1)
@@ -130,7 +131,9 @@ class Card(RoundFrame):
         p = painter(self.win)
         for which in ("nw", "ne"):
             if self._shot is not None:
-                w = self.winfo_width() if self.winfo_width() > 1 else self._shot.width()
+                w, want = self.winfo_width(), self._shot.width()
+                if abs(w - want) > self.FIT_SLACK:              # 還沒排到位：用等一下的寬度，不用先算一次暫時的
+                    w = want
                 img = p.corner_over(self._r, which, self._shot, -1 if which == "nw" else w - self._r - 1, -1,
                                     self._outer, self._border)
             else:
@@ -147,10 +150,12 @@ class Card(RoundFrame):
     def _on_resize(self, e):
         if abs(e.width - self._width) > 2:
             self._width = e.width
-            used = self._fit_used
-            if used and used[0] == self.win.card_width() and 0 <= e.width - used[1] <= self.FIT_SLACK:
+            used, want = self._fit_used, self.win.card_width()
+            # 已經照這個欄寬算過（v0.48.0）：Tk 會分好幾步把卡片改到最後的寬度，中間不用每步重算。
+            # 差很多的一定是暫時的（卡片的寬度是欄寬決定的）：跟著它重算的話，字變窄 → 卡片跟著變窄 → 再重算…一張要算十次（v0.50.0）
+            if used and used[0] == want and (abs(e.width - want) > self.FIT_SLACK or used[1] <= e.width):
                 self.paint_corners()       # 右上角蓋在截圖上：對到的像素跟著寬度走
-                return                     # 已經照這個欄寬算過（v0.48.0）：Tk 會分好幾步把卡片改到最後的寬度，中間不用每步重算
+                return
             self.queue_fit()
 
     def queue_fit(self):
@@ -216,13 +221,19 @@ class Card(RoundFrame):
         """卡片上緣的圖（截圖、自己的圖片、沒有圖時的色塊）。截圖捲進畫面時只做這一段，字不用重新換行（v0.50.0）。"""
         if width is None:
             want, width = self._fit_used or (self.win.card_width(), self.win.card_width())
+        pic = self.win.card_picture(self.app["id"])
+        # 圖做成欄寬那麼寬（比卡片多幾個像素），超出的被 top 這個框裁掉：卡片差幾個像素不用重做
+        iw, ih = max(60, want), max(60, min(int(want * 0.44), px(self.win, 200)))
+        waiting = bool(self.shot_path) and pic is None and not self.win.compact and not self.win.shot_in_view(self)
+        key = (iw, ih, waiting, self.win.compact, self.busy)
+        if pic is None and self._anim is None and key == self._top_key:
+            self.paint_corners()
+            return                          # 圖一樣：不用重做（字重新換行時也會走到這裡）
+        self._top_key = key if pic is None else None
         if self._anim is not None:
             self._anim.stop()
             self._anim = None
-        pic = self.win.card_picture(self.app["id"])
         self._shot = self._top_fill = None
-        # 圖做成欄寬那麼寬（比卡片多幾個像素），超出的被 top 這個框裁掉：卡片差幾個像素不用重做
-        iw, ih = max(60, want), max(60, min(int(width * 0.44), px(self.win, 200)))
         if self.win.compact:
             self.thumb.place_forget()
             ih = 0
@@ -239,7 +250,7 @@ class Card(RoundFrame):
             self.thumb.configure(text="", anchor="center")
             self.thumb.place(x=0, y=0, relwidth=1.0, height=ih)
         elif self.shot_path:
-            self._shot_waiting = not self.win.shot_in_view(self)
+            self._shot_waiting = waiting
             # 截圖捲進畫面才讀（v0.26.0，改善建議「流暢度」）：還沒看到的先放一樣大的空白，捲到了 HubWindow 再叫 fit()
             img = self.win.img.blank(iw, ih) if self._shot_waiting else \
                 self.win.img.cover(self.shot_path, iw, ih, self.t["surface2"])
@@ -277,9 +288,8 @@ class Card(RoundFrame):
         if width <= 1:
             return
         want = self.win.card_width()
-        # 剛換欄數、改寬度，卡片還沒排到位：直接照新的欄寬算，等一下就是這個寬度。同一個欄寬只猜一次，之後一律看真的寬度：
-        # 一直猜的話，視窗還沒排好、寬度跟著文字變的時候會兩個寬度來回跳、停不下來
-        if abs(width - want) > self.FIT_SLACK and (self._fit_used or (want,))[0] != want:
+        # 剛換欄數、改寬度，卡片還沒排到位：直接照新的欄寬算，等一下就是這個寬度
+        if abs(width - want) > self.FIT_SLACK:
             width = max(100, want - GAP // 2)
         width = min(width, want)
         self._fit_used = (want, width)

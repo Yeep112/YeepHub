@@ -162,19 +162,33 @@ class ResizeTest(unittest.TestCase):
                     self.assertLessEqual(abs(card.winfo_width() - want), card.FIT_SLACK, aid)
                     self.assertLessEqual(card._fit_used[1], card.winfo_width(), aid)
 
-    def test_guesses_the_width_only_once(self):
-        """欄寬沒變時不能一直猜：猜的寬度和真的寬度來回跳，視窗會整個停住（v0.48.0 開發時排版自我測試抓到）。"""
+    def test_temporary_widths_are_ignored(self):
+        """欄寬沒變、卡片暫時很窄或很寬：不能跟著重算。跟著算的話字變窄、卡片又變窄，一張算十次（v0.50.0，Windows 上慢三倍）；
+        或是兩個寬度來回跳，視窗整個停住（v0.48.0）。"""
         card = next(iter(self.win.cards.values()))
         want = self.win.card_width()
-        real = want - card.FIT_SLACK - 10
-        with mock.patch.object(card, "winfo_width", return_value=real):
-            card._fit_used = (want + 50, want + 40)        # 上次是別的欄寬
-            card.fit()
-            self.assertGreater(card._fit_used[1], real)    # 先照新的欄寬算
-            card.fit()
-            self.assertEqual(card._fit_used, (want, real))  # 還是這麼窄：照真的寬度
-            card.fit()
-            self.assertEqual(card._fit_used, (want, real))
+        card.fit()
+        for w in (want - card.FIT_SLACK - 10, 89, want + 900):
+            with mock.patch.object(card, "queue_fit") as q:
+                card._on_resize(mock.Mock(width=w))
+            q.assert_not_called()
+            with mock.patch.object(card, "winfo_width", return_value=w):
+                card.fit()
+            self.assertGreaterEqual(card._fit_used[1], want - card.FIT_SLACK)
+            self.assertLessEqual(card._fit_used[1], want)
+
+    def test_opening_does_not_refit_over_and_over(self):
+        counts = {}
+        real = self.gui.Card.fit
+
+        def fit(card):
+            counts[card.app["id"]] = counts.get(card.app["id"], 0) + 1
+            real(card)
+        with mock.patch.object(self.gui.Card, "fit", fit):
+            self.win.rebuild()
+            self.gui._pump(self.root, 6)
+        self.assertTrue(counts)
+        self.assertLessEqual(max(counts.values()), 4, counts)
 
     def test_opening_window_is_not_a_drag(self):
         """剛打開的前 1.5 秒：開視窗時連續改好幾次大小，不算拖曳（測試、自我測試馬上量排版也對）。

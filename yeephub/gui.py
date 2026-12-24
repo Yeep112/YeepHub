@@ -156,6 +156,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self.hub.push_look(self.theme == "dark")
         except Exception:  # noqa: BLE001
             pass
+        forget_widths()
+        self._scale = None
         self.paint = paint.Painter(self.root)      # 按鈕、圓角的圖：換外觀、換縮放時全部重做（v0.50.0）
         self._stop_header_anim()
         if self.island is not None:
