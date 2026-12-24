@@ -124,16 +124,16 @@ class LayoutMixin:
                 one_row = key != "pins" and self._dock_w > 1      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
                 # 「今天」只排一行（v0.7.0 起）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
                 row_w = (avail - (title_w if side else 0)) - 24
-                if hint_here and key == "today" and row_w > 700 * self.ui_scale():
-                    row_w -= self.f.small.measure("按卡片的 ☆ 釘在這裡") + px(self, 28) + 10
                 more_w = self.f.chip.measure("＋99 個") + px(self, 44)
                 tiles, used = [], 0
                 for i, (app, sub, kind) in enumerate(items):      # 一個一個做，放不下就停（以前先做全部再丟掉，v0.50.0）
                     tile = DockTile(fl, self, app, name_px, sub=sub, shelf=kind,
                                     note=self.update_highlight(app) if kind == "updates" else "",
                                     resume=None if kind == "updates" else self.hub.resume_of(app["id"]))
-                    used += tile.est_width() + 10                 # 不等整個視窗排版（v0.10.0）
+                    w = tile.est_width() + 10                     # 不等整個視窗排版（v0.10.0）
+                    used += w
                     if one_row and tiles and used > row_w - (0 if i == len(items) - 1 else more_w):
+                        used += more_w - w
                         tile.destroy()
                         break
                     tiles.append(tile)
@@ -155,7 +155,8 @@ class LayoutMixin:
                     self.shelf_more[key] = more
                 if key == "pins":
                     self.dock_tiles = fl
-                elif hint_here and side:          # 窄的視窗放不下：不為了一句提示多佔一行
+                elif hint_here and side and row_w - used > self.f.small.measure("按卡片的 ☆ 釘在這裡") + px(self, 28):
+                    # 有剩的位置才放：軟體比提示重要
                     fl.add(self.empty_pin_hint(fl))
             else:
                 # 常用列空的（v0.24.0）：一個虛線小格，完整說明在滑鼠停留時（以前一段兩行的字）

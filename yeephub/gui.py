@@ -486,7 +486,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         """標題列的按鈕：視窗很窄、一排放不下時只留符號（v0.15.0）。"""
         if short is None:
             short = getattr(self, "_hdr_short", False)
-        self._hdr_short = short
+        self._hdr_short = short          # True＝只留符號、"mid"＝只收掉「（N 個要修）」（v0.50.0）、False＝全部
+        mid, short = short == "mid", short is True
         try:
             for attr, full, small in self.HDR_LABELS:
                 getattr(self, attr).configure(text=small if short else full)
@@ -495,7 +496,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             if self.recv_btn is not None:
                 n, fix = self.ready_count()                    # v0.31.0：數字只算真的收得了的；收不了的另外寫
                 self.recv_btn.configure(text=("⇩" if short else "⇩ 收更新") + (f" {n}" if n else "")
-                                        + (f"（{fix} 個要修）" if fix and not short else ""))
+                                        + (f"（{fix} 個要修）" if fix and not short and not mid else ""))
+                self.recv_btn.tip = f"另外有 {fix} 個現在收不了，要那個對話修" if fix and (short or mid) else ""
         except (AttributeError, tk.TclError):
             pass
 
@@ -590,6 +592,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         # 很窄：按鈕一排放不下 → 只留符號。寬度用每顆按鈕自己要的寬度加起來算（Label 改字馬上就知道要多寬）：
         # 不能在這裡 update_idletasks——會把還沒處理的改大小先做掉，這一輪讀到的 w 就是舊的（雲端 Linux 動態島跑出標題列）
         self._hdr_labels(False)
+        room = w - PAD - (tx + title_w + badge_w + 24)
+        if self._hdr_btn_width() > room:                    # 先試著收掉一點字，和名字同一排就不用多佔一排
+            self._hdr_labels("mid")
+            if self._hdr_btn_width() > room:
+                self._hdr_labels(False)
         if self._hdr_btn_width() > w - 2 * x0:
             self._hdr_labels(True)
         btn_w = self._hdr_btn_width()

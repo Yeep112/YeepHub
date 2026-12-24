@@ -223,7 +223,7 @@ class Card(RoundFrame):
             want, width = self._fit_used or (self.win.card_width(), self.win.card_width())
         pic = self.win.card_picture(self.app["id"])
         # 圖做成欄寬那麼寬（比卡片多幾個像素），超出的被 top 這個框裁掉：卡片差幾個像素不用重做
-        iw, ih = max(60, want), max(60, min(int(want * 0.44), px(self.win, 200)))
+        iw, ih = max(60, want), max(60, min(int(want * 0.36), px(self.win, 180)))
         waiting = bool(self.shot_path) and pic is None and not self.win.compact and not self.win.shot_in_view(self)
         key = (iw, ih, waiting, self.win.compact, self.busy)
         if pic is None and self._anim is None and key == self._top_key:

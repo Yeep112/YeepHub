@@ -68,6 +68,7 @@ class LookTest(unittest.TestCase):
         self.gui = gui
         self.hub, self.dir = demo.make(owner_mode=True)
         self.root = tk.Tk()
+        self.root.tk.call("tk", "scaling", 96 / 72)      # 前面的測試可能設過 150%，Linux 的 Tk 會沿用到後面的視窗
         self.win = gui.HubWindow(self.root, self.hub)
         gui._pump(self.root, 6)
 
@@ -125,6 +126,19 @@ class LookTest(unittest.TestCase):
         self.assertTrue(rows)
         for ys in rows.values():
             self.assertLessEqual(max(ys) - min(ys), 3)
+
+    def test_open_is_visible_without_scrolling(self):
+        """預設大小的視窗、一打開就看得到第一列的「開啟」（以前要捲到卡片最下面）。"""
+        self.root.geometry("1100x760")
+        self.gui._pump(self.root, 6)
+        first = min((c for c in self.win.cards.values() if c.winfo_ismapped()), key=lambda c: (c.winfo_rooty(), c.winfo_rootx()))
+        canvas = self.win.scroll.canvas
+        bottom = first.open_btn.winfo_rooty() + first.open_btn.winfo_height()
+        w = self.win
+        self.assertLessEqual(bottom, canvas.winfo_rooty() + canvas.winfo_height(), {
+            "size": self.root.winfo_geometry(), "scale": w.ui_scale(), "cols": w._cols, "header": w.header.winfo_height(),
+            "dock": w.dock.winfo_height(), "card": (first.app["id"], first.winfo_rooty(), first.winfo_width()),
+            "top": first.top.winfo_height(), "head": first.head.winfo_height(), "tag": first.tag_lbl.winfo_height()})
 
     def test_tile_click_opens_the_app(self):
         """啟動磚點了就打開；有新版的也一樣（以前是跳到卡片）。"""
