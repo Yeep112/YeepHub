@@ -489,13 +489,13 @@ class LayoutMixin:
                 continue
         slack = int(self.ROW_SLACK * self.ui_scale())
         short, again = set(), False
-        tall = {aid: card.winfo_reqheight() for items in rows.values() for aid, card, _i in items}
+        tall = {aid: card.own_height() for items in rows.values() for aid, card, _i in items}
         again, self._even_seen = tall != getattr(self, "_even_seen", None), tall     # 高度剛剛才變：Tk 可能還沒算完，等一下再看一次（v0.56.0）
         for items in rows.values():
             again = self._line_up([card for _a, card, _i in items]) or again
-            top = max(card.winfo_reqheight() for _a, card, _i in items)
+            top = max(card.own_height() for _a, card, _i in items)
             for aid, card, info in items:
-                want = "nsew" if top - card.winfo_reqheight() <= slack else "new"
+                want = "nsew" if top - card.own_height() <= slack else "new"
                 if want == "new":
                     short.add(aid)
                 if set(str(info.get("sticky", ""))) != set(want):

@@ -109,6 +109,16 @@ class ReceiveStartTest(unittest.TestCase):
                 self.assertIn("收更新中 3/4", self.card.receive_btn._text)
                 self.assertEqual(self.spots(), before)
 
+    def test_a_message_does_not_change_the_card_next_to_it(self):
+        """對齊一列高度時不算下面那行訊息：不然訊息一出現或一消失，隔壁那張就跟著拉長、縮短。"""
+        self.card.say("")
+        self.spots()
+        own = self.card.own_height()
+        self.card.say("已經開啟")
+        self.spots()
+        self.assertGreater(self.card.winfo_reqheight(), own)
+        self.assertEqual(self.card.own_height(), own)
+
     def test_long_status_is_not_hidden_behind_the_search_box(self):
         """使用者 2026-12-24 的截圖：右上角「…更新…（不開視窗，跑完跳通知）」左半邊被搜尋框蓋住。"""
         win = self.win

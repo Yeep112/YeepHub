@@ -171,7 +171,13 @@ class Card(RoundFrame):
     # ---- 尺寸 ----
     FIT_SLACK = 24           # 真的寬度和欄寬差這麼多以內＝已經排到位（左右留白每一欄差幾個像素）
 
+    _height = 0
+
     def _on_resize(self, e):
+        if e.height != self._height:           # 按鈕後來才換行之類的，高度晚一點才變（v0.57.0）：同一列要不要拉齊再看一次
+            self._height = e.height
+            if not self.win.defer("even_rows", self.win.queue_even_rows):
+                self.win.queue_even_rows()
         if abs(e.width - self._width) > 2:
             self._width = e.width
             used, want = self._fit_used, self.win.card_width()
@@ -331,14 +337,19 @@ class Card(RoundFrame):
         return int(want + (cols - 1) * GAP / cols - pad) - 1
 
     def _left_of(self, w):
-        """剛做好、還沒畫出來的字離卡片左邊多遠（v0.57.0）：以前一律猜 PAD + 18，畫出來以後再量又不一樣，字從兩行變一行、卡片跟著跳。"""
-        x, p = PAD, w.master
-        while p is not None and p is not self:
-            if isinstance(p, RoundFrame):
-                x += int(str(p.cget("padx"))) + int(str(p.cget("highlightthickness")))
-            elif p is not self.body:
+        """剛做好、還沒畫出來的字離卡片左邊多遠（v0.57.0）：以前一律猜 PAD + 18，畫出來以後再量又不一樣，字從兩行變一行、卡片跟著跳。
+        一層一層往上加留白，和畫出來以後量的一樣；算不出來（不在最左邊那一欄）才用猜的。"""
+        x, p = 0, w
+        while p is not self:
+            if p is None or p.winfo_manager() != "grid":
                 return PAD + 18
+            info = p.grid_info()
+            if int(info.get("column", 0)):
+                return PAD + 18
+            pad = info.get("padx", 0)
+            x += int(str(pad[0] if isinstance(pad, (tuple, list)) else str(pad).split()[0]))
             p = p.master
+            x += int(str(p.cget("padx"))) + int(str(p.cget("highlightthickness"))) + int(str(p.cget("bd")))
         return x
 
     def fit(self):
@@ -1148,6 +1159,15 @@ class Card(RoundFrame):
                 self._msg_job = self.after(self.MSG_SETTLE_MS, self.settle_msg)
             except tk.TclError:
                 pass
+
+    def own_height(self):
+        """這張卡片自己要多高，不算下面那行訊息（v0.57.0）：訊息來來去去，不能讓隔壁那張一下拉長、一下縮短。"""
+        h = self.winfo_reqheight()
+        if self.msg.winfo_manager():
+            pad = self.msg.grid_info().get("pady", 0)
+            pad = [int(str(p)) for p in (pad if isinstance(pad, (tuple, list)) else str(pad).split())]
+            h -= self.msg.winfo_reqheight() + (pad[0] * 2 if len(pad) == 1 else sum(pad))
+        return h
 
     def show_msg(self):
         """沒有訊息時不佔一行（v0.50.0）。"""

@@ -402,7 +402,7 @@
     - 隱私規則：雲端測試跑 `tools/privacy_rule.py --github`（公開的），`tools/prepush.py` 最後跑 `--private`（tallomi-dev、yeep-core），`check_receive.py` 也會說。只提醒、不擋發佈；看到就去補。
 97. **收更新開始時不變高、電腦在跑別的測試先提醒**（v0.57.0，使用者 2026-12-24）：
     - 收更新中的字寫在「待收」那一行（`Card.receiving_text`，放不下就少寫一點、不換行）、按鈕、上緣那條（`recv_pct`，照這台電腦平常要多久）；**不要用 `card.say` 寫進度**，會多一行把下面的卡片往下推。
-      `Card.show_receiving` 只換字。精簡、列表排法的上緣那條疊在卡片上，不佔高度。「第幾步」每一行都看（`recv_step`），併在一起畫時才不會漏掉。
+      `Card.show_receiving` 只換字。同一列對齊高度時不算下面那行訊息（`Card.own_height`）；換行寬度「畫出來前」和「畫出來後」算的要一樣（`Card._left_of`）。精簡、列表排法的上緣那條疊在卡片上，不佔高度。「第幾步」每一行都看（`recv_step`），併在一起畫時才不會漏掉。
     - `procs.tests_running` 只問「有沒有叫 Runner.Worker 的程式」，不列別的程式、不讀指令列、不連網；看不出來就不擋。Tallomi 自己會請 runner 暫停，不用問（`PAUSES_RUNNER`）。
       按了「等它跑完再提醒我」才每分鐘看一次，跑完、關掉、3 小時就停；**只提醒，不自己收**（第 26 條）。測試一律設 `YEEPHUB_NO_RUNNER_CHECK`。
     - 右上角的字變長時要請標題列重排（`Island.room`），不然會被搜尋框蓋住。
