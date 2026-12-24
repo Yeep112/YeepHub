@@ -6,7 +6,7 @@ import sys
 import time
 import unittest
 
-from tests.helpers import FakeTray, isolate_marks, tempdir
+from tests.helpers import FakeTray, isolate_marks, tempdir, until
 from yeephub import autostart, demo, instance, tray as TR
 from yeephub.yeep_core import receivemark as RM
 
@@ -137,9 +137,7 @@ class BackgroundV0110Test(unittest.TestCase):
         self.assertTrue(win.hidden())
         self.assertIsNotNone(win._bg_job)                                 # 開始看收更新紀錄
         win.q.put(("tray", "show"))
-        self.gui._pump(self.root, 3)
-        time.sleep(0.15)
-        self.gui._pump(self.root, 2)
+        self.assertTrue(until(self.root, lambda: self.root.state() in ("normal", "zoomed")))
         self.assertIn(self.root.state(), ("normal", "zoomed"))
         opened = []
         win.open_receive_check = lambda: opened.append("check")

@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.helpers import tempdir, write
+from tests.helpers import tempdir, until, write
 from yeephub import demo, owner, receivelog as RL
 
 try:
@@ -233,7 +233,7 @@ class ReceiveReasonGuiTest(unittest.TestCase):
         want = dlg.chosen()
         dlg.close()
         win.start_batch(want, probe=lambda: True)
-        self._wait(1.5)
+        self.assertTrue(until(self.root, lambda: win.summary_dlg is not None))
         sd = win.summary_dlg
         self.assertIsNotNone(sd)
         states = [r["state"] for r in sd.results]

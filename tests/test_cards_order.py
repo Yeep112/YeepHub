@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.helpers import isolate_marks, tempdir, write
+from tests.helpers import isolate_marks, tempdir, until, write
 from yeephub import demo, owner, plugins, shortcuts, status
 from yeephub.yeep_core import receivemark as RM
 
@@ -292,8 +292,7 @@ class WindowV080Test(unittest.TestCase):
         win.dpi_finder = lambda root: 96
         win._on_root_conf(type("E", (), {"widget": self.root, "width": 1100})())
         self.assertIsNotNone(win._dpi_job)                                 # 移動後排一次查（不是每次 Configure 都查）
-        self.gui._pump(self.root, 2)
-        time.sleep(0.45)
+        self.assertTrue(until(self.root, lambda: win._dpi_job is None))
         self.gui._pump(self.root, 3)
         self.assertIsNone(win._dpi_job)
         self.assertAlmostEqual(win.ui_scale(), 1.0, places=2)              # 拖回 100%

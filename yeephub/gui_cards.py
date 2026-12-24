@@ -73,8 +73,8 @@ class Card(RoundFrame):
         self.thumb = tk.Label(self.top, bg=self.t["surface2"], bd=0, padx=0, pady=0, cursor="hand2")
         self.thumb.wrap = False
         self.thumb.bind("<Double-Button-1>", lambda e: self.on_open())
-        self.band = tk.Canvas(self.top, height=BAND, highlightthickness=0, bd=0, bg=S)
-        self.band.place(relx=0, rely=1.0, anchor="sw", relwidth=1.0, height=BAND)
+        self.band = tk.Canvas(self, height=BAND, highlightthickness=0, bd=0, bg=S)
+        self.band.place(in_=self.top, relx=0, rely=1.0, anchor="sw", relwidth=1.0, height=BAND)
         self.band.bind("<Configure>", lambda e: self.draw_band())
         # 標題列
         head = tk.Frame(self, bg=S)
@@ -132,6 +132,9 @@ class Card(RoundFrame):
         tk.Frame(self, bg=S, height=PAD - 2, width=1).grid(row=7, column=0)
         self.rowconfigure(7, weight=1)
         self.recv_line, self.bg_receiving, self.update_btn = "", False, None
+        self._pend_lines = 1
+        self.recv_note = ""        # 收更新時寫在「待收」那一行的字（v0.57.0）：不另外多一行
+        self.pend_lbl = None
         self._fade_job = None
         self.bind("<Configure>", self._on_resize)
         self.bind("<Enter>", lambda e: self.configure(highlightbackground=self.t["accent"]))
@@ -233,7 +236,8 @@ class Card(RoundFrame):
             return
         t = self.t
         a = b = self.app.get("color") or t["accent"]
-        key = (a, b, self.busy, self.stage, self.stage_pct)
+        pct = self.stage_pct if self.stage else self.recv_pct()
+        key = (a, b, self.busy, self.stage, pct)
         if key == self._band_key and self._band_w > 1:
             if w != self._band_w:            # 只是寬度變了：整條橫向拉長（一次呼叫），不用重畫 32 格（v0.10.0）
                 c.scale("all", 0, 0, w / self._band_w, 1)
@@ -243,12 +247,12 @@ class Card(RoundFrame):
         c.delete("all")
         end = w
         if self.busy:
-            end = max(int(w * 0.04), int(w * min(100, self.stage_pct or 0) / 100)) if self.stage else w
+            end = max(int(w * 0.04), int(w * min(100, pct or 0) / 100)) if pct is not None else w
             c.create_rectangle(0, 0, w, BAND, fill=t["surface2"], outline=t["surface2"])
-        steps = 1 if not self.busy or self.stage else 2
+        steps = 1 if not self.busy or pct is not None else 2
         for i in range(steps):
             x0, x1 = end * i / steps, end * (i + 1) / steps + 1
-            col = _mix(a, b, i / max(1, steps - 1)) if not (self.busy and not self.stage) else t["accent"]
+            col = _mix(a, b, i / max(1, steps - 1)) if not (self.busy and pct is None) else t["accent"]
             c.create_rectangle(x0, 0, x1, BAND, fill=col, outline=col)
 
     def fit_top(self, width=None, want=None):
@@ -301,9 +305,14 @@ class Card(RoundFrame):
                                  fg=paint.on_color(self.app.get("color") or self.t["accent"])[1],
                                  bg=self._top_fill, wraplength=max(120, width - 60))
             self.thumb.place(x=0, y=0, relwidth=1.0, height=ih)
-        if self.win.compact and not self.busy:         # 精簡、列表：平常沒有上緣那條線（v0.50.0），下載時才出現
+        if self.win.compact:         # 精簡、列表：平常沒有上緣那條線（v0.50.0），忙的時候才出現
             self.top.grid_remove()
+            if self.busy:            # 疊在卡片最上緣、不佔高度（v0.57.0）：以前多出 4 px，那一列以下全部往下移
+                self.band.place(in_=self, x=0, relx=0, rely=0, anchor="nw", relwidth=1.0, height=BAND)
+            else:
+                self.band.place_forget()
         else:
+            self.band.place(in_=self.top, relx=0, rely=1.0, anchor="sw", relwidth=1.0, height=BAND)
             self.top.grid()
             if int(self.top.cget("height")) != ih + BAND:
                 self.top.configure(height=ih + BAND)
@@ -320,6 +329,17 @@ class Card(RoundFrame):
         except (tk.TclError, ValueError, TypeError):
             pad = GAP
         return int(want + (cols - 1) * GAP / cols - pad) - 1
+
+    def _left_of(self, w):
+        """剛做好、還沒畫出來的字離卡片左邊多遠（v0.57.0）：以前一律猜 PAD + 18，畫出來以後再量又不一樣，字從兩行變一行、卡片跟著跳。"""
+        x, p = PAD, w.master
+        while p is not None and p is not self:
+            if isinstance(p, RoundFrame):
+                x += int(str(p.cget("padx"))) + int(str(p.cget("highlightthickness")))
+            elif p is not self.body:
+                return PAD + 18
+            p = p.master
+        return x
 
     def fit(self):
         """截圖和文字寬度跟著卡片走：視窗變窄時換行，不會被切掉。"""
@@ -370,7 +390,7 @@ class Card(RoundFrame):
             # 區塊左右的留白一樣寬：可用寬度 = 卡片寬 − 2 × 左邊的距離（再留一點邊）
             # 卡片一時被撐得比欄寬還寬時（剛打開、還沒排好），量到的 x 會比欄寬還大 → 換行寬度變 100、整張卡片變成一條很高的字
             # （v0.18.0：150% 時捲動區超過 X 視窗的上限 32767，Linux 直接 BadAlloc）：x 不合理就用預設的留白
-            x = (w.winfo_rootx() - left) if w.winfo_ismapped() else PAD + 18
+            x = (w.winfo_rootx() - left) if w.winfo_ismapped() else self._left_of(w)
             if not 0 <= x <= width // 3:
                 x = PAD + 18
             w.configure(wraplength=max(100, width - 2 * x - 12))
@@ -523,7 +543,7 @@ class Card(RoundFrame):
             self.chip("開著", "good")
         if self.win.hub.last_offline:
             self.chip("離線", "muted")
-        if lst and not (self.busy or self.fail):     # 列表：平常只有一行，忙的時候、開不起來才展開
+        if lst and not ((self.busy and not (self.bg_receiving or self.recv_note)) or self.fail):   # 列表：平常只有一行，下載、開不起來才展開
             self.body.grid_remove()
         else:
             self.body.grid()
@@ -714,7 +734,7 @@ class Card(RoundFrame):
         # 擁有者
         self.receive_btn = None
         self.receive_log_btn = None
-        self.ask_btn = None
+        self.ask_btn = self.pend_lbl = None
         if v.get("owner"):
             pend = v.get("pending")
             if has_pending(v):
@@ -725,8 +745,11 @@ class Card(RoundFrame):
                 stack = v.get("pending_stack") or []
                 opened = self.owner_notes_open and not compact
                 # v0.52.0：平常只有兩行——哪一版、雲端結果、按鈕；時間、上次收更新、這一版改了什麼，按「▾ 重點」才展開
-                self.label(p, f"待收 v{pend['version']}　雲端 {ci} {ci_short(pend.get('ci_text', ''), opened)}", "owner",
-                           font=self.f.bold).grid(row=0, column=0, sticky="ew")
+                self._pend_text = f"待收 v{pend['version']}　雲端 {ci} {ci_short(pend.get('ci_text', ''), opened)}"
+                self.pend_lbl = self.label(p, self.receiving_text() or self._pend_text, "owner", font=self.f.bold)
+                self.pend_lbl.grid(row=0, column=0, sticky="ew")
+                if self.busy and self._pend_lines > 1:
+                    self.pend_lbl.configure(height=self._pend_lines)        # 本來兩行的，收的時候也留兩行
                 lo, hi, basis = v.get("receive_time") or (None, None, "")
                 if v.get("rules_only"):                          # v0.55.0：不用每個都馬上收
                     self.label(p, sources.QUIET_TEXT, "body").grid(row=1, column=0, sticky="ew", pady=(4, 0))
@@ -793,8 +816,8 @@ class Card(RoundFrame):
                 if fail and not self.busy:
                     self.receive_log_btn = fl.add(Btn(fl, self.win, "看紀錄", command=self.on_receive_log))
                 if self.busy and getattr(self, "bg_receiving", False):     # 背景收更新中（v0.13.0）
-                    fl.add(Btn(fl, self.win, "看進度", command=self.on_receive_progress))
-                if not compact:
+                    fl.add(self.flow_link(fl, "看進度", self.on_receive_progress))
+                elif not compact:                      # 收的時候「重點」的位置讓給「看進度」（v0.57.0）：窄的卡片才不會多一排
                     fl.add(self.flow_link(fl, "▴ 收起" if opened else f"▾ {len(pts)} 個重點" if pts else "▾ 詳細",
                                           self.toggle_owner_notes))
             elif not compact:
@@ -931,13 +954,63 @@ class Card(RoundFrame):
 
     def receive_left(self, now=None):
         """收更新大約還要多久（v0.16.0）：用這台電腦最近 5 次的中位數，沒有紀錄就用雲端測試的時間估。"""
-        t0 = getattr(self, "recv_t0", None)
+        t0 = self.recv_t0
         if not t0:
             return ""
+        return estimate.remaining_text(self.receive_expected(), (now or time.time()) - t0)
+
+    def receive_expected(self):
         hist = self.win.hub.store.timings(self.app["id"], "receive_s")
         lo, hi, _basis = (self.v or {}).get("receive_time") or (None, None, "")
-        exp = estimate.expected(hist, ((lo + hi) / 2) if lo and hi else None)
-        return estimate.remaining_text(exp, (now or time.time()) - t0)
+        return estimate.expected(hist, ((lo + hi) / 2) if lo and hi else None)
+
+    def recv_step(self, line=None):
+        """收更新程式印的「3/4」→ (3, 4)；還沒印到 → None。印過就記著（後面是一大堆測試的點點）。"""
+        m = re.search(r"(?<![\d/])(\d{1,2})\s*[/／]\s*(\d{1,2})(?![\d/])", (line or self.recv_line or "")[:40])
+        if m and int(m.group(2)):
+            self._step = (min(int(m.group(1)), int(m.group(2))), int(m.group(2)))
+        return self._step if self.bg_receiving else None
+
+    _step = None
+
+    def recv_pct(self, now=None):
+        """背景收更新做了幾 %（上緣那條，v0.57.0）：照這台電腦最近收這個軟體花多久算，最多 95；沒有紀錄就看第幾步。不是在背景收 → None。"""
+        if not (self.busy and self.bg_receiving):
+            return None
+        exp = self.receive_expected() if self.recv_t0 else None
+        if exp:
+            return int(min(95, max(3, 100 * ((now or time.time()) - self.recv_t0) / exp)))
+        step = self.recv_step()
+        return int(100 * step[0] / step[1]) if step else 3
+
+    recv_t0 = None
+
+    def receiving_text(self):
+        """收更新時「待收」那一行改寫的字（v0.57.0）：正在收 v1.2.3　第 3／4 步　大約還要 2 分鐘。沒有在收 → ""。"""
+        if not self.busy or not (self.bg_receiving or self.recv_note):
+            return ""
+        step = self.recv_step()
+        base = f"正在收 v{((self.v or {}).get('pending') or {}).get('version') or '?'}"
+        where, left = f"第 {step[0]}／{step[1]} 步" if step else self.recv_note, self.receive_left() if self.bg_receiving else ""
+        room = self.win.card_width() - 2 * PAD - px(self.win, 40)
+        for bits in ((base, where, left), (base, left or where)):      # 放不下就少寫一點，不要變兩行
+            text = "　".join(x for x in bits if x)
+            if self.f.bold.measure(text) <= room:
+                return text
+        return base
+
+    def show_receiving(self):
+        """只換字和上緣那條，卡片不重做、不變高。"""
+        self.update_btn_progress()
+        self.draw_band()
+        flow = getattr(self.receive_btn, "master", None)
+        if isinstance(flow, Flow):
+            flow.reflow()                       # 按鈕的字變寬了：旁邊的「看進度」讓開
+        if self.pend_lbl is not None:
+            try:
+                self.pend_lbl.configure(text=self.receiving_text() or self._pend_text)
+            except tk.TclError:
+                pass
 
     def update_btn_progress(self):
         """按鈕自己顯示進度（v0.15.0）：下載、安裝時是「開啟」那顆，背景收更新時是「收更新」那顆。"""
@@ -947,12 +1020,8 @@ class Card(RoundFrame):
         elif self.open_btn is not None:
             self.open_btn.set_progress(None)
         if self.busy and self.bg_receiving and self.receive_btn is not None:
-            m = re.search(r"(?<![\d/])(\d{1,2})\s*[/／]\s*(\d{1,2})(?![\d/])", self.recv_line or "")
-            if m and int(m.group(2)):
-                a, b = int(m.group(1)), int(m.group(2))
-                self.receive_btn.set_progress(100.0 * min(a, b) / b, f"收更新中 {a}/{b}")
-            else:
-                self.receive_btn.set_progress(3, "收更新中…")
+            step = self.recv_step()
+            self.receive_btn.set_progress(self.recv_pct() or 3, f"收更新中 {step[0]}/{step[1]}" if step else "收更新中…")
 
     def fade_in(self, steps=6, ms=40):
         """新出現的卡片：外框從主題色淡回平常的顏色（Tk 沒有半透明，只能做到這樣；v0.15.0）。「減少動畫」、休眠、專注時不跑。"""

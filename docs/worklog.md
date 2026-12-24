@@ -10,6 +10,17 @@
 
 ---
 
+## v0.57.0（2026-12-24）— 收更新開始時卡片不變高、電腦在跑別的測試先提醒、說明改白話｜狀態：已推 pending
+
+使用者 23:24 貼回清單 4 項。
+1. 收更新開始時不多一行：`Card.receiving_text`／`show_receiving`／`recv_pct`／`recv_step`，`HubWindow._recv_note`；精簡排法的上緣那條改成疊在卡片上（以前多 4 px）；列表排法收的時候不展開。窄的卡片「重點」的位置讓給「看進度」。
+   順便修：右上角的狀態變長時被搜尋框蓋住左半邊（使用者 22:35 的截圖看得到）→ `looks.Island.room`。
+2. `procs.tests_running`（Windows `tasklist` 只問 Runner.Worker.exe）、`BusyPcDialog`、`ReceiveMixin.ask_busy_pc`／`wait_for_tests`／`tests_finished`；一次收好幾個也會先看。
+3. `docs/apps.json` 四個軟體的 `description` 改白話，專有名詞放到最後一句（搜尋得到）。`yeep.json` 不比 `description`，不用改別的 repo。
+4. `tests/helpers.until`，改了 18 個「固定等不到 2 秒就檢查」的地方；留下的固定等都是確認「沒有發生」。
+- 測試：`tests/test_busy_pc.py`，資料都是示範的。
+- 還沒做完：收完的那一刻，「待收」那一塊消失、換成「收更新完成」，那張卡片還是會變矮；Tallomi 卡片「這個月記了幾筆」還在等使用者確認（涉及隱私，沒有做）。
+
 ## v0.56.0（2026-12-24）— 重新整理、按「開啟」時不再整頁重畫｜狀態：已推 pending
 
 使用者 22:13 傳影片（在 Yeep Hub 按 LowTempAnalysis 的「開啟」、再收 Yeep Hub），22:16「並且頁面刷新的時候會卡頓」，22:26「所有卡片都會重劃的樣子 所以才會卡頓」。

@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.helpers import FakeTray, tempdir
+from tests.helpers import FakeTray, tempdir, until
 from yeephub import demo, owner, receivelog as RL
 
 try:
@@ -205,7 +205,8 @@ class GuiV0120Test(unittest.TestCase):
                 time.sleep(0.02)
         self.assertIn("在背景收", asked[0])
         self.assertEqual(calls, [True])
-        self.assertTrue(any("背景收更新：3/4" in t for t in texts))
+        self.assertFalse(any("背景收更新" in t for t in texts))                # v0.57.0：不在卡片上多一行，寫在按鈕和「待收」那一行
+        self.assertEqual(card._step, (3, 4))
         self.assertIn("收更新完成", card.msg.cget("text"))
 
     def test_window_when_receive_asks(self):
@@ -218,7 +219,7 @@ class GuiV0120Test(unittest.TestCase):
         with mock.patch.object(self.gui.sys, "platform", "win32"), \
                 mock.patch.object(self.gui.messagebox, "askokcancel", side_effect=lambda *a, **k: asked.append(a[1]) or True):
             win.start_receive(card)
-            self._wait(1.0)
+            self.assertTrue(until(self.root, lambda: calls))
         self.assertIn("開一個新視窗", asked[0])
         self.assertIn("問你問題", asked[0])
         self.assertEqual(calls, [False])
@@ -270,9 +271,7 @@ class GuiV0120Test(unittest.TestCase):
         win.root.after_cancel(win._close_job)
         win._close_job = None
         win._close_tick()
-        end = time.time() + 15                  # 等通知真的出現（v0.55.0：以前固定等 0.6 秒，電腦忙的時候不夠）
-        while not (win.tray.notes and win._close_job is None) and time.time() < end:
-            self._wait(0.1)
+        self.assertTrue(until(self.root, lambda: win.tray.notes and win._close_job is None))
         self.assertIn("已更新到 v0.5.4", win.tray.notes[-1][1])
         self.assertIsNone(win._close_job)                                            # 沒有在等的了就不再排
 

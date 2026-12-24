@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.helpers import isolate_marks, tempdir, write
+from tests.helpers import isolate_marks, tempdir, until, write
 from yeephub import demo, owner, plugins, shortcuts, status
 from yeephub.yeep_core import receivemark as RM
 
@@ -251,7 +251,7 @@ class ReceiveChainTest(unittest.TestCase):
         with mock.patch.object(self.gui.messagebox, "askokcancel",
                                side_effect=lambda *a, **k: asked.append(a[1]) or len(asked) <= 1):
             first = win.receive_next()
-            self._wait(2.0)
+            self.assertTrue(until(self.root, lambda: got and len(asked) >= min(2, len(ready))))
         self.assertEqual(first.app["id"], ready[0])
         self.assertEqual(got, [ready[0]])                     # 第二個問了、你按取消 → 不收
         self.assertGreaterEqual(len(asked), 2 if len(ready) > 1 else 1)
@@ -262,7 +262,8 @@ class ReceiveChainTest(unittest.TestCase):
         self.hub.receive = lambda aid, popen=None, **kw: (False, 1.0)
         with mock.patch.object(self.gui.messagebox, "askokcancel", return_value=True) as ok:
             win.receive_next()
-            self._wait(1.5)
+            self.assertTrue(until(self.root, lambda: ok.called and not win._receive_chain))
+            self._wait(1.0)                                     # 這段時間內不能再問第二個
         self.assertEqual(ok.call_count, 1)
         self.assertFalse(win._receive_chain)
         self.assertIsNone(win._job_chain)
@@ -314,7 +315,7 @@ class ReceiveChainTest(unittest.TestCase):
         self.assertGreaterEqual(len(want), 1)
         with mock.patch.object(self.gui.messagebox, "askokcancel") as ask:
             self.assertTrue(dlg.start(probe=lambda: True))
-            self._wait(1.5 + len(want) * 1.2)
+            self.assertTrue(until(self.root, lambda: len(got) == len(want) and not win._receive_chain))
         ask.assert_not_called()                                         # 開始前勾的那一次就是確認
         self.assertEqual([a for a, _ in got], want)                     # 照畫面上的順序、一次一個
         self.assertTrue(all(auto for _a, auto in got))                  # 視窗 20 秒自己關，才接得下去
@@ -328,7 +329,8 @@ class ReceiveChainTest(unittest.TestCase):
         dlg = win.open_receive_batch()
         want = dlg.chosen()
         win.start_batch(want, probe=lambda: True)
-        self._wait(1.5)
+        self.assertTrue(until(self.root, lambda: got and not win._receive_chain))
+        self._wait(1.0)                                                  # 這段時間內不能接著收下一個
         self.assertEqual(got, want[:1])                                  # 第一個沒發佈 → 後面的不收
         self.assertEqual(win._batch, [])
         self.assertFalse(win._receive_chain)
@@ -339,7 +341,8 @@ class ReceiveChainTest(unittest.TestCase):
         self.hub.online = lambda probe=None: False
         dlg = self.win.open_receive_batch()
         dlg.start(probe=lambda: False)
-        self._wait(0.6)
+        self.assertTrue(until(self.root, lambda: not self.win._receive_chain))
+        self._wait(0.3)
         self.assertEqual(got, [])
         self.assertFalse(self.win._receive_chain)
 
@@ -423,7 +426,7 @@ class ReceiveChainTest(unittest.TestCase):
                 {"id": "tallomi", "name": "Tallomi", "state": "bad", "text": "但是這台電腦：找不到收更新"}]
         with mock.patch.object(self.hub, "receive_check", return_value=rows):
             dlg = win.open_receive_check()
-            self._wait(1.0)
+            self.assertTrue(until(self.root, lambda: dlg.rows == rows))
         self.assertEqual(dlg.rows, rows)
         self.assertIn("1 個可以收、1 個不能收", dlg.sub.cget("text"))
         self.assertNotIn("disabled", dlg.batch_btn.state())

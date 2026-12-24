@@ -44,6 +44,24 @@ def list_processes(runner=None):
     return out
 
 
+TEST_RUNNER = "Runner.Worker"       # GitHub 的 runner 真的在跑一個測試時才有這個程式（在等工作的是 Runner.Listener）
+
+
+def tests_running(runner=None):
+    """這台電腦正在跑別的測試嗎（v0.57.0）。只問「有沒有叫這個名字的程式」，不讀它在跑什麼、不連網；看不出來 → False（不擋收更新）。"""
+    if os.environ.get("YEEPHUB_NO_RUNNER_CHECK") and runner is None:     # 測試：雲端和使用者的電腦上可能真的有 runner
+        return False
+    try:
+        if sys.platform.startswith("win"):
+            p = (runner or subprocess.run)(["tasklist", "/FI", f"IMAGENAME eq {TEST_RUNNER}.exe", "/NH", "/FO", "CSV"],
+                                           capture_output=True, text=True, errors="replace", timeout=15, creationflags=CREATE_NO_WINDOW)
+            return TEST_RUNNER.lower() in (p.stdout or "").lower()
+        p = (runner or subprocess.run)(["pgrep", "-x", TEST_RUNNER], capture_output=True, text=True, timeout=15)
+        return p.returncode == 0
+    except (OSError, subprocess.SubprocessError, AttributeError):
+        return False
+
+
 def running_in(folder, procs, me=None):
     """procs 裡在 folder 裡面跑的程式的 pid（不含 Yeep Hub 自己）。"""
     if not folder:

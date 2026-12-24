@@ -107,6 +107,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._job_chain = None                     # 一個一個收：收完一個、稍等再接下一個（v0.9.0）
         self._batch, self._batch_total = [], 0     # 一次選好要收的（v0.9.0）
         self.receive_dlg = None
+        self.busy_dlg = None
         self._dpi_job = None                       # 換螢幕查縮放（v0.8.0）
         self._mark_job = None                      # 另一邊正在收更新時，每 10 秒看一次紀錄檔（收完就停，v0.9.0）
         self._pub_job = None                       # 剛發佈：2、5、10 分鐘後再查一次網站（v0.20.0）
@@ -152,7 +153,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     # ---- 建畫面（換主題時整個重建） ----
     DIALOGS = ("palette", "versions_dlg", "settings_dlg", "looks_dlg", "welcome_dlg", "rollback_dlg", "plugins_dlg", "activity_dlg",
-               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg")
+               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg")
 
     def build(self, first_screen=False):
         """整個畫面重建。first_screen（v0.53.0，換外觀、換排法用）：先畫看得到的卡片，其他的一次幾張接著畫，不用等全部好。"""
@@ -661,8 +662,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         full = w - 2 * x0
         sh = self.search_box.winfo_reqheight()
         room = min(int(full * 0.52), self.island.natural_w())
+        self.island.room = None
         if full - room - 12 >= int(300 * self.ui_scale()) and not self.island.expanded:
-            self.island.align = "right"
+            self.island.align, self.island.room = "right", room
             self.island.place(w - x0, y_text + max(0, (sh - self.island.height()) // 2), int(full * 0.52))
             sw, y_search = full - room - 12, y_text
             y_text = y_search + max(0, self.island.height() - sh)
@@ -1738,6 +1740,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 if item[0] == "recvline":            # 背景收更新的進度（v0.12.0）：先記著，v0.19.0 起併在一起更新
                     _, card, text = item
                     self._recv_pending[card] = text
+                    if text.lstrip()[:1].isdigit():
+                        card.recv_step(text)               # 「3/4 …」後面緊接著一堆點點：併在一起畫時不要漏掉第幾步
                     continue
                 if item[0] == "openfail":
                     _, card, code, log = item

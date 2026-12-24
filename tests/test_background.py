@@ -6,7 +6,7 @@ import os
 import time
 import unittest
 
-from tests.helpers import tempdir
+from tests.helpers import tempdir, until
 from yeephub import demo
 
 try:
@@ -83,9 +83,7 @@ class BackgroundTest(unittest.TestCase):
         win.on_close_button(tell=told.append)
         self.assertEqual(len(told), 1)                                  # 只說第一次
         win.q.put(("instance", "show", None))                            # 又從捷徑打開一次
-        self.gui._pump(self.root, 2)
-        time.sleep(0.15)
-        self.gui._pump(self.root, 2)
+        self.assertTrue(until(self.root, lambda: self.root.state() in ("normal", "zoomed")))
         self.assertIn(self.root.state(), ("normal", "zoomed"))          # Mac 叫回來時可能是 zoomed
         win.set_close_mode("hide")
         self.assertEqual(win.on_close_button(tell=told.append), "hide")
@@ -111,7 +109,7 @@ class BackgroundTest(unittest.TestCase):
         win.start_refresh = lambda auto=True: calls.append(auto)
         win._refresh_t = time.time() - win.REFRESH_AFTER_S - 10
         win.on_focus_in()
-        time.sleep(0.6)
+        self.assertTrue(until(self.root, lambda: calls))
         self.gui._pump(self.root, 3)
         self.assertEqual(calls, [True])
         win.on_focus_in()                                               # 剛查過：不再查

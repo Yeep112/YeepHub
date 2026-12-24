@@ -28,6 +28,7 @@ __all__ = [
     "RollbackDialog",
     "ReceiveBatchDialog",
     "ReceiveCheckDialog",
+    "BusyPcDialog",
     "BatchSummaryDialog",
     "ActivityDialog",
     "HealthDialog",
@@ -1259,6 +1260,33 @@ class ReceiveBatchDialog(_Dialog):
         ids = self.chosen()
         self.close()
         return self.win.start_batch(ids, probe=probe)
+
+
+class BusyPcDialog(_Dialog):
+    """按了收更新，但這台電腦正在跑別的測試（v0.57.0）：等它跑完再提醒，或現在就收。"""
+
+    def __init__(self, win, names, go, wait):
+        super().__init__(win, "這台電腦正在跑別的測試", "560x190", attr="busy_dlg")
+        self.top.minsize(380, 170)             # 只有兩行字，沒有清單
+        self.canvas.master.grid_remove()
+        self.on_leave = None
+        self.sub.configure(text=f"例如 Tallomi 的自動測試。兩邊一起跑都會變慢，{names} 也可能只因為電腦太忙而沒收成。\n"
+                                "建議等它跑完：Yeep Hub 會看著，跑完提醒你（不會自己收）。")
+
+        def pick(what, leave=True):
+            if not leave:
+                self.on_leave = None
+            self.close()
+            what()
+        self.wait_btn = self.foot.add(Btn(self.foot, win, "等它跑完再提醒我", kind="primary", command=lambda: pick(wait)))
+        self.now_btn = self.foot.add(Btn(self.foot, win, "現在就收", command=lambda: pick(go, leave=False)))
+        self.foot.add(Btn(self.foot, win, "取消", kind="ghost", command=self.close))
+
+    def close(self):
+        leave, self.on_leave = self.on_leave, None
+        super().close()
+        if leave:
+            leave()
 
 
 class ReceiveCheckDialog(_Dialog):

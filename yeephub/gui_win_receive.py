@@ -174,13 +174,20 @@ class ReceiveMixin:
         self._batch, self._batch_total, self._receive_chain = list(ready), len(ready), True
         self._batch_results, self._batch_t0 = [], time.time()       # 跑完給總結（v0.10.0）
 
-        def after_probe(_card, online, _err):
+        def after_probe(_card, res, _err):
+            online, testing = res or (False, False)
+            if online and testing:
+                def stop():
+                    self._batch, self._receive_chain, self._batch_results = [], False, []
+                dlg = self.ask_busy_pc(ready, self._batch_next)
+                dlg.on_leave = stop               # 沒有選「現在就收」：這一批先不收
+                return
             if online:
                 self._batch_next()
                 return
             self._batch, self._receive_chain, self._batch_results = [], False, []
             self.show_flash("現在連不上網路，收不了：連上網路後再按一次「一個一個收」", force=True)
-        self.run_bg(None, lambda: self.hub.online(probe), after_probe)
+        self.run_bg(None, lambda: self._before_receive(ready, probe), after_probe)
         return True
 
     def _batch_next(self):
@@ -273,12 +280,10 @@ class ReceiveMixin:
             if text == card.recv_line:
                 continue
             card.recv_line = text
-            card.update_btn_progress()                      # 「收更新」那顆自己顯示 3/4（v0.15.0）
             act = "收更新：" + text[:60]
             if act != card.activity:
                 card.activity, island = act, True
-            left = card.receive_left()                      # 大約還要多久（v0.16.0，最近 5 次的中位數）
-            card.say("背景收更新：" + text[:120] + (f"　·　{left}" if left else ""))
+            card.show_receiving()                           # 「收更新」那顆、「待收」那一行、上緣那條（v0.57.0：不再多一行把下面的卡片往下推）
         self.update_tray_tip()                              # 一樣的字 tray 自己不送（v0.14.0）
         if island:
             self.island_changed()
@@ -302,7 +307,13 @@ class ReceiveMixin:
         if from_queue and self.notice_state and self.notice_state.get("queue"):
             self.set_notice(None)
 
-        def after_probe(card, online, _err):
+        def after_probe(card, res, _err):
+            online, testing = res or (False, False)
+            card.recv_note = ""
+            card.show_receiving()
+            if online and testing:                      # 這台電腦正在跑別的測試（v0.57.0）
+                self.ask_busy_pc([aid], lambda: self._run_receive(card, by_ai=by_ai))
+                return
             if online:
                 self._run_receive(card, by_ai=by_ai)
                 return
@@ -314,15 +325,83 @@ class ReceiveMixin:
                 card.say("已排隊：連上網路後會提醒你")
                 self.after_change(card)
 
-        self.run_bg(card, lambda: self.hub.online(probe), after_probe, "先看看連不連得上網路…")
+        self._recv_note(card, "先看看網路…")
+        self.run_bg(card, lambda: self._before_receive([aid], probe), after_probe)
+
+    # ---- 這台電腦正在跑別的測試（v0.57.0）----
+    # 2026-12-24：Magic Tool 沒收成，因為同一段時間 Tallomi 的測試在同一台電腦上跑，量到的速度慢 5.4 倍
+    PAUSES_RUNNER = ("tallomi",)          # 它自己的收更新會先請那個測試暫停（tools/receive_update.py 的 RunnerAside）：不用問
+    RUNNER_EVERY_MS = 60 * 1000           # 你按了「等它跑完再提醒我」才開始看，跑完、關掉、超過 3 小時就停
+    RUNNER_GIVE_UP_S = 3 * 3600
+    _runner_wait = None
+
+    @staticmethod
+    def _recv_note(card, text):
+        """收更新開始：字寫在「待收」那一行；上一次的訊息清掉但留著那一行，卡片不變高。"""
+        if card.pend_lbl is not None and not card.receiving_text():
+            card._pend_lines = max(card._pend_lines, str(tk.Label.cget(card.pend_lbl, "text")).count("\n") + 1)
+        card.recv_note, card._step = text, None
+        if str(card.msg.cget("text")).strip():
+            card.msg.configure(text="\u3000")        # 全形空白：和中文字一樣高
+
+    def _before_receive(self, ids, probe=None):
+        """(連得上網路嗎, 這台電腦正在跑別的測試嗎)。在背景執行緒跑。"""
+        online = self.hub.online(probe)
+        return online, bool(online and any(i not in self.PAUSES_RUNNER for i in ids) and procs.tests_running())
+
+    def ask_busy_pc(self, ids, go):
+        if self.busy_dlg is not None:
+            self.busy_dlg.close()
+        self.busy_dlg = BusyPcDialog(self, "、".join(self.hub._name(i) for i in ids), go, lambda: self.wait_for_tests(ids))
+        return self.busy_dlg
+
+    def wait_for_tests(self, ids):
+        started = self._runner_wait is None
+        self._runner_wait = {"ids": list(ids), "t": time.time()}
+        self.show_flash("好，那邊的測試跑完會提醒你", secs=8, force=True)
+        if started:
+            self._later(self.RUNNER_EVERY_MS, self._runner_tick)
+
+    def _runner_tick(self):
+        if self._closed or self._runner_wait is None:
+            return
+
+        def done(_card, running, err):
+            st = self._runner_wait
+            if self._closed or st is None:
+                return
+            if running and not err and time.time() - st["t"] < self.RUNNER_GIVE_UP_S:
+                self._later(self.RUNNER_EVERY_MS, self._runner_tick)
+                return
+            self._runner_wait = None
+            self.tests_finished(st["ids"], still=bool(running))
+        self.run_bg(None, procs.tests_running, done)
+
+    def tests_finished(self, ids, still=False):
+        """只提醒，不自己收（第 26 條）。"""
+        ids = [i for i in ids if i in self.cards and self.cards[i].v.get("can_receive") and not self.cards[i].busy]
+        if not ids:
+            return None
+        names = "、".join(self.hub._name(i) for i in ids)
+        text = (f"別的測試跑了 3 小時還沒完，先不等了。要收 {names} 的話可以直接按" if still
+                else f"那邊的測試跑完了，現在可以收 {names}")
+
+        def go():
+            self.set_notice(None)
+            self.start_receive(self.cards[ids[0]]) if len(ids) == 1 else self.open_receive_batch()
+        self.set_notice(text, [("收更新", go, "primary"), ("稍後", lambda: self.set_notice(None), "ghost")])
+        if self.hidden():
+            self.notify("收更新", text, app=ids[0])
+        return text
 
     def _run_receive(self, card, batch=False, by_ai=False):
         pend = card.v.get("pending") or {}
 
         def done(card, res, err):
             card.bg_receiving = False
-            card.recv_line = ""
+            card.recv_line = card.recv_note = ""
             card.recv_t0 = None
+            card._pend_lines = 1
             self.update_tray_tip()
             if err:
                 card.say(f"收更新沒有完成：{err}", error=True)
@@ -362,5 +441,5 @@ class ReceiveMixin:
             kw["confirmed"] = True          # 你在 Yeep Hub 按了確定（或「一個一個收」的開始）：收更新程式不用再問（v0.13.0）
         card.bg_receiving = bool(bg)
         card.recv_t0 = time.time()
-        self.run_bg(card, lambda: self.hub.receive(aid, **kw), done,
-                    "在背景收更新…（不開視窗，跑完跳通知）" if bg else "收更新視窗執行中…（跑完會自動更新這張卡片）")
+        self._recv_note(card, "在背景跑，跑完跳通知" if bg else "在收更新視窗裡跑，跑完這裡會更新")
+        self.run_bg(card, lambda: self.hub.receive(aid, **kw), done)

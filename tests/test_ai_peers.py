@@ -122,7 +122,7 @@ class ConnectionTest(unittest.TestCase):
                 MS._asked["t"] = 0.0
                 self.assertEqual(MS.hub_status(d, ask=True), "no_ai")
                 import time
-                end = time.time() + 2
+                end = time.time() + 20
                 while not got and time.time() < end:
                     time.sleep(0.02)
                 self.assertEqual(got, ["ai_ask"])                           # 請它提醒一次

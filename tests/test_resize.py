@@ -5,6 +5,7 @@ import time
 import unittest
 from unittest import mock
 
+from tests.helpers import until
 from yeephub import demo
 
 try:
@@ -81,8 +82,7 @@ class ResizeTest(unittest.TestCase):
         win._note_resize(900, 700)
         win._note_resize(905, 700)
         self.assertTrue(win.resizing)
-        self._wait(self.gui.RESIZE_SETTLE_MS / 1000 + 0.3)
-        self.assertFalse(win.resizing)
+        self.assertTrue(until(self.root, lambda: not win.resizing))
 
     def _inner_width(self):
         return int(float(self.win.scroll.canvas.itemcget(self.win.scroll._win, "width")))

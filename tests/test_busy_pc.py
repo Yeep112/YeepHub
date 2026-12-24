@@ -1,0 +1,174 @@
+"""收更新開始時卡片不變高、這台電腦正在跑別的測試時先提醒（v0.57.0）。資料都是示範的，不看這台電腦真的有沒有在跑。"""
+import os
+import subprocess
+import time
+import unittest
+from unittest import mock
+
+from tests.helpers import until
+from yeephub import demo, procs
+
+try:
+    import tkinter as tk
+    _r = tk.Tk()
+    _r.destroy()
+    HAVE_TK = True
+except Exception:  # noqa: BLE001
+    HAVE_TK = False
+
+
+class RunnerProcessTest(unittest.TestCase):
+    def ask(self, platform, code=0, out=""):
+        seen = []
+
+        def run(cmd, **kw):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, code, out, "")
+        with mock.patch.object(procs.sys, "platform", platform):
+            return procs.tests_running(run), seen[0]
+
+    def test_asks_for_one_name_only(self):
+        yes, cmd = self.ask("win32", out='"Runner.Worker.exe","1234","Console","1","80,000 K"\r\n')
+        self.assertTrue(yes)
+        self.assertEqual(cmd[:3], ["tasklist", "/FI", "IMAGENAME eq Runner.Worker.exe"])      # 不列出別的程式、不讀指令列
+        self.assertFalse(self.ask("win32", out="INFO: No tasks are running which match the specified criteria.\r\n")[0])
+        self.assertTrue(self.ask("darwin", code=0, out="55\n")[0])
+        self.assertFalse(self.ask("darwin", code=1)[0])
+
+    def test_unknown_does_not_block(self):
+        self.assertFalse(procs.tests_running(mock.Mock(side_effect=OSError("沒有這個指令"))))
+        self.assertFalse(procs.tests_running(mock.Mock(side_effect=subprocess.TimeoutExpired("x", 1))))
+        self.assertTrue(os.environ.get("YEEPHUB_NO_RUNNER_CHECK"))              # 測試時不看這台電腦真的有沒有
+        self.assertFalse(procs.tests_running())
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class ReceiveStartTest(unittest.TestCase):
+    def setUp(self):
+        from yeephub import gui
+        self.gui = gui
+        self.hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        self.root = tk.Tk()
+        self.win = gui.HubWindow(self.root, self.hub)
+        self.root.geometry("1250x900+0+0")     # 卡片夠寬：沒有向量字型的雲端 Linux 字特別寬，不要剛好換行
+        self.aid = next(c.app["id"] for c in self.win.receive_cards() if c.v.get("can_receive") and c.app["id"] != "tallomi")
+        self.card = self.win.cards[self.aid]
+        self.card.v["pending"].update(ci_state="success", ci_text="全部通過")
+        self.card.refresh(self.hub.view(self.card.app))
+        self.hub.online = lambda probe=None: True
+        self.hub.receive_in_background = lambda aid, platform=None, confirmed=True: (True, "")
+        self.got, self.go = [], None
+        self.hub.receive = self.receive
+        p = mock.patch.object(gui.messagebox, "askokcancel", return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+        gui._pump(self.root, 8)
+
+    def tearDown(self):
+        self.go = True
+        until(self.root, lambda: not self.card.busy, 5)
+        self.win.close()
+        self.root.destroy()
+
+    def receive(self, aid, on_line=None, **kw):
+        self.got.append(aid)
+        end = time.time() + 20
+        while not self.go and time.time() < end:
+            time.sleep(0.02)
+        return True, 2.0
+
+    def spots(self):
+        self.gui._pump(self.root, 6)
+        return {a: (c.winfo_rooty() - self.win.inner.winfo_rooty(), c.winfo_height()) for a, c in self.win.cards.items()}
+
+    def test_nothing_moves_when_it_starts(self):
+        for view in ("normal", "compact", "list"):
+            with self.subTest(view):
+                if view != "normal":
+                    self.go = True
+                    until(self.root, lambda: not self.card.busy)
+                    self.go = None
+                    self.win.set_view_mode(view)
+                    self.assertTrue(self.win.compact)
+                    self.card = self.win.cards[self.aid]
+                    self.got.clear()
+                self.card.say("上一次的訊息")
+                before = self.spots()
+                self.win.start_receive(self.card)
+                self.assertTrue(until(self.root, lambda: self.got))
+                self.assertEqual(self.spots(), before)
+                self.assertIn("正在收 v", self.card.pend_lbl.cget("text"))
+                self.assertNotIn("上一次", self.card.msg.cget("text"))
+                self.win.q.put(("recvline", self.card, "3/4 套用到你的資料夾並在你的電腦上測試…"))
+                self.win.q.put(("recvline", self.card, "......... 緊接著一堆測試的點點"))      # 併在一起畫：不能漏掉第幾步
+                self.assertTrue(until(self.root, lambda: self.card.recv_line.startswith("....")))
+                self.assertEqual(self.card.recv_step(), (3, 4))
+                self.assertIn("收更新中 3/4", self.card.receive_btn._text)
+                self.assertEqual(self.spots(), before)
+
+    def test_long_status_is_not_hidden_behind_the_search_box(self):
+        """使用者 2026-12-24 的截圖：右上角「…更新…（不開視窗，跑完跳通知）」左半邊被搜尋框蓋住。"""
+        win = self.win
+        for text in ("收更新：3/4 套用到你的資料夾並在你的電腦上測試，這一步最久", "好了"):
+            win.show_flash(text, force=True)
+            isl = win.island
+            self.assertTrue(until(self.root, lambda: win._header_job is None and abs(isl.cur_w - isl.target_w) < 1))
+            box = win.header.bbox("island")
+            search = win.search_box.winfo_x() + win.search_box.winfo_width()
+            self.assertGreaterEqual(box[0], search, text)
+
+    def test_progress_line_follows_the_usual_time(self):
+        card = self.card
+        card.busy = card.bg_receiving = True
+        with mock.patch.object(type(card), "receive_expected", return_value=200):
+            card.recv_t0 = 1000
+            self.assertEqual([card.recv_pct(now) for now in (1001, 1100, 1190, 9000)], [3, 50, 95, 95])
+        card.busy = card.bg_receiving = False
+        self.assertIsNone(card.recv_pct(2000))
+        self.assertEqual(card.receiving_text(), "")
+
+    def test_busy_computer_asks_first(self):
+        win = self.win
+        with mock.patch.object(self.gui.procs, "tests_running", return_value=True):
+            win.start_receive(self.card)
+            self.assertTrue(until(self.root, lambda: win.busy_dlg is not None))
+            self.assertEqual(self.got, [])                                    # 還沒收
+            self.assertFalse(self.card.busy)
+            win.busy_dlg.now_btn.invoke()                                      # 現在就收
+            self.assertTrue(until(self.root, lambda: self.got == [self.aid]))
+            self.assertIsNone(win.busy_dlg)
+
+    def test_wait_then_only_reminds(self):
+        win, answers = self.win, [True, True, False]
+        win.RUNNER_EVERY_MS = 20
+        with mock.patch.object(self.gui.procs, "tests_running", side_effect=lambda *a: answers.pop(0) if answers else False):
+            win.start_receive(self.card)
+            self.assertTrue(until(self.root, lambda: win.busy_dlg is not None))
+            win.busy_dlg.wait_btn.invoke()
+            self.assertTrue(until(self.root, lambda: win.notice_state))
+        self.assertIn("跑完了", win.notice_state["text"])
+        self.assertEqual(self.got, [])                                        # 不會自己收
+        self.assertIsNone(win._runner_wait)                                    # 不再看了
+        win.notice_state["buttons"][0][1]()                                     # 按「收更新」才收
+        self.assertTrue(until(self.root, lambda: self.got == [self.aid]))
+
+    def test_batch_waits_too_and_cancel_leaves_nothing_half_done(self):
+        win = self.win
+        ids = [c.app["id"] for c in win.receive_cards() if c.v.get("can_receive")]
+        with mock.patch.object(self.gui.procs, "tests_running", return_value=True):
+            win.start_batch(ids)
+            self.assertTrue(until(self.root, lambda: win.busy_dlg is not None))
+            win.busy_dlg.close()
+        self.assertEqual((win._batch, win._receive_chain, self.got), ([], False, []))
+        self.assertIsNone(win._runner_wait)
+
+    def test_tallomi_pauses_the_runner_itself(self):
+        with mock.patch.object(self.gui.procs, "tests_running", return_value=True) as ask:
+            self.assertEqual(self.win._before_receive(["tallomi"]), (True, False))
+            ask.assert_not_called()
+            self.assertEqual(self.win._before_receive(["magictool"]), (True, True))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -212,6 +212,7 @@ class Island:
         self.target_w = 0
         self.cx = self.y = 0
         self.max_w = 300
+        self.room = None
         self.expanded = False
         self._job = None
         canvas.tag_bind(self.TAG, "<Enter>", lambda e: self._hover(True))
@@ -246,7 +247,9 @@ class Island:
         if len(lines) <= 1:
             self.expanded = False
         self.target_w = min(self.natural_w(), self.max_w)
-        if resize and self.on_resize:
+        room = self.room                    # 和搜尋框同一排時，搜尋框留給它多寬（v0.57.0）：以前字變長了搜尋框沒有讓開，左半邊被蓋住
+        moved = room and (self.target_w > room + 1 or self.target_w < room * 0.5)
+        if (resize or moved) and self.on_resize:
             self.on_resize()
         else:
             self._animate()

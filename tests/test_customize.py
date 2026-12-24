@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.helpers import tempdir, write
+from tests.helpers import tempdir, until, write
 from yeephub import demo, housekeep, prefs, procs
 
 
@@ -286,8 +286,7 @@ class WindowTest(unittest.TestCase):
     def test_focus_expires(self):
         self.hub.ui_set("focus_until", time.time() + 0.3)
         self.win._schedule_focus_end()
-        self._wait(1.0)
-        self.assertFalse(self.win.focus_active())
+        self.assertTrue(until(self.root, lambda: not self.win.focus_active()))
 
     def test_offline_receive_queues(self):
         win = self.win
@@ -297,7 +296,7 @@ class WindowTest(unittest.TestCase):
         with mock.patch.object(self.gui.messagebox, "askokcancel", return_value=True), \
                 mock.patch.object(self.gui.messagebox, "askyesno", return_value=True) as yes:
             win.start_receive(card, probe=lambda: False)
-            self._wait(0.6)
+            self.assertTrue(until(self.root, lambda: self.hub.queued("magictool")))
         yes.assert_called_once()
         self.assertEqual(received, [])
         self.assertTrue(self.hub.queued("magictool"))
@@ -310,7 +309,7 @@ class WindowTest(unittest.TestCase):
         self.assertTrue(win.notice_state.get("queue"))
         with mock.patch.object(self.gui.messagebox, "askokcancel", return_value=True):
             win.start_receive(win.cards["magictool"], from_queue=True, probe=lambda: True)
-            self._wait(0.8)
+            self.assertTrue(until(self.root, lambda: received and self.hub.queued("magictool") is None))
         self.assertEqual(received, ["magictool"])
         self.assertIsNone(self.hub.queued("magictool"))
         self.assertIsNone(win.check_queue())
@@ -334,7 +333,7 @@ class WindowTest(unittest.TestCase):
         real = self.hub.housekeep
         self.hub.housekeep = lambda: real(temp_root=self.d)     # 不碰這台電腦真的暫存資料夾
         win.do_housekeep()
-        self._wait(0.8)
+        self.assertTrue(until(self.root, lambda: win.notice_state))
         self.assertIn("暫存", win.notice_state["text"])
         self.assertTrue(any(x["text"] == "整理空間" for x in win.palette_items()))
 

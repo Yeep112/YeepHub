@@ -4,6 +4,7 @@ import sys
 import time
 import unittest
 
+from tests.helpers import until
 from yeephub import demo, hotkey, sources
 
 try:
@@ -259,7 +260,7 @@ class HomeWindowTest(unittest.TestCase):
         p.text.set("外觀 深色")
         self.gui._pump(self.root, 2)
         p.run(0)
-        self._wait()
+        self.assertTrue(until(self.root, lambda: win.palette is None and win.theme == "dark"))
         self.assertIsNone(win.palette)
         self.assertEqual(win.theme, "dark")
         # 收更新：按的是卡片上同一個按鈕（會先跳確認）
@@ -269,7 +270,7 @@ class HomeWindowTest(unittest.TestCase):
         self.gui._pump(self.root, 2)
         with unittest.mock.patch.object(self.gui.Card, "on_receive") as rcv:
             p.run(0)
-            self._wait()
+            self.assertTrue(until(self.root, lambda: rcv.called))
             rcv.assert_called_once()
 
     def test_palette_not_owner_has_no_receive(self):

@@ -267,7 +267,7 @@ class ReceiveFloodTest(unittest.TestCase):
 
     def test_many_lines_one_update(self):
         win, card = self.win, self.card
-        says = self._count(card, "say")
+        says = self._count(card, "show_receiving")
         isl = self._count(win, "island_changed")
         for i in range(3000):
             win.q.put(("recvline", card, f"tests/test_x.py::test_{i} PASSED [{i % 100}%]"))

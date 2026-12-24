@@ -6,6 +6,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import zipfile
 
 from yeephub import config, fsutil, signing
@@ -182,3 +183,23 @@ class FakeTray:
 
     def stop(self):
         self.ok = False
+
+
+def until(root, cond, secs=20, settle=2):
+    """畫面跑到 cond() 是真的為止（最多 secs 秒）→ 有沒有等到（v0.57.0）。
+    要確認某件事「發生了」一律用這個，不要固定等幾分之一秒：使用者的電腦收更新時常常在忙，0.6 秒不一定夠（v0.55.0 就倒過一次）。
+    固定等只用在確認「這段時間內沒有發生」。settle：等到以後再多畫幾輪，讓後面接著做的事也做完。"""
+    end = time.monotonic() + secs
+    while True:
+        try:
+            root.update()
+        except Exception:  # noqa: BLE001 — 視窗已經關掉
+            return bool(cond())
+        if cond():
+            for _ in range(settle):
+                time.sleep(0.01)
+                root.update()
+            return True
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.02)
