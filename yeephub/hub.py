@@ -244,12 +244,30 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
                     continue
                 if man and os.path.normcase(os.path.abspath(localapps.install_folder(p, man))) in have:
                     continue
+            if self._already_placed(p):
+                continue
             try:
                 kind, aid = self.add_folder(p, now=now)
             except HubError:
                 continue
             added.append(aid)
         return added
+
+    def _already_placed(self, path):
+        """自動找的時候：這是清單裡的軟體，而且已經有一個能用的資料夾 → 不換（v0.50.0）。
+        同一台電腦有安裝的一份（D:\\Inspectr）和開發資料夾（D:\\inspectr-launcher）時，兩個都有 yeep.json：
+        以前每次打開都換成「另一個」，換到只有原始碼的那次就打不開。現在的打不開、找到的打得開，才換過去。"""
+        try:
+            man = localapps.read(path)
+        except localapps.ManifestError:
+            return False
+        if not man or man["id"] not in self.known_ids():
+            return False
+        app = next((a for a in self.apps(include_hub=True) if a["id"] == man["id"]), None)
+        cur = self.folder(app) if app else None
+        if not cur or not os.path.isdir(cur):
+            return False
+        return self._has_launch(app, cur) or not self._has_launch(app, localapps.install_folder(path, man))
 
     # ---- 外掛（v0.7.0，見 plugins.py） ----
     def reload_plugins(self):

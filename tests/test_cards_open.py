@@ -54,6 +54,23 @@ class LaunchFolderTest(unittest.TestCase):
         self.assertEqual(v["open_note"], "")
         self.assertFalse(v["dev_folder"])
 
+    def test_finding_apps_does_not_swap_between_two_copies(self):
+        """安裝的一份和開發資料夾都有 yeep.json：每次打開都找一次，不能輪流換（v0.50.0；使用者電腦的 Inspectr 一次開得了、一次開不了）。"""
+        import json
+        hub = self.hub
+        dev, inst = source_only(hub, self.d)
+        for folder in (dev, inst):
+            with open(os.path.join(folder, "yeep.json"), "w", encoding="utf-8") as f:
+                json.dump({"yeep": 1, "id": "inspectr", "name": "Inspectr", "launch": ["Inspectr.exe"]}, f)
+        roots = sorted({os.path.dirname(dev), os.path.dirname(inst)})
+        same = lambda a, b: self.assertEqual(os.path.normcase(os.path.abspath(a)), os.path.normcase(os.path.abspath(b)))  # noqa: E731
+        hub.set_folder("inspectr", dev)                              # 上次被換到打不開的那一份：找一次就換回來
+        for _ in range(3):
+            hub.discover(roots=roots)
+            same(hub.folder(hub.app("inspectr")), inst)
+        n = sum(1 for e in hub.events() if e["kind"] == "folder" and e.get("app") == "inspectr")
+        self.assertLessEqual(n, 1)                                   # 也不會每次都記一筆
+
     def test_chosen_dev_folder_still_opens_from_the_installed_copy(self):
         hub = self.hub
         dev, inst = source_only(hub, self.d, chosen=True)

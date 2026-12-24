@@ -28,6 +28,8 @@
   本機要用 Python 3.9（Tk 8.6）量，3.12 的 Tk 9 看不出來。
 - 改的檔案：`paint.py`（新）、`gui_base.py`、`gui_cards.py`、`gui_dialogs.py`、`gui.py`、`gui_win_layout.py`、`gui_win_keys.py`、`looks.py`、`docs/style.css`、`docs/sw.js`（CACHE v13）、
   `tests/test_look.py`（新，13 項）和八個跟著改的測試檔、`docs/rules.md` 第 89 條、CLAUDE.md 第 17 條。
+- **修：Inspectr、Notebook Launcher 一次開得了、一次開不了**（使用者電腦的動態：12/23 18:09 → `D:\Inspectr`、12/24 01:11 → `D:\inspectr-launcher`）。`Hub.discover` 只跳過現在用的那個資料夾，
+  另一個也有 yeep.json 就換過去，每次打開都換一次 → `_already_placed`：現在的打得開就不換；打不開而找到的打得開才換（這台下次打開會自己換回來）。`tests/test_cards_open.py`。
 - `docs/shots/yeephub*` 用雲端 Windows 重拍（51509732741），打開看過。
 - 還沒做完：迷你列、錯誤紀錄視窗的內容還是舊樣子（按鈕已經換）；啟動磚沒有自己選大小；真的 Windows 上的感覺要使用者看。
 
