@@ -44,7 +44,7 @@ class AiDialog:
         top.resizable(False, False)
         top.columnconfigure(0, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
-        lab = lambda text, fg="sub", font=f.body: tk.Label(top, text=text, font=font, fg=t[fg], bg=t["surface"],
+        lab = lambda text, fg="sub", font=f.body: Para(top, text=text, font=font, fg=t[fg], bg=t["surface"],
                                                            wraplength=460, justify="left", anchor="w")
         lab("AI 連線", "text", f.h2).grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 4))
         lab("讓 Claude Desktop 或 Claude Code 看得到 Yeep Hub：每個軟體的版本、有沒有更新、"
@@ -61,9 +61,7 @@ class AiDialog:
         box.grid(row=3, column=0, sticky="w", padx=16, pady=(8, 0))
         self.radios = []
         for i, key in enumerate(("read", "ask", "write")):   # 一行一個：字大、視窗窄也放得下
-            rb = tk.Radiobutton(box, text=PERM_TEXT[key], value=key, variable=self.perm, font=f.body,
-                                fg=t["text"], bg=t["surface"], activebackground=t["surface"],
-                                selectcolor=t["surface2"], command=lambda: win.ai_set_perm(self.perm.get()))
+            rb = Check(box, win, PERM_TEXT[key], self.perm, value=key, command=lambda: win.ai_set_perm(self.perm.get()))
             rb.grid(row=i, column=0, sticky="w")
             if key != "read" and not win.hub.ai_owner:
                 rb.configure(state="disabled")
@@ -77,7 +75,7 @@ class AiDialog:
         fl.grid(row=5, column=0, sticky="w", padx=20, pady=(8, 0))
         self.toggle = Btn(fl, win, "開啟", command=self.on_toggle, kind="primary")
         self.toggle.grid(row=0, column=0, sticky="w")
-        tk.Label(fl, text="第一次用：讓 Claude 知道怎麼連到 Yeep Hub（擇一，做一次就好）", font=f.small, fg=t["muted"],
+        Para(fl, text="第一次用：讓 Claude 知道怎麼連到 Yeep Hub（擇一，做一次就好）", font=f.small, fg=t["muted"],
                  bg=t["surface"], wraplength=460, justify="left").grid(row=1, column=0, sticky="w", pady=(8, 2))
         fl2 = tk.Frame(fl, bg=t["surface"])
         fl2.grid(row=2, column=0, sticky="w")
@@ -92,6 +90,7 @@ class AiDialog:
         self.desk.grid(row=10, column=0, sticky="ew", padx=20, pady=(0, 18))
         self._seen_job = None
         self.refresh()
+        center_on(win, top)
 
     def refresh(self):
         win = self.win
@@ -218,7 +217,7 @@ class VersionsDialog:
         self.top = top = tk.Toplevel(root, bg=t["surface"])
         top.title(f"{win.hub.name}：版本紀錄")
         top.transient(root)
-        top.geometry("680x560")
+        center_on(win, top, "680x560")
         top.minsize(420, 300)
         top.columnconfigure(0, weight=1)
         top.rowconfigure(1, weight=1)
@@ -328,16 +327,17 @@ class LogDialog:
         top.title(title)
         top.transient(root)
         self.geo_key = "log_" + kind
-        top.geometry(win.dialog_geometry(self.geo_key) or "760x520")
+        geo = win.dialog_geometry(self.geo_key)
+        top.geometry(geo) if geo else center_on(win, top, "760x520")
         top.minsize(420, 280)
         top.columnconfigure(0, weight=1)
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
-        tk.Label(top, text=title.replace("：", " "), font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
+        Para(top, text=title.replace("：", " "), font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
             row=0, column=0, sticky="ew", padx=16, pady=(14, 2))
         head = info.get("info") or f"{_when(info.get('at'))}（沒有記到怎麼開的：是 v0.6.0 以前的紀錄）"
-        tk.Label(top, text=head, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
+        Para(top, text=head, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
                  wraplength=700).grid(row=1, column=0, sticky="ew", padx=16)
         body = tk.Frame(top, bg=t["border"])
         body.grid(row=2, column=0, sticky="nsew", padx=16, pady=(8, 0))
@@ -366,7 +366,7 @@ class LogDialog:
         fl.grid(row=3, column=0, sticky="ew", padx=16, pady=12)
         self.find = tk.StringVar(top)
         find_box = tk.Frame(fl, bg=t["surface2"], highlightthickness=1, highlightbackground=t["border"])
-        tk.Label(find_box, text="找", font=f.small, fg=t["muted"], bg=t["surface2"]).grid(row=0, column=0, padx=(8, 2))
+        Para(find_box, text="找", font=f.small, fg=t["muted"], bg=t["surface2"]).grid(row=0, column=0, padx=(8, 2))
         fe = tk.Entry(find_box, textvariable=self.find, font=f.body, bd=0, bg=t["surface2"], fg=t["text"],
                       insertbackground=t["text"], highlightthickness=0, width=16)
         fe.grid(row=0, column=1, ipady=4, padx=(0, 8))
@@ -387,7 +387,7 @@ class LogDialog:
             fl.add(Btn(fl, win, "用一般視窗開", command=lambda: win.cards[app["id"]].on_open_visible()
                        if app["id"] in win.cards else None))
         fl.add(Btn(fl, win, "關閉", command=self.close, kind="ghost"))
-        self.note = tk.Label(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w")
+        self.note = Para(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w")
         self.note.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 10))
         win.log_dlgs.append(self)
         if live:                 # 背景收更新的「看進度」（v0.13.0）：每秒讀一次紀錄檔，有新的就接上、捲到最下面
@@ -512,15 +512,16 @@ class _Dialog:
         top.title(f"{win.hub.name}：{title}")
         top.transient(root)
         self.geo_key = attr or type(self).__name__
-        top.geometry(win.dialog_geometry(self.geo_key) or size)     # 記住上次的大小和位置（v0.15.0）
+        geo = win.dialog_geometry(self.geo_key)     # 記住上次的大小和位置（v0.15.0）；第一次開在主視窗中間（v0.50.0）
+        top.geometry(geo) if geo else center_on(win, top, size)
         top.minsize(380, 260)
         top.columnconfigure(0, weight=1)
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
-        tk.Label(top, text=title, font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
+        Para(top, text=title, font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
             row=0, column=0, sticky="ew", padx=18, pady=(16, 2))
-        self.sub = tk.Label(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
+        self.sub = Para(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
                             wraplength=560)
         self.sub.grid(row=1, column=0, sticky="ew", padx=18)
         # 說明跟著視窗寬度換行（v0.16.0：以前固定 560，視窗窄一點右邊就被切掉）
@@ -540,7 +541,9 @@ class _Dialog:
         bar.grid(row=0, column=1, sticky="ns")
         self.inner.columnconfigure(0, weight=1)
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win_id, width=e.width))
+        self.canvas.bind("<Configure>", lambda e: (self.canvas.itemconfigure(self._win_id, width=e.width),
+                                                   self.fit_rows(e.width)))
+        self._fit_job = None
         top.bind("<MouseWheel>", lambda e: self._wheel(-1 if e.delta > 0 else 1))
         top.bind("<Button-4>", lambda e: self._wheel(-1))
         top.bind("<Button-5>", lambda e: self._wheel(1))
@@ -559,17 +562,62 @@ class _Dialog:
         for w in self.inner.winfo_children():
             w.destroy()
 
+    def fit_rows(self, width=None):
+        """每一列中間那一欄的字照真的寬度換行（v0.50.0）：以前寫死 380、480，視窗窄一點右邊就被切掉、寬了又空一大塊。"""
+        self._fit_job = None
+        try:
+            width = width or self.canvas.winfo_width()
+            if width <= 1:
+                return
+            for fr in self.inner.winfo_children():
+                pad = int(str(fr.cget("padx"))) if fr.winfo_class() == "Frame" else 0
+                side, texts = 0, []
+                for w in fr.winfo_children():
+                    if w.winfo_manager() != "grid":
+                        continue
+                    info = w.grid_info()
+                    if int(info["column"]) == 1:
+                        if isinstance(w, Para) and w.cget("wraplength"):
+                            texts.append(w)
+                    else:
+                        gap = info.get("padx", 0)
+                        side = max(side, 0) + (0 if int(info["row"]) else
+                                               w.winfo_reqwidth() + (sum(gap) if isinstance(gap, tuple) else 2 * int(gap)))
+                for w in texts:
+                    w.configure(wraplength=max(140, width - 8 - 2 * pad - side - 10))
+        except (tk.TclError, ValueError):
+            pass
+
     def row_frame(self, r, bg=None):
-        fr = tk.Frame(self.inner, bg=bg or self.t["surface"], padx=10, pady=8)
-        fr.grid(row=r, column=0, sticky="ew", padx=4, pady=2)
+        if bg and bg != self.t["surface"]:
+            fr = RoundFrame(self.inner, self.win, r=10, fill=bg, padx=14, pady=11)
+        else:
+            fr = tk.Frame(self.inner, bg=self.t["surface"], padx=10, pady=8)
+        fr.grid(row=r, column=0, sticky="ew", padx=4, pady=4)
         fr.columnconfigure(1, weight=1)
+        if self._fit_job is None:
+            self._fit_job = self.top.after_idle(self.fit_rows)
         return fr
+
+    def app_icon(self, fr, app, column=0, size=30):
+        """列的最前面放軟體的圖示（v0.50.0）：找東西時認圖比認字快。"""
+        icon = self.win.img.fit(icon_of(app), px(self.win, size))
+        if icon is None:
+            w = letter_icon(fr, app["name"], app.get("color") or self.t["accent"], px(self.win, size), fr.cget("bg"))
+        else:
+            w = tk.Label(fr, image=icon, bg=fr.cget("bg"), bd=0)
+        w.wrap = False
+        w.grid(row=0, column=column, rowspan=2, padx=(0, px(self.win, 12)), sticky="n", pady=2)
+        return w
 
     def close(self):
         if self.attr and getattr(self.win, self.attr, None) is self:
             setattr(self.win, self.attr, None)
         self.win.remember_dialog(self.geo_key, self.top)
         try:
+            if self._fit_job is not None:
+                self.top.after_cancel(self._fit_job)
+                self._fit_job = None
             self.top.destroy()
         except tk.TclError:
             pass
@@ -587,11 +635,14 @@ class SettingsDialog(_Dialog):
         self.tabs.grid(row=1, column=0, sticky="ew", padx=18, pady=(4, 0))
         self.sub.grid_remove()
         self.query = tk.StringVar(self.top)                  # v0.34.0：找設定（打幾個字，只留有那幾個字的項目）
-        box = tk.Frame(self.foot, bg=self.t["surface2"], highlightthickness=1, highlightbackground=self.t["border"])
-        tk.Label(box, text="找", font=self.f.small, fg=self.t["muted"], bg=self.t["surface2"]).grid(row=0, column=0, padx=(8, 2))
+        box = RoundFrame(self.foot, win, r=9, fill=self.t["surface2"], border=self.t["border"])
+        mag = painter(win).icon("search", px(win, 15), self.t["muted"], self.t["surface2"])
+        ml = Para(box, text="", image=mag, bg=self.t["surface2"])
+        ml.image = mag
+        ml.grid(row=0, column=0, padx=(px(win, 10), 4))
         self.find_entry = tk.Entry(box, textvariable=self.query, font=self.f.body, bd=0, bg=self.t["surface2"],
                                    fg=self.t["text"], insertbackground=self.t["text"], highlightthickness=0, width=12)
-        self.find_entry.grid(row=0, column=1, ipady=4, padx=(0, 8))
+        self.find_entry.grid(row=0, column=1, ipady=px(win, 5), padx=(0, 8), pady=1)
         self.foot.add(box)
         self.query.trace_add("write", lambda *a: self.apply_query())
         self.reset_btn = self.foot.add(Btn(self.foot, win, "還原預設", command=self.reset_defaults))
@@ -632,12 +683,12 @@ class SettingsDialog(_Dialog):
             sw = Switch(fr, win, on, command=fn, bg=t["surface2"])
             sw.grid(row=0, column=2, rowspan=2, sticky="e", padx=(10, 0))
             self.switches[key] = sw
-            a = tk.Label(fr, text=title, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w", justify="left",
+            a = Para(fr, text=title, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w", justify="left",
                          wraplength=int(380 * win.ui_scale()))
             a.grid(row=0, column=1, sticky="w")
             parts = [a, fr]
             if desc:
-                b = tk.Label(fr, text=desc, font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
+                b = Para(fr, text=desc, font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
                              justify="left", wraplength=int(380 * win.ui_scale()))
                 b.grid(row=1, column=1, sticky="w")
                 parts.append(b)
@@ -645,7 +696,7 @@ class SettingsDialog(_Dialog):
                 w.bind("<ButtonRelease-1>", lambda e, sw=sw: sw.toggle())
         r = len(rows)
         fr = self.row_frame(r, t["surface2"])
-        tk.Label(fr, text="自動檢查更新", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+        Para(fr, text="自動檢查更新", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
             row=0, column=1, sticky="w")
         fl = Flow(fr, t["surface2"])
         fl.grid(row=1, column=1, sticky="ew", pady=(6, 0))
@@ -654,9 +705,9 @@ class SettingsDialog(_Dialog):
                        command=lambda k=k: (win.set_check_every(k), self.show())))
         fl.add(Btn(fl, win, "改時間…", kind="chip", command=lambda: (win.ask_check_time(), self.show())))
         fr = self.row_frame(r + 2, t["surface2"])
-        tk.Label(fr, text="更新後留幾版備份（還原用）", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+        Para(fr, text="更新後留幾版備份（還原用）", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
             row=0, column=1, sticky="w")
-        self.backup_lbl = tk.Label(fr, text=win.backup_text(), font=f.small, fg=t["muted"], bg=t["surface2"],
+        self.backup_lbl = Para(fr, text=win.backup_text(), font=f.small, fg=t["muted"], bg=t["surface2"],
                                    anchor="w", justify="left", wraplength=int(440 * win.ui_scale()))
         self.backup_lbl.grid(row=1, column=1, sticky="w")
         fl = Flow(fr, t["surface2"])
@@ -665,7 +716,7 @@ class SettingsDialog(_Dialog):
             fl.add(Btn(fl, win, f"{n} 版", kind="chip_on" if win.hub.inst.keep_count() == n else "chip",
                        command=lambda n=n: (win.set_rollback_keep(n), self.show())))
         fr = self.row_frame(r + 1, t["surface2"])
-        tk.Label(fr, text="排法", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+        Para(fr, text="排法", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
             row=0, column=1, sticky="w")
         fl = Flow(fr, t["surface2"])
         fl.grid(row=1, column=1, sticky="ew", pady=(6, 0))
@@ -673,9 +724,9 @@ class SettingsDialog(_Dialog):
             fl.add(Btn(fl, win, text, kind="chip_on" if win.view_mode() == k else "chip",
                        command=lambda k=k: (win.set_view_mode(k), self.show())))
         fr = self.row_frame(r + 3, t["surface2"])
-        tk.Label(fr, text="設定同步資料夾（換電腦也一樣）", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+        Para(fr, text="設定同步資料夾（換電腦也一樣）", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
             row=0, column=1, sticky="w")
-        self.sync_lbl = tk.Label(fr, text=win.sync_text(), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
+        self.sync_lbl = Para(fr, text=win.sync_text(), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
                                  justify="left", wraplength=int(440 * win.ui_scale()))
         self.sync_lbl.grid(row=1, column=1, sticky="w")
         fl = Flow(fr, t["surface2"])
@@ -746,18 +797,22 @@ class WelcomeDialog(_Dialog):
         self.switches, self.install_btns = {}, {}
 
         def head(r, text):
-            tk.Label(self.inner, text=text, font=f.h3, fg=t["accent"], bg=t["surface"], anchor="w").grid(
-                row=r, column=0, sticky="ew", padx=8, pady=(10, 2))
+            n, words = text.split("　", 1)
+            hd = tk.Frame(self.inner, bg=t["surface"])
+            hd.grid(row=r, column=0, sticky="ew", padx=6, pady=(px(win, 14), 4))
+            Pill(hd, win, n, t["on_accent"], t["accent"], font=f.bold, padx=8, pady=3).grid(row=0, column=0, padx=(0, 8))
+            Para(hd, text=words, font=f.h3, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=1, sticky="w")
         head(0, "1　要用哪幾個軟體")
         r = 1
         for card, installed in self.apps():
             fr = self.row_frame(r, t["surface2"])
-            tk.Label(fr, text=card.app["name"], font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+            self.app_icon(fr, card.app)
+            Para(fr, text=card.app["name"], font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
                 row=0, column=1, sticky="w")
-            tk.Label(fr, text=card.app.get("tagline", ""), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
+            Para(fr, text=card.app.get("tagline", ""), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
                      justify="left", wraplength=int(340 * win.ui_scale())).grid(row=1, column=1, sticky="w")
             if installed:
-                tk.Label(fr, text="已經裝了 ✓", font=f.small, fg=t["good"], bg=t["surface2"]).grid(
+                Para(fr, text="已經裝了 ✓", font=f.small, fg=t["good"], bg=t["surface2"]).grid(
                     row=0, column=2, rowspan=2, sticky="e")
             else:
                 b = Btn(fr, win, "安裝到…", command=lambda c=card: (c.on_install_new(), self.show()))
@@ -771,7 +826,7 @@ class WelcomeDialog(_Dialog):
             head(r, title)
             _t, desc, on, fn = rows[key]
             fr = self.row_frame(r + 1, t["surface2"])
-            tk.Label(fr, text=desc or _t, font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
+            Para(fr, text=desc or _t, font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
                      wraplength=int(400 * win.ui_scale())).grid(row=0, column=1, sticky="w")
             sw = Switch(fr, win, on, command=fn, bg=t["surface2"])
             sw.grid(row=0, column=2, sticky="e", padx=(10, 0))
@@ -832,9 +887,9 @@ class RollbackDialog(_Dialog):
             fr = self.row_frame(i, t["surface2"])
             when = time.strftime("%m/%d %H:%M", time.localtime(b["at"])) if b.get("at") else ""
             title = ("上一版" if i == 0 else f"{i + 1} 版前") + (f"　v{b['version']}" if b.get("version") else "")
-            tk.Label(fr, text=title, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+            Para(fr, text=title, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
                 row=0, column=1, sticky="w")
-            tk.Label(fr, text=f"{when} 更新前留下的備份\n{estimate.fmt_bytes(b.get('bytes', 0))}", font=f.small,
+            Para(fr, text=f"{when} 更新前留下的備份\n{estimate.fmt_bytes(b.get('bytes', 0))}", font=f.small,
                      fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
                      wraplength=int(260 * win.ui_scale())).grid(row=1, column=1, sticky="w")
             btn = Btn(fr, win, "還原到這一版", kind="danger" if i else "secondary",
@@ -867,13 +922,15 @@ class ReceiveBatchDialog(_Dialog):
             fr = self.row_frame(r, t["surface2"])
             var = tk.BooleanVar(self.top, value=ok)
             self.vars[card.app["id"]] = var
-            cb = tk.Checkbutton(fr, variable=var, bg=t["surface2"], activebackground=t["surface2"],
-                                fg=t["text"], selectcolor=t["surface"], command=self.update_total)
-            cb.grid(row=0, column=0, rowspan=2, sticky="n", padx=(0, 6))
+            pick = tk.Frame(fr, bg=t["surface2"])
+            pick.grid(row=0, column=0, rowspan=2, sticky="n")
+            cb = Check(pick, win, "", var, command=self.update_total)
+            cb.grid(row=0, column=0, rowspan=2, padx=(0, 10))
+            self.app_icon(pick, card.app, column=1)
             if not ok:
                 cb.configure(state="disabled")
             name = f"{card.app['name']}  v{pend.get('version')}"
-            tk.Label(fr, text=name, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+            Para(fr, text=name, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
                 row=0, column=1, sticky="w")
             lo, hi, _basis = v.get("receive_time") or (None, None, "")
             when = estimate.fmt_range(lo, hi) if lo else "時間還不知道"
@@ -885,15 +942,15 @@ class ReceiveBatchDialog(_Dialog):
                       v.get("receive_note") or "", how] if ok
                      else [f"現在收不了：{v.get('receive_note') or '雲端測試沒有通過'}"])
             text = "\n".join(x for x in lines if x)
-            tk.Label(fr, text=text, font=f.small, fg=t["sub"] if ok else t["bad"], bg=t["surface2"], anchor="w",
+            Para(fr, text=text, font=f.small, fg=t["sub"] if ok else t["bad"], bg=t["surface2"], anchor="w",
                      justify="left", wraplength=int(480 * win.ui_scale())).grid(row=1, column=1, sticky="w")
             for w in (fr,) + tuple(fr.winfo_children()):          # 點整列都可以勾（使用者的固定規則）
-                if w is not cb and ok:
+                if w is not cb and w is not pick and ok:
                     w.bind("<Button-1>", lambda e, var=var: (var.set(not var.get()), self.update_total()))
             # 收更新的地方（v0.15.0）：每一列也可以只收這一個、看上次沒發佈的紀錄
             side = tk.Frame(fr, bg=t["surface2"])
             side.grid(row=0, column=2, rowspan=2, sticky="ne", padx=(8, 0))
-            one = Btn(side, win, "只收這個", kind="owner", command=lambda c=card: self.only(c))
+            one = Btn(side, win, "只收這個", kind="soft", color=t["owner"], command=lambda c=card: self.only(c))
             one.grid(row=0, column=0, sticky="e")
             if card.busy:
                 one.off("正在忙：等這個動作做完")
@@ -903,9 +960,9 @@ class ReceiveBatchDialog(_Dialog):
             if v.get("receive_fail"):
                 Btn(side, win, "看紀錄", command=card.on_receive_log).grid(row=1, column=0, sticky="e", pady=(4, 0))
         if not cards:
-            tk.Label(self.inner, text="沒有等你收的新版。", font=f.body, fg=t["muted"], bg=t["surface"]).grid(
+            Para(self.inner, text="沒有等你收的新版。", font=f.body, fg=t["muted"], bg=t["surface"]).grid(
                 row=0, column=0, sticky="w", padx=8, pady=12)
-        self.total = tk.Label(self.foot, text="", font=f.small, fg=t["muted"], bg=t["surface"])
+        self.total = Para(self.foot, text="", font=f.small, fg=t["muted"], bg=t["surface"])
         self.start_btn = Btn(self.foot, win, "開始", kind="owner", command=self.start)
         self.foot.add(self.start_btn)
         self.foot.add(Btn(self.foot, win, "收更新前檢查", command=lambda: (self.close(), win.open_receive_check())))
@@ -976,7 +1033,7 @@ class ReceiveCheckDialog(_Dialog):
 
     def run(self):
         self.clear()
-        tk.Label(self.inner, text="檢查中…（查 GitHub，大約 10～30 秒）", font=self.f.body, fg=self.t["muted"],
+        Para(self.inner, text="檢查中…（查 GitHub，大約 10～30 秒）", font=self.f.body, fg=self.t["muted"],
                  bg=self.t["surface"]).grid(row=0, column=0, sticky="w", padx=8, pady=12)
         self.again_btn.state(["disabled"])
         self.win.run_bg(None, self.win.hub.receive_check, self._done)
@@ -995,17 +1052,17 @@ class ReceiveCheckDialog(_Dialog):
         self.clear()
         self.rows = rows
         if err:
-            tk.Label(self.inner, text=f"檢查失敗：{err}", font=f.body, fg=t["bad"], bg=t["surface"]).grid(
+            Para(self.inner, text=f"檢查失敗：{err}", font=f.body, fg=t["bad"], bg=t["surface"]).grid(
                 row=0, column=0, sticky="w", padx=8, pady=12)
             return
         for i, r in enumerate(rows):
             tone = self.TONE.get(r["state"], "muted")
             fr = self.row_frame(i, t["surface2"])
-            tk.Label(fr, text=self.MARK.get(r["state"], r["state"]), font=f.bold, fg=t[tone], bg=fr.cget("bg"),
+            Para(fr, text=self.MARK.get(r["state"], r["state"]), font=f.bold, fg=t[tone], bg=fr.cget("bg"),
                      width=9, anchor="w").grid(row=0, column=0, rowspan=2, sticky="nw")
-            tk.Label(fr, text=r["name"], font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
+            Para(fr, text=r["name"], font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
                 row=0, column=1, sticky="w")
-            tk.Label(fr, text=r["text"], font=f.small, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
+            Para(fr, text=r["text"], font=f.small, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
                      wraplength=int(440 * self.win.ui_scale())).grid(row=1, column=1, sticky="w")
         ready = [r for r in rows if r["state"] == "ready"]
         bad = [r for r in rows if r["state"] == "bad"]
@@ -1037,19 +1094,19 @@ class BatchSummaryDialog(_Dialog):
         for i, r in enumerate(results):
             mark, tone = self.MARK.get(r["state"], (r["state"], "muted"))
             fr = self.row_frame(i, t["surface2"])
-            tk.Label(fr, text=mark, font=f.bold, fg=t[tone], bg=fr.cget("bg"), width=9, anchor="w").grid(
+            Para(fr, text=mark, font=f.bold, fg=t[tone], bg=fr.cget("bg"), width=9, anchor="w").grid(
                 row=0, column=0, rowspan=2, sticky="nw")
             title = r["name"] + (f"　v{r['version']}" if r.get("version") else "")
             if r.get("secs") and r["state"] == "ok":
                 title += f"　（{estimate.fmt_seconds(r['secs'])}）"
-            tk.Label(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
+            Para(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
                 row=0, column=1, sticky="w")
             detail = "" if r["state"] == "ok" else (r.get("text") or "")
             if r.get("next"):
                 detail += f"\n下一步：{r['next']}"
             if detail:
                 btn_room = 110 if r["state"] == "fail" else 0        # 右邊有「看紀錄」按鈕
-                tk.Label(fr, text=detail, font=f.small, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
+                Para(fr, text=detail, font=f.small, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
                          wraplength=int((420 - btn_room) * win.ui_scale())).grid(row=1, column=1, sticky="w")
             if r["state"] == "fail" and r["app"] in win.cards:
                 Btn(fr, win, "看紀錄", command=lambda a=r["app"]: win.cards[a].on_receive_log()).grid(
@@ -1110,7 +1167,7 @@ class ActivityDialog(_Dialog):
         self.clear()
         rows = win.hub.msg_log()
         if not rows:
-            tk.Label(self.inner, text="還沒有軟體之間的訊息。從卡片「⋯」→「用 … 打開」帶資料過去、或收完更新跟開著的軟體說一聲，"
+            Para(self.inner, text="還沒有軟體之間的訊息。從卡片「⋯」→「用 … 打開」帶資料過去、或收完更新跟開著的軟體說一聲，"
                                       "這裡就會記下來（只存在這台電腦）。", font=f.body, fg=t["muted"], bg=t["surface"],
                      wraplength=520, justify="left").grid(row=0, column=0, sticky="ew", padx=8, pady=12)
             return 0
@@ -1121,7 +1178,7 @@ class ActivityDialog(_Dialog):
         top.grid(row=0, column=0, sticky="ew", padx=4, pady=(2, 4))
         top.columnconfigure(0, weight=1)
         n_exp = sum(1 for m in rows if m.get("expired"))
-        tk.Label(top, text=f"{len(rows)} 筆：已收到 {n_taken}、還沒拿 {len(rows) - n_taken - n_exp}"
+        Para(top, text=f"{len(rows)} 筆：已收到 {n_taken}、還沒拿 {len(rows) - n_taken - n_exp}"
                            + (f"、過期 {n_exp}" if n_exp else ""), font=f.small, fg=t["muted"], bg=t["surface"],
                  anchor="w").grid(row=0, column=0, sticky="w")
         self.clear_btn = Btn(top, win, f"清掉已拿走的（{n_taken}）", kind="secondary", command=self.forget_taken)
@@ -1131,7 +1188,7 @@ class ActivityDialog(_Dialog):
         for i, m in enumerate(rows, start=1):
             fr = self.row_frame(i, t["surface2"])
             when = time.strftime("%m/%d %H:%M", time.localtime(float(m.get("sent") or 0)))
-            tk.Label(fr, text=f"{when}　{m['from_name']} → {m['to_name']}：{what.get(m['kind'], m['kind'])}",
+            Para(fr, text=f"{when}　{m['from_name']} → {m['to_name']}：{what.get(m['kind'], m['kind'])}",
                      font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(row=0, column=1, sticky="w")
             if m.get("taken"):
                 state, color = f"已收到（{time.strftime('%H:%M', time.localtime(float(m['taken'])))}）", t["good"]
@@ -1141,7 +1198,7 @@ class ActivityDialog(_Dialog):
                     w.configure(fg=t["muted"])
             else:
                 state, color = f"{m['to_name']} 還沒拿（它打開或回到前面時才會收）", t["sub"]
-            tk.Label(fr, text=(m.get("text") + "　·　" if m.get("text") else "") + state, font=f.small,
+            Para(fr, text=(m.get("text") + "　·　" if m.get("text") else "") + state, font=f.small,
                      fg=color, bg=t["surface2"], anchor="w", justify="left",
                      wraplength=int(480 * win.ui_scale())).grid(row=1, column=1, sticky="w")
         return len(rows)
@@ -1203,10 +1260,10 @@ class ActivityDialog(_Dialog):
             box = tk.Frame(self.inner, bg=t["info_bg"], padx=12, pady=10)
             box.grid(row=0, column=0, sticky="ew", padx=8, pady=(4, 6))
             box.columnconfigure(0, weight=1)
-            tk.Label(box, text="這週小結", font=f.h3, fg=t["accent"], bg=t["info_bg"], anchor="w").grid(
+            Para(box, text="這週小結", font=f.h3, fg=t["accent"], bg=t["info_bg"], anchor="w").grid(
                 row=0, column=0, sticky="w")
             this, last = win.hub.weekly_text(), win.hub.weekly_text(weeks_ago=1)
-            self.week_lbl = tk.Label(box, text=this or "這週還沒有用過任何軟體", font=f.body, fg=t["text"],
+            self.week_lbl = Para(box, text=this or "這週還沒有用過任何軟體", font=f.body, fg=t["text"],
                                      bg=t["info_bg"], anchor="w", justify="left", wraplength=520)
             self.week_lbl.grid(row=1, column=0, sticky="w", pady=(2, 0))
             # 收了哪些版本、打開了哪些軟體（v0.10.0）
@@ -1215,24 +1272,24 @@ class ActivityDialog(_Dialog):
             det.columnconfigure(1, weight=1)
             self.week_rows = win.hub.weekly_lines()
             for i, (title, text) in enumerate(self.week_rows):
-                tk.Label(det, text=title, font=f.bold, fg=t["sub"], bg=t["info_bg"], anchor="nw").grid(
+                Para(det, text=title, font=f.bold, fg=t["sub"], bg=t["info_bg"], anchor="nw").grid(
                     row=i, column=0, sticky="nw", padx=(0, 10), pady=(2, 0))
-                tk.Label(det, text=text, font=f.small, fg=t["text"], bg=t["info_bg"], anchor="w", justify="left",
+                Para(det, text=text, font=f.small, fg=t["text"], bg=t["info_bg"], anchor="w", justify="left",
                          wraplength=int(440 * win.ui_scale())).grid(row=i, column=1, sticky="w", pady=(2, 0))
             if last:
-                tk.Label(box, text="上週：" + last, font=f.small, fg=t["muted"], bg=t["info_bg"], anchor="w",
+                Para(box, text="上週：" + last, font=f.small, fg=t["muted"], bg=t["info_bg"], anchor="w",
                          justify="left", wraplength=520).grid(row=2 + 1, column=0, sticky="w", pady=(4, 0))
             waiting = win.receive_text()
             self.receive_lbl = None
             if waiting:
-                self.receive_lbl = tk.Label(box, text=waiting, font=f.body, fg=t["owner"], bg=t["info_bg"], anchor="w",
+                self.receive_lbl = Para(box, text=waiting, font=f.body, fg=t["owner"], bg=t["info_bg"], anchor="w",
                                             justify="left", wraplength=520)
                 self.receive_lbl.grid(row=4, column=0, sticky="w", pady=(6, 0))
                 Btn(box, win, "✦ 一個一個收…", kind="owner",
                     command=lambda: (self.close(), win.open_receive_batch())).grid(row=5, column=0, sticky="w", pady=(6, 0))
             r0 = 1
         if not evs:
-            tk.Label(self.inner, text="還沒有動態。打開、更新、收更新、整理空間之後，這裡會一天一天記下來（只存在這台電腦）。",
+            Para(self.inner, text="還沒有動態。打開、更新、收更新、整理空間之後，這裡會一天一天記下來（只存在這台電腦）。",
                      font=f.body, fg=t["muted"], bg=t["surface"], wraplength=520, justify="left").grid(
                 row=r0, column=0, sticky="ew", padx=8, pady=12)
             return 0
@@ -1242,18 +1299,18 @@ class ActivityDialog(_Dialog):
             if d != day:
                 day = d
                 today = _day(time.time())
-                tk.Label(self.inner, text="今天" if d == today else d, font=f.h3, fg=t["sub"], bg=t["surface"],
+                Para(self.inner, text="今天" if d == today else d, font=f.h3, fg=t["sub"], bg=t["surface"],
                          anchor="w").grid(row=r, column=0, sticky="ew", padx=8, pady=(10 if r > r0 else 2, 2))
                 r += 1
             fr = tk.Frame(self.inner, bg=t["surface"])
             fr.grid(row=r, column=0, sticky="ew", padx=8)
             fr.columnconfigure(2, weight=1)
-            tk.Label(fr, text=time.strftime("%H:%M", time.localtime(float(e.get("t", 0)))), font=f.small,
+            Para(fr, text=time.strftime("%H:%M", time.localtime(float(e.get("t", 0)))), font=f.small,
                      fg=t["muted"], bg=t["surface"], width=6, anchor="w").grid(row=0, column=0, sticky="nw")
             kind = e.get("kind", "")
             col = {"openfail": t["bad"], "update": t["good"], "receive": t["owner"], "rollback": t["warn"]}.get(
                 kind, t["accent"])
-            tk.Label(fr, text=self.KIND_ICON.get(kind, "•"), font=f.bold, fg=col, bg=t["surface"], width=2).grid(
+            Para(fr, text=self.KIND_ICON.get(kind, "•"), font=f.bold, fg=col, bg=t["surface"], width=2).grid(
                 row=0, column=1, sticky="nw")
             name = ""
             if e.get("app"):
@@ -1261,7 +1318,7 @@ class ActivityDialog(_Dialog):
                     name = win.hub.app(e["app"])["name"] + "　"
                 except KeyError:
                     name = e["app"] + "　"
-            tk.Label(fr, text=name + e.get("text", ""), font=f.body, fg=t["text"], bg=t["surface"], anchor="w",
+            Para(fr, text=name + e.get("text", ""), font=f.body, fg=t["text"], bg=t["surface"], anchor="w",
                      justify="left", wraplength=470).grid(row=0, column=2, sticky="ew", pady=2)
             r += 1
         return len(evs)
@@ -1296,14 +1353,14 @@ class HealthDialog(_Dialog):
         self.ok_rows = []
         top = 0
         if not issues:
-            tk.Label(self.inner, text="♥ 全部正常", font=f.h2, fg=t["good"], bg=t["surface"]).grid(
+            Para(self.inner, text="♥ 全部正常", font=f.h2, fg=t["good"], bg=t["surface"]).grid(
                 row=0, column=0, sticky="w", padx=8, pady=16)
             top = 1
         for j, ok in enumerate(oks):                # 正常的那幾行（v0.9.1）：例如「收更新按鈕：7 個軟體都有 ✓」
             fr = self.row_frame(top + j, t["good_bg"] if ok.get("all") else t["warn_bg"])
-            tk.Label(fr, text="✓" if ok.get("all") else "…", font=f.h3, fg=t["good"] if ok.get("all") else t["warn"],
+            Para(fr, text="✓" if ok.get("all") else "…", font=f.h3, fg=t["good"] if ok.get("all") else t["warn"],
                      bg=fr.cget("bg"), width=2).grid(row=0, column=0, sticky="n")
-            lbl = tk.Label(fr, text=ok["text"], font=f.body, fg=t["text"], bg=fr.cget("bg"), anchor="w", justify="left",
+            lbl = Para(fr, text=ok["text"], font=f.body, fg=t["text"], bg=fr.cget("bg"), anchor="w", justify="left",
                            wraplength=int(480 * win.ui_scale()))
             lbl.grid(row=0, column=1, sticky="w")
             self.ok_rows.append(lbl)
@@ -1311,11 +1368,11 @@ class HealthDialog(_Dialog):
         for i, it in enumerate(issues):
             bad = it["level"] == "bad"
             fr = self.row_frame(top + i, t["bad_bg"] if bad else t["warn_bg"])
-            tk.Label(fr, text="✗" if bad else "!", font=f.h3, fg=t["bad"] if bad else t["warn"],
+            Para(fr, text="✗" if bad else "!", font=f.h3, fg=t["bad"] if bad else t["warn"],
                      bg=fr.cget("bg"), width=2).grid(row=0, column=0, rowspan=2, sticky="n")
-            tk.Label(fr, text=it["name"], font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
+            Para(fr, text=it["name"], font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
                 row=0, column=1, sticky="w")
-            tk.Label(fr, text=it["text"], font=f.body, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
+            Para(fr, text=it["text"], font=f.body, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
                      wraplength=380).grid(row=1, column=1, sticky="w")
             label, fn = self.fix(it)
             if label:
@@ -1335,15 +1392,15 @@ class HealthDialog(_Dialog):
             stats = []
         if not stats:
             return []
-        tk.Label(self.inner, text="收更新（每個軟體最近 10 次，從 Yeep Hub 收的）", font=f.bold, fg=t["text"],
+        Para(self.inner, text="收更新（每個軟體最近 10 次，從 Yeep Hub 收的）", font=f.bold, fg=t["text"],
                  bg=t["surface"], anchor="w").grid(row=row, column=0, sticky="w", padx=8, pady=(14, 2))
         out = []
         for i, r in enumerate(stats):
             bad = r["n"] - r["ok"]
             fr = self.row_frame(row + 1 + i, t["warn_bg"] if bad * 2 > r["n"] else t["surface2"])
-            tk.Label(fr, text=f"{r['ok']}/{r['n']}", font=f.bold, fg=t["warn"] if bad else t["good"], bg=fr.cget("bg"),
+            Para(fr, text=f"{r['ok']}/{r['n']}", font=f.bold, fg=t["warn"] if bad else t["good"], bg=fr.cget("bg"),
                      width=5, anchor="w").grid(row=0, column=0, sticky="nw")
-            lbl = tk.Label(fr, text=win.hub.receive_stats_line(r), font=f.body, fg=t["text"], bg=fr.cget("bg"),
+            lbl = Para(fr, text=win.hub.receive_stats_line(r), font=f.body, fg=t["text"], bg=fr.cget("bg"),
                            anchor="w", justify="left", wraplength=int(470 * win.ui_scale()))
             lbl.grid(row=0, column=1, sticky="w")
             out.append(lbl)
@@ -1409,7 +1466,7 @@ class PluginsDialog(_Dialog):
         off = set(win.hub.ui_get("plugins_off", []))
         rows = win.hub.plugins_all
         if not rows:
-            tk.Label(self.inner, text="還沒有外掛。按「放一個範例」看看長什麼樣子，改成你自己的連結後按「重新讀取」。",
+            Para(self.inner, text="還沒有外掛。按「放一個範例」看看長什麼樣子，改成你自己的連結後按「重新讀取」。",
                      font=f.body, fg=t["muted"], bg=t["surface"], wraplength=520, justify="left").grid(
                 row=0, column=0, sticky="ew", padx=8, pady=12)
         self.vars = {}
@@ -1417,13 +1474,12 @@ class PluginsDialog(_Dialog):
             fr = self.row_frame(i, t["surface2"])
             var = tk.BooleanVar(self.top, value=name not in off and p is not None)
             self.vars[name] = var
-            cb = tk.Checkbutton(fr, variable=var, bg=fr.cget("bg"), activebackground=fr.cget("bg"),
-                                command=lambda n=name, v=var: self.toggle(n, v.get()))
-            cb.grid(row=0, column=0, rowspan=2, sticky="n")
+            cb = Check(fr, win, "", var, command=lambda n=name, v=var: self.toggle(n, v.get()))
+            cb.grid(row=0, column=0, rowspan=2, sticky="n", padx=(0, 10))
             if p is None:
                 cb.configure(state="disabled")
             title = (p or {}).get("name") or name
-            tk.Label(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
+            Para(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
                 row=0, column=1, sticky="w")
             if p is None:
                 desc = f"{name}：{err}"
@@ -1432,7 +1488,7 @@ class PluginsDialog(_Dialog):
                 desc = f"{name}　·　給 {target}　·　{len(p['actions'])} 個按鈕" + \
                        (f"　·　即時數據 {len(p['status'])} 個" if p["status"] else "") + \
                        (f"\n{p['about']}" if p.get("about") else "")
-            tk.Label(fr, text=desc, font=f.small, fg=t["bad"] if p is None else t["muted"], bg=fr.cget("bg"),
+            Para(fr, text=desc, font=f.small, fg=t["bad"] if p is None else t["muted"], bg=fr.cget("bg"),
                      anchor="w", justify="left", wraplength=480).grid(row=1, column=1, sticky="w")
         return len(rows)
 
@@ -1510,19 +1566,19 @@ class MiniBar:
         win, t = self.win, self.win.t
         for w in self.frame.winfo_children():
             w.destroy()
-        grip = tk.Label(self.frame, text="⋮⋮", font=win.f.small, fg=t["muted"], bg=t["surface"], cursor="fleur")
+        grip = Para(self.frame, text="⋮⋮", font=win.f.small, fg=t["muted"], bg=t["surface"], cursor="fleur")
         grip.pack(fill="x", pady=(4, 0))
         grip.bind("<ButtonPress-1>", lambda e: self.drag_start(e, "move"))
         grip.bind("<B1-Motion>", self.drag_move)
         grip.bind("<ButtonRelease-1>", self.drag_end)
-        home = tk.Label(self.frame, text="▣", font=win.f.h2, fg=t["accent"], bg=t["surface"], cursor="hand2")
+        home = Para(self.frame, text="▣", font=win.f.h2, fg=t["accent"], bg=t["surface"], cursor="hand2")
         home.pack(pady=(2, 4))
         home.bind("<ButtonRelease-1>", lambda e: win.close_minibar())
         self.tiles = []
         for aid in self.items():
             app = win.hub.app(aid)
             icon = win.img.fit(icon_of(app), 32)
-            lbl = tk.Label(self.frame, bg=t["surface"], cursor="hand2", bd=0)
+            lbl = Para(self.frame, bg=t["surface"], cursor="hand2", bd=0)
             if icon is not None:
                 lbl.configure(image=icon)
             else:
@@ -1533,12 +1589,12 @@ class MiniBar:
             lbl.bind("<Enter>", lambda e, n=app["name"]: self.tip.configure(text=n))
             self.tiles.append((aid, lbl))
         n_up = sum(1 for a in win.hub.apps() if card_status(win.hub.view(a)) == "update")
-        self.dot = tk.Label(self.frame, text=f"↑{n_up}" if n_up else "✓", font=win.f.chip,
+        self.dot = Para(self.frame, text=f"↑{n_up}" if n_up else "✓", font=win.f.chip,
                             fg=t["warn"] if n_up else t["good"], bg=t["surface"])
         self.dot.pack(pady=(6, 2))
-        self.tip = tk.Label(self.frame, text="", font=win.f.small, fg=t["muted"], bg=t["surface"], wraplength=self.WIDE - 6)
+        self.tip = Para(self.frame, text="", font=win.f.small, fg=t["muted"], bg=t["surface"], wraplength=self.WIDE - 6)
         self.tip.pack(pady=(0, 2))
-        size = tk.Label(self.frame, text="═", font=win.f.small, fg=t["muted"], bg=t["surface"], cursor="sb_v_double_arrow")
+        size = Para(self.frame, text="═", font=win.f.small, fg=t["muted"], bg=t["surface"], cursor="sb_v_double_arrow")
         size.pack(side="bottom", fill="x", pady=(0, 2))
         size.bind("<ButtonPress-1>", lambda e: self.drag_start(e, "size"))
         size.bind("<B1-Motion>", self.drag_move)

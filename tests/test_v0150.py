@@ -144,14 +144,16 @@ class GuiV0150Test(unittest.TestCase):
             btns = [w for w in g._descendants(card.actions) if isinstance(w, g.Btn)]
             main = card.main_action()
             if main == "update" and card.open_btn is not None:
-                self.assertEqual(card.open_btn.kind, "secondary", card.app["id"])   # 有新版：「更新」才是主要的
-                self.assertEqual(card.update_btn.kind, "primary")
+                self.assertEqual(card.open_btn.kind, "primary", card.app["id"])   # v0.50.0：裝好的一律「開啟」最顯眼
+                self.assertEqual(card.update_btn.kind, "soft")
             self.assertLessEqual(sum(1 for b in btns if b.kind == "primary"), 1, card.app["id"])
 
-    def test_buttons_stick_to_bottom(self):
+    def test_buttons_right_under_the_description(self):
         card = next(iter(self.win.cards.values()))
-        self.assertEqual(int(card.grid_rowconfigure(5)["weight"]), 1)
-        self.assertGreater(int(card.actions.grid_info()["row"]), 5)
+        # v0.50.0：按鈕改放在說明的正下方（不用捲到底找），多的空間留在最下面
+        self.assertEqual(int(card.grid_rowconfigure(7)["weight"]), 1)
+        self.assertLess(int(card.actions.grid_info()["row"]), int(card.body.grid_info()["row"]))
+        self.assertGreater(int(card.actions.grid_info()["row"]), int(card.tag_lbl.grid_info()["row"]))
 
     def test_groups_fold(self):
         win, g = self.win, self.gui
@@ -234,10 +236,10 @@ class GuiV0150Test(unittest.TestCase):
         g._pump(self.root, 2)
         w0, h0 = b.winfo_reqwidth(), b.winfo_reqheight()
         b.ring(True)
-        self.assertEqual(int(b.cget("highlightthickness")), 2)
+        self.assertTrue(b._ring)
         self.assertEqual((b.winfo_reqwidth(), b.winfo_reqheight()), (w0, h0))
         b.ring(False)
-        self.assertEqual(int(b.cget("highlightthickness")), 1)
+        self.assertFalse(b._ring)
         b.destroy()
 
     def test_receive_button_shows_step(self):

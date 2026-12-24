@@ -13,7 +13,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
-from . import jumplist, looks, media, shortcuts
+from . import jumplist, looks, media, paint, shortcuts
 
 __all__ = [
     "PAD",
@@ -67,6 +67,13 @@ __all__ = [
     "Tip",
     "Switch",
     "Btn",
+    "Para",
+    "Pill",
+    "RoundFrame",
+    "Check",
+    "center_on",
+    "painter",
+    "px",
     "Flow",
     "tall_bg",
     "ScrollFrame",
@@ -129,20 +136,21 @@ THEMES = {
         "text": "#1c2333", "sub": "#4d566b", "muted": "#6f7a8f", "accent": "#4f6bed", "accent2": "#3d57d6",
         "on_accent": "#ffffff", "good": "#13865a", "good_bg": "#e3f6ec", "warn": "#a65c00", "warn_bg": "#fff1dc",
         "bad": "#c93636", "bad_bg": "#fde8e8", "owner": "#7448d8", "owner_bg": "#f1ebff",
-        "info_bg": "#edf1ff", "grad": ("#4f6bed", "#8b5cf6"), "on_grad": "#ffffff", "on_grad2": "#e4e8ff",
+        # 標題列是圖示的藍（v0.50.0，以前藍到紫的漸層跟每個 AI 網站都一樣）
+        "info_bg": "#edf1ff", "grad": ("#1c3a9c", "#3459c9"), "on_grad": "#ffffff", "on_grad2": "#e4e8ff",
         "glass": "#ffffff", "glass_fg": "#3d57d6", "glass_hover": "#eef1ff",
-        "band": "#8b5cf6", "deco": "orbs",
+        "band": "#3459c9", "deco": "plain", "clear": True,
     },
     "dark": {
         "bg": "#11141b", "surface": "#1a1f2b", "surface2": "#232a38", "border": "#2c3445",
         "text": "#e8ecf4", "sub": "#b3bbcc", "muted": "#8f9ab0", "accent": "#7b93ff", "accent2": "#94a8ff",
         "on_accent": "#0f1320", "good": "#49d18f", "good_bg": "#173326", "warn": "#f2b45a", "warn_bg": "#3a2b14",
         "bad": "#ff7a7a", "bad_bg": "#3a1c1f", "owner": "#b79bff", "owner_bg": "#2a2240",
-        "info_bg": "#1f2742", "grad": ("#3046b8", "#6a3fc9"), "on_grad": "#ffffff", "on_grad2": "#d6dcff",
+        "info_bg": "#1f2742", "grad": ("#18224a", "#253a86"), "on_grad": "#ffffff", "on_grad2": "#d6dcff",
         # 標題列的按鈕和搜尋框也是深色底（v0.24.0，以前是亮白色，很刺眼）
         "glass": "#1a1f2b", "glass_fg": "#d6dcff", "glass_hover": "#2a3347",
         "field": "#1a1f2b", "field_fg": "#e8ecf4", "field_hint": "#8f9ab0",
-        "band": "#6a3fc9", "deco": "orbs",
+        "band": "#253a86", "deco": "plain", "clear": True,
     },
     # 日系動漫：櫻花粉到天空藍，標題列有星星
     "anime": {
@@ -162,7 +170,7 @@ THEMES = {
         "bad": "#b23a3a", "bad_bg": "#f9e5e2", "owner": "#6d4fb5", "owner_bg": "#efe9f8",
         "info_bg": "#eef2ea", "grad": ("#eadccd", "#d5e0cc"), "on_grad": "#2f2a25", "on_grad2": "#4a433b",
         "glass": "#fffdf9", "glass_fg": "#4f6342", "glass_hover": "#f1ebe3",
-        "band": "#b5c7a8", "deco": "soft",
+        "band": "#b5c7a8", "deco": "soft", "tile_tone": ("#7a6f5f", 0.38),
     },
 }
 
@@ -170,7 +178,7 @@ THEMES = {
 THEME_ORDER = [("light", "清爽"), ("dark", "深色"), ("anime", "日系動漫"), ("korean", "韓系")]
 
 
-BAND = 6                # 卡片上緣漸層的高度（下載時就是進度條）
+BAND = 4                # 截圖下緣那條軟體顏色的線（下載時就是進度條）
 
 
 GROUP_OTHER = "其他"
@@ -519,6 +527,32 @@ class Images:
             self.small[key] = tk.PhotoImage(width=w, height=h)
         return self.small[key]
 
+    COVER_MAX = 40
+
+    def cover(self, path, w, h, bg):
+        """剛好 w×h、從左上角裁的截圖（v0.50.0）：挑夠寬的那一張、原尺寸裁切，不縮放所以字不會糊，兩邊也不會留白。
+        都不夠寬時用最大的那張置中，旁邊補底色。"""
+        key = ("cover", path, w, h, bg)
+        hit = self.small.get(key)
+        if hit is not None:
+            return hit
+        have = self.variants(path)
+        wide = [p for vw, p in have if vw >= w]
+        src = self.load(wide[0] if wide else have[-1][1]) if have else None
+        if src is None:
+            return None
+        old = [k for k in self.small if isinstance(k, tuple) and k[0] == "cover"]
+        if len(old) >= self.COVER_MAX:                   # 一直改視窗大小：舊寬度的不用留
+            for k in old[:self.COVER_MAX // 2]:
+                del self.small[k]
+        out = tk.PhotoImage(width=w, height=h)
+        sw, sh = min(w, src.width()), min(h, src.height())
+        if sw < w or sh < h:
+            out.put(bg, to=(0, 0, w, h))
+        out.tk.call(out, "copy", src, "-from", 0, 0, sw, sh, "-to", (w - sw) // 2, 0)
+        self.small[key] = out
+        return out
+
     def best(self, path, max_w, max_h=None):
         """挑放得進 max_w×max_h 的最大一張、原尺寸顯示（不用 tk 的 subsample：它只會跳著取點，字會糊）；
         全部都太大才退回 fit() 縮小。"""
@@ -601,8 +635,8 @@ class Tip:
         try:
             top = tk.Toplevel(self.root, bg=self.t["text"])
             top.wm_overrideredirect(True)
-            tk.Label(top, text=text, font=self.f.small, fg=self.t["surface"], bg=self.t["text"], padx=8, pady=4,
-                     justify="left", wraplength=320).pack()
+            Para(top, text=text, font=self.f.small, fg=self.t["surface"], bg=self.t["text"], padx=10, pady=6,
+                 justify="left", wraplength=320).pack()
             x = widget.winfo_rootx()
             y = widget.winfo_rooty() + widget.winfo_height() + 4
             top.update_idletasks()
@@ -632,31 +666,231 @@ class Tip:
         self.top = self.owner = None
 
 
-class Switch(tk.Canvas):
+def painter(win):
+    """這個視窗的畫圖工具（圖都記在裡面；換外觀、換螢幕縮放時 build() 會換一個新的）。"""
+    p = getattr(win, "paint", None)
+    if p is None:
+        p = paint.Painter(getattr(win, "root", None))
+        try:
+            win.paint = p
+        except AttributeError:
+            pass
+    return p
+
+
+def px(win, n):
+    """100% 的像素 → 現在螢幕縮放的像素（圓角、圖示、留白用）。"""
+    fn = getattr(win, "ui_scale", None)
+    return max(1, int(round(n * (fn() if fn else 1.0))))
+
+
+_WIDTHS = {}
+
+
+def _measurer(font):
+    """量字寬（同一個字型、同一個大小的字只問 Tk 一次）。font 不是 Font 物件 → None。"""
+    if not isinstance(font, tkfont.Font):
+        return None
+    try:
+        key = (str(font), font.metrics("linespace"), font.metrics("ascent"))
+    except tk.TclError:
+        return None
+    cache = _WIDTHS.setdefault(key, {})
+    if len(cache) > 6000:
+        cache.clear()
+
+    def measure(text):
+        w = cache.get(text)
+        if w is None:
+            w = font.measure(text)
+            if len(text) <= 40:
+                cache[text] = w
+        return w
+    return measure
+
+
+class Para(tk.Label):
+    """會自己換行的文字（v0.50.0）：有 wraplength 時照中文的規則斷行（paint.break_text），不用 Tk 的（它只在空白斷）。
+    用法跟 tk.Label 一樣；cget("text") 拿到的是原本的字（沒有插進去的換行）。"""
+
+    def __init__(self, master=None, cnf=None, **kw):
+        kw = dict(cnf or {}, **kw)
+        self._raw, self._wrap_px, self._font_obj, self._shown_key = "", 0, None, None
+        var = kw.get("textvariable")
+        super().__init__(master, **{k: v for k, v in kw.items() if k not in ("text", "wraplength")})
+        if var is None:
+            self._font_obj = kw.get("font")
+            self.configure(text=kw.get("text", ""), wraplength=kw.get("wraplength", 0))
+
+    def configure(self, cnf=None, **kw):
+        if isinstance(cnf, dict):
+            kw = dict(cnf, **kw)
+        elif cnf is not None or not kw:
+            return super().configure(cnf) if cnf is not None else super().configure()
+        if "font" in kw:
+            self._font_obj = kw["font"]
+        if "text" in kw:
+            self._raw = "" if kw["text"] is None else str(kw["text"])
+        if "wraplength" in kw:
+            try:
+                self._wrap_px = int(float(kw["wraplength"]))
+            except (TypeError, ValueError):
+                self._wrap_px = 0
+        if "text" in kw or "wraplength" in kw or "font" in kw:
+            kw.pop("text", None)
+            kw.pop("wraplength", None)
+            m = _measurer(self._font_obj) if self._wrap_px > 0 and self._raw else None
+            shown = paint.break_text(m, self._raw, self._wrap_px) if m else self._raw
+            key = (shown, self._wrap_px)
+            if key != self._shown_key:
+                self._shown_key = key
+                kw["text"] = shown
+                kw["wraplength"] = self._wrap_px + 8 if self._wrap_px > 0 else 0       # 已經斷好了，留一點餘裕不要再斷一次
+        return super().configure(**kw) if kw else None
+
+    config = configure
+
+    def cget(self, key):
+        if key == "text":
+            return self._raw or super().cget("text")
+        if key == "wraplength":
+            return self._wrap_px
+        return super().cget(key)
+
+    __getitem__ = cget
+
+
+class RoundFrame(tk.Frame):
+    """圓角的框（v0.50.0）：四個角各貼一小張圖。外框、底色用 configure(highlightbackground=…, bg=…) 改，角會跟著換。
+    outer：框外面的顏色（角落露出來的地方）；不給就用 master 的底色。"""
+
+    def __init__(self, master, win, r=12, fill=None, border=None, outer=None, **kw):
+        t = win.t
+        self.win = win
+        self._r = px(win, r)
+        self._fill = fill or t["surface"]
+        self._border = border
+        out = outer or str(master.cget("bg")) or t["bg"]
+        self._outer = out if out.startswith("#") and len(out) == 7 else t["bg"]
+        super().__init__(master, bg=self._fill, highlightthickness=1 if border else 0,
+                         highlightbackground=border or self._fill, highlightcolor=border or self._fill, bd=0, **kw)
+        self._corners, self._outers = {}, {}
+        for which, rx, ry in (("nw", 0, 0), ("ne", 1, 0), ("sw", 0, 1), ("se", 1, 1)):
+            c = tk.Label(self, bd=0, highlightthickness=0, padx=0, pady=0)
+            c.wrap = False
+            c.corner = True
+            c.place(relx=rx, rely=ry, anchor=which, bordermode="outside")
+            self._corners[which] = c
+        self.paint_corners()
+
+    def corner_fill(self, which):
+        return self._fill
+
+    def paint_corners(self, only=None):
+        p = painter(self.win)
+        for which, c in self._corners.items():
+            if only and which not in only:
+                continue
+            out = self._outers.get(which, self._outer)
+            img = p.corner(self._r, which, self.corner_fill(which), out, self._border)
+            if getattr(c, "image", None) is not img:
+                tk.Label.configure(c, image=img, bg=out)
+                c.image = img
+
+    def lift_corners(self):
+        """後來才放進來的東西會蓋住角：排好之後叫一次。"""
+        for c in self._corners.values():
+            c.lift()
+
+    def set_outer(self, left, right=None):
+        """框後面的顏色（標題列的漸層上，左右兩邊不一樣）。"""
+        new = {"nw": left, "sw": left, "ne": right or left, "se": right or left}
+        if new != self._outers:
+            self._outers = new
+            self.paint_corners()
+
+    def configure(self, cnf=None, **kw):
+        if isinstance(cnf, dict):
+            kw = dict(cnf, **kw)
+            cnf = None
+        out = super().configure(cnf, **kw)
+        again = False
+        if kw.get("highlightbackground") and getattr(self, "_corners", None) and self._border \
+                and kw["highlightbackground"] != self._border:
+            self._border = kw["highlightbackground"]
+            again = True
+        fill = kw.get("bg") or kw.get("background")
+        if fill and getattr(self, "_corners", None) and fill != self._fill:
+            self._fill = fill
+            again = True
+        if again:
+            self.paint_corners()
+        return out
+
+    config = configure
+
+
+class Pill(tk.Label):
+    """小標籤（版本、狀態）：兩頭圓的，不能按（v0.50.0）。"""
+
+    def __init__(self, master, win, text, fg, bg, font=None, padx=9, pady=2, outer=None):
+        self._pill_text = str(text)
+        f = font or win.f.chip
+        w, h = f.measure(self._pill_text) + 2 * px(win, padx), f.metrics("linespace") + 2 * px(win, pady)
+        self._draw = lambda c: painter(win).rounded(w, h, h // 2, bg, c)
+        out = outer or str(master.cget("bg")) or win.t["surface"]
+        self.image = painter(win).rounded(w, h, h // 2, bg, out)
+        super().__init__(master, text=self._pill_text, font=f, fg=fg, bg=out, image=self.image, compound="center",
+                         bd=0, padx=0, pady=0, highlightthickness=0)
+        self.wrap = False
+        self.tone_bg = bg
+
+    def set_outer(self, color):
+        """後面的顏色變了（標題列的漸層上）。"""
+        self.image = self._draw(color)
+        self.configure(image=self.image, bg=color)
+
+
+class Switch(tk.Label):
     """左右滑的開關（設定視窗用，v0.15.0）。點一下、空白鍵、Enter 都可以切。"""
 
-    W, H = 40, 22
+    W, H = 42, 24
 
     def __init__(self, master, win, on=False, command=None, bg=None):
         self.win, self.on, self.command = win, bool(on), command
-        super().__init__(master, width=self.W, height=self.H, bg=bg or master.cget("bg"), highlightthickness=1,
-                         highlightbackground=bg or master.cget("bg"), highlightcolor=win.t["accent"], bd=0,
-                         cursor="hand2", takefocus=1)
+        self._under = bg or master.cget("bg")
+        self._focus = False
+        super().__init__(master, bg=self._under, bd=0, padx=0, pady=0, highlightthickness=0, cursor="hand2", takefocus=1)
         self.wrap = False
         self.bind("<ButtonRelease-1>", lambda e: self.toggle())
         self.bind("<space>", lambda e: self.toggle())
         self.bind("<Return>", lambda e: self.toggle())
+        self.bind("<FocusIn>", lambda e: self._ring(True))
+        self.bind("<FocusOut>", lambda e: self._ring(False))
+        self.draw()
+
+    def _ring(self, on):
+        self._focus = on
         self.draw()
 
     def draw(self):
-        t, w, h = self.win.t, self.W, self.H
-        self.delete("all")
-        col = t["accent"] if self.on else t["border"]
-        self.create_oval(1, 1, h - 1, h - 1, fill=col, outline=col)
-        self.create_oval(w - h + 1, 1, w - 1, h - 1, fill=col, outline=col)
-        self.create_rectangle(h / 2, 1, w - h / 2, h - 1, fill=col, outline=col)
-        x = w - h + 3 if self.on else 3
-        self.create_oval(x, 3, x + h - 6, h - 3, fill="#ffffff", outline="#ffffff")
+        t, win = self.win.t, self.win
+        w, h = px(win, self.W), px(win, self.H)
+        col = t["accent"] if self.on else paint.mix(t["border"], t["muted"], 0.45)
+        p = painter(win)
+        key = ("switch", w, h, self.on, col, self._under, self._focus)
+        img = p.cache.get(key)
+        if img is None:
+            base = p.rounded(w, h, h // 2, col, self._under, border=t["text"] if self._focus else None)
+            img = tk.PhotoImage(master=win.root, width=w, height=h)
+            img.tk.call(img, "copy", base)
+            pad = max(2, px(win, 3))
+            d = h - 2 * pad
+            knob = p.rounded(d, d, d // 2, "#ffffff", col)
+            img.tk.call(img, "copy", knob, "-to", (w - d - pad) if self.on else pad, pad)
+            p._keep(key, img)
+        self.image = img
+        tk.Label.configure(self, image=img)
 
     def set(self, on):
         self.on = bool(on)
@@ -672,51 +906,230 @@ class Switch(tk.Canvas):
         return "break"
 
 
-class Btn(tk.Label):
-    """平面按鈕（顏色跟著主題走，滑過去會變色，可以用 Tab 移過來按 Enter／空白鍵）。
-    state()／instate() 和 ttk 的按鈕一樣用。"""
+class Check(tk.Label):
+    """勾選框、單選（v0.50.0）：取代系統原生的（Windows 上又小又跟外觀不合）。
+    value=None 是勾選（variable 是 BooleanVar）；給 value 就是單選（variable 是 StringVar，選中＝值一樣）。"""
 
-    def __init__(self, master, win, text, command=None, kind="secondary", font=None, **kw):
-        self.win, self.kind, self.command = win, kind, command
-        self._disabled = False
+    def __init__(self, master, win, text="", variable=None, value=None, command=None, bg=None, font=None):
+        self.win, self.var, self.value, self.command = win, variable, value, command
+        self._under = bg or str(master.cget("bg"))
+        self._off = self._hover = False
+        super().__init__(master, text=(" " + text) if text else "", font=font or win.f.body, fg=win.t["text"], bg=self._under,
+                         bd=0, padx=0, pady=px(win, 3), highlightthickness=0, compound="left", cursor="hand2", takefocus=1)
+        self.wrap = False
+        for ev in ("<ButtonRelease-1>", "<space>", "<Return>"):
+            self.bind(ev, self._click)
+        self.bind("<Enter>", lambda e: self._hot(True))
+        self.bind("<Leave>", lambda e: self._hot(False))
+        self.bind("<FocusIn>", lambda e: self._hot(True))
+        self.bind("<FocusOut>", lambda e: self._hot(False))
+        self._trace = variable.trace_add("write", lambda *a: self.draw())
+        self.bind("<Destroy>", self._gone)
+        self.draw()
+
+    def _gone(self, _e=None):
+        if self._trace is not None:
+            try:
+                self.var.trace_remove("write", self._trace)
+            except (tk.TclError, ValueError):
+                pass
+            self._trace = None
+
+    def _hot(self, on):
+        self._hover = on
+        self.draw()
+
+    @property
+    def on(self):
+        v = self.var.get()
+        return bool(v) if self.value is None else v == self.value
+
+    def draw(self):
+        t, win = self.win.t, self.win
+        try:
+            on = self.on
+            size = px(win, 20)
+            col = t["muted"] if self._off else t["accent"]
+            r = px(win, 6) if self.value is None else size // 2
+            line = col if on else paint.mix(t["border"], t["accent"] if self._hover and not self._off else t["muted"], 0.6)
+            icon = None
+            if on and self.value is None:
+                k = int(size * 0.72)
+                icon = ("check", t["on_accent"], k, (size - k) // 2)
+            fill = col if on else (paint.mix(t["surface"], t["muted"], 0.18) if self._off else t["surface"])
+            img = painter(win).rounded(size, size, r, fill, self._under, border=line, icon=icon)
+            if on and self.value is not None:                    # 單選：中間一個點
+                key = ("radio", size, col, self._under)
+                hit = painter(win).cache.get(key)
+                if hit is None:
+                    hit = tk.PhotoImage(master=win.root, width=size, height=size)
+                    hit.tk.call(hit, "copy", img)
+                    d = max(4, int(size * 0.42))
+                    d += (size - d) % 2
+                    hit.tk.call(hit, "copy", painter(win).rounded(d, d, d // 2, t["on_accent"], col), "-to",
+                                (size - d) // 2, (size - d) // 2)
+                    painter(win)._keep(key, hit)
+                img = hit
+            self.image = img
+            tk.Label.configure(self, image=img, fg=t["muted"] if self._off else t["text"],
+                               cursor="arrow" if self._off else "hand2")
+        except tk.TclError:
+            pass
+
+    def configure(self, cnf=None, **kw):
+        if "state" in kw:
+            self._off = kw.pop("state") == "disabled"
+            self.draw()
+        return super().configure(cnf, **kw) if (kw or cnf) else None
+
+    def cget(self, key):
+        if key == "state":
+            return "disabled" if self._off else "normal"
+        return super().cget(key)
+
+    def invoke(self):
+        self._click()
+
+    def _click(self, _e=None):
+        if self._off:
+            return "break"
+        self.var.set((not self.var.get()) if self.value is None else self.value)
+        if self.command:
+            self.command()
+        return "break"
+
+
+def center_on(win, top, size=None):
+    """小視窗開在主視窗中間（v0.50.0；以前由 Windows 決定，常常在螢幕另一角）。size："600x640"（100% 的大小，會乘上縮放）。
+    主視窗藏著的時候放螢幕中間。回傳用的位置字串。"""
+    root = win.root
+    try:
+        k = win.ui_scale()
+        if size:
+            w, h = (int(int(n) * k) for n in size.split("x"))
+        else:
+            top.update_idletasks()
+            w, h = top.winfo_reqwidth(), top.winfo_reqheight()
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        w, h = min(w, sw - 40), min(h, sh - 90)
+        if root.winfo_viewable():
+            x = root.winfo_rootx() + (root.winfo_width() - w) // 2
+            y = root.winfo_rooty() + max(20, (root.winfo_height() - h) // 3)
+        else:
+            x, y = (sw - w) // 2, (sh - h) // 3
+        if x > -sw and root.winfo_rootx() < sw:                # 主視窗在主螢幕上：不要跑出去；在別的螢幕就跟著它
+            x, y = max(0, min(x, sw - w)) if root.winfo_rootx() >= 0 else x, max(0, min(y, sh - h - 50))
+        geo = f"{w}x{h}+{x}+{y}" if size else f"+{x}+{y}"
+        top.geometry(geo)
+        return geo
+    except (tk.TclError, ValueError, AttributeError):
+        return None
+
+
+class Btn(tk.Label):
+    """按鈕（v0.50.0 重畫）：圓角、上緣亮一點、底下有一條深色邊（看得出可以按），滑過去變亮、按下去變暗。
+    可以用 Tab 移過來按 Enter／空白鍵；state()／instate() 和 ttk 的按鈕一樣用。
+
+    kind：primary（實心，color 可以給軟體自己的顏色）、owner（實心紫）、soft（淡底色字，第二重要）、secondary（白底外框）、
+    ghost（沒有框）、danger、chip／chip_on（篩選用的小膠囊）、glass（標題列上半透明的）。
+    文字開頭是 ⟳ ⇩ ⋯ 這些符號時畫成自己的圖示（paint.GLYPHS），cget("text") 還是原本的字。"""
+
+    def __init__(self, master, win, text, command=None, kind="secondary", font=None, color=None, under=None, tip="", **kw):
+        self.win, self.kind, self.command, self.color = win, kind, command, color
+        self._disabled = self._hover = self._down = self._ring = False
         self.reason = ""            # 不能按的原因：滑鼠移上來、點一下時浮出來（v0.15.0）
-        self._bar = None            # 按鈕自己顯示進度（v0.15.0）
+        self.tip = tip              # 只有圖示的按鈕：滑鼠停著時說它是什麼
+        self._bar = None            # 按鈕自己顯示進度（v0.15.0）：0～1；None＝沒有
         self._plain_text = None
-        self._ring = False
-        f = font or (win.f.bold if kind in ("primary", "glass", "owner") else
-                     win.f.chip if kind.startswith("chip") else win.f.body)
-        padx, pady = (10, 3) if kind.startswith("chip") else (14, 5)
-        self._pad = (padx, pady)
-        super().__init__(master, text=text, font=f, cursor="hand2", padx=padx, pady=pady, bd=0,
-                         highlightthickness=1, takefocus=1, **kw)
+        self.fg_override = None
+        self._under = under
+        self._img_key = None
+        self._text = str(text)
+        chip = kind.startswith("chip")
+        self._font = font or (win.f.bold if kind in ("primary", "glass", "owner", "soft") else
+                              win.f.chip if chip else win.f.body)
+        self._pad = (px(win, 12), px(win, 4)) if chip else (px(win, 10), px(win, 5)) if kind == "ghost" else \
+            (px(win, 15), px(win, 6))
+        super().__init__(master, font=self._font, cursor="hand2", padx=0, pady=0, bd=0, highlightthickness=0,
+                         compound="center", takefocus=1, **kw)
+        self.wrap = False
         self._paint(False)
         self.bind("<Enter>", self._enter)
         self.bind("<Leave>", self._leave)
-        self.bind("<ButtonRelease-1>", self._click)
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<ButtonRelease-1>", self._release)
         self.bind("<Return>", self._click)
         self.bind("<space>", self._click)
         self.bind("<FocusIn>", lambda e: self.ring(True))
         self.bind("<FocusOut>", lambda e: self.ring(False))
 
+    # ---- 像 tk.Label 一樣用 ----
+    def configure(self, cnf=None, **kw):
+        if isinstance(cnf, dict):
+            kw = dict(cnf, **kw)
+        elif cnf is not None or not kw:
+            return super().configure(cnf) if cnf is not None else super().configure()
+        dirty = False
+        if "text" in kw:
+            self._text, dirty = str(kw.pop("text")), True
+        if "font" in kw:
+            self._font, dirty = kw["font"], True
+        if "padx" in kw or "pady" in kw:
+            self._pad, dirty = (int(kw.pop("padx", self._pad[0])), int(kw.pop("pady", self._pad[1]))), True
+        for k in ("fg", "foreground"):
+            if k in kw:
+                self.fg_override, dirty = kw.pop(k), True
+        if kw:
+            super().configure(**kw)
+        if dirty:
+            self._paint(self._hover)
+        return None
+
+    config = configure
+
+    def cget(self, key):
+        if key == "text":
+            return self._text
+        if key == "image":               # 底圖不是內容：排版檢查照「有字的按鈕」量有沒有被切掉
+            return ""
+        if key in ("padx", "pady"):
+            return self._pad[key == "pady"]
+        return super().cget(key)
+
+    __getitem__ = cget
+
+    # ---- 滑鼠、鍵盤 ----
     def _enter(self, _e=None):
         self._paint(True)
         if self._disabled and self.reason:
             _call(self.win, "show_tip", self, self.reason)
+        elif self.tip:
+            _call(self.win, "show_tip", self, self.tip)
 
     def _leave(self, _e=None):
+        self._down = False
         self._paint(False)
         _call(self.win, "hide_tip", self)
 
-    def ring(self, on):
-        """鍵盤焦點（Tab 移過來）：外面一圈 2 px 的框，留白少 1 px 所以按鈕大小不變（v0.15.0）。"""
-        self._ring = bool(on)
-        px, py = self._pad
+    def _press(self, _e=None):
+        if not self._disabled:
+            self._down = True
+            self._paint(self._hover)
+
+    def _release(self, e=None):
+        self._down = False
+        inside = e is None or (0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height())
         try:
-            if on:
-                self.configure(highlightthickness=2, padx=max(0, px - 1), pady=max(0, py - 1))
-            else:
-                self.configure(highlightthickness=1, padx=px, pady=py)
-            self._paint(False)
+            self._paint(self._hover)
+        except tk.TclError:
+            return "break"
+        return self._click(e) if inside else "break"          # 按住之後移開再放：不算（跟一般按鈕一樣）
+
+    def ring(self, on):
+        """鍵盤焦點（Tab 移過來）：外框換成明顯的顏色，按鈕大小不變（v0.15.0）。滑鼠點的不畫。"""
+        self._ring = bool(on)
+        try:
+            self._paint(self._hover)
         except tk.TclError:
             pass
 
@@ -724,63 +1137,134 @@ class Btn(tk.Label):
         """焦點框的顏色：實心按鈕上用字的顏色（和底色差最多），其他用主題色。"""
         t = self.win.t
         if self.kind == "glass":
-            return t.get("glass_fg", "#ffffff")
+            return "#ffffff" if t.get("clear") else t["glass_fg"]
         if self.kind in ("primary", "owner", "chip_on"):
             return t["text"]
         return t["accent"]
 
     def set_progress(self, pct=None, text=None):
-        """按鈕自己變成進度條（v0.15.0）：底下一條從左填到右、字換成進度；pct=None 變回原樣。"""
+        """按鈕自己變成進度條（v0.15.0）：從左邊填滿、字換成進度；pct=None 變回原樣。"""
         try:
             if pct is None:
-                if self._bar is not None:
-                    self._bar.destroy()
-                    self._bar = None
+                self._bar = None
                 if self._plain_text is not None:
-                    self.configure(text=self._plain_text)
-                    self._plain_text = None
+                    self._text, self._plain_text = self._plain_text, None
+                self._paint(self._hover)
                 return
             if self._plain_text is None:
-                self._plain_text = self.cget("text")
+                self._plain_text = self._text
             if text:
-                self.configure(text=text)
-            if self._bar is None:
-                self._bar = tk.Frame(self, bg=self.win.t["accent"], height=4, bd=0)
+                self._text = text
             self.progress_pct = max(0.0, min(100.0, float(pct)))
-            self._bar.place(relx=0, rely=1.0, anchor="sw", relwidth=max(0.02, self.progress_pct / 100), height=4)
+            self._bar = max(0.02, self.progress_pct / 100)
+            self._paint(self._hover)
         except tk.TclError:
             pass
 
-    def colors(self, hover):
+    # ---- 畫 ----
+    def under(self):
+        """按鈕後面的顏色（圓角外面露出來的）。"""
+        c = self._under or str(self.master.cget("bg"))
+        return c if len(c) == 7 and c.startswith("#") else self.win.t["bg"]
+
+    def set_under(self, color):
+        """標題列的漸層上：每顆按鈕後面的顏色不一樣，由標題列告訴它。"""
+        if color != self._under:
+            self._under = color
+            self._paint(self._hover)
+
+    def solid(self):
+        """實心按鈕的顏色（保證白字看得清楚）。"""
         t = self.win.t
-        parent = self.master.cget("bg")
-        if self.kind == "primary":
-            return (t["accent2"] if hover else t["accent"]), t["on_accent"], t["accent"]
         if self.kind == "owner":
-            c = _mix(t["owner"], "#000000", 0.15) if hover else t["owner"]
-            return c, "#ffffff", c
-        if self.kind == "danger":
-            return t["bad_bg"], t["bad"], t["bad"]
-        if self.kind == "ghost":
-            c = t["surface2"] if hover else parent
-            return c, t["accent"], c
-        if self.kind == "chip":
-            return (t["surface2"] if hover else t["surface"]), getattr(self, "fg_override", None) or t["sub"], t["border"]
-        if self.kind == "chip_on":
-            return t["accent"], t["on_accent"], t["accent"]
-        if self.kind == "glass":
-            c = t["glass_hover"] if hover else t["glass"]
-            return c, t["glass_fg"], c
-        return (t["surface2"] if hover else t["surface"]), t["text"], t["border"]
+            return paint.readable(t["owner"])
+        if self.kind == "primary" and self.color:
+            return paint.on_color(self.color)[0]
+        return t["accent"]
+
+    def look(self, hover, down):
+        """→ (底色, 字, 外框, 上緣, 底邊)。外框 None＝沒有框。"""
+        t, m, under = self.win.t, paint.mix, self.under()
+        k = self.kind
+        if self._disabled:
+            return m(under, t["muted"], 0.10), m(t["muted"], under, 0.15), None, None, None
+        if k in ("primary", "owner", "chip_on"):
+            c = self.solid()
+            fg = "#ffffff" if k == "owner" else paint.on_color(self.color)[1] if (k == "primary" and self.color) \
+                else t["on_accent"]
+            if down:
+                return m(c, "#000000", 0.18), fg, m(c, "#000000", 0.30), None, None
+            top = m(c, "#ffffff", 0.24 if hover else 0.13)
+            fill = m(c, "#ffffff", 0.08) if hover else c
+            if fg != "#ffffff":                         # 深色外觀的主題色是亮的、字是深的
+                top, fill = m(c, "#ffffff", 0.35 if hover else 0.2), m(c, "#ffffff", 0.12) if hover else c
+            if k == "chip_on":
+                return fill, fg, None, None, None
+            return fill, fg, m(c, "#000000", 0.10), top, m(c, "#000000", 0.34)
+        if k == "soft":
+            c = self.color or t["accent"]
+            a = 0.30 if down else 0.22 if hover else 0.13
+            fg = paint.readable(c, under, 4.5) if not self.fg_override else self.fg_override
+            return m(under, c, a), fg, m(under, c, 0.30), None, m(under, c, 0.42)
+        if k == "danger":
+            return m(t["bad_bg"], t["bad"], 0.16 if hover else 0), t["bad"], m(t["bad_bg"], t["bad"], 0.35), None, None
+        if k == "ghost":
+            return m(under, t["accent"], 0.20 if down else 0.11 if hover else 0.0), t["accent"], None, None, None
+        if k == "chip":
+            return m(t["surface"], t["accent"], 0.18 if down else 0.09 if hover else 0), t["sub"], \
+                m(t["border"], t["accent"], 0.45 if hover else 0), None, None
+        if k == "glass":
+            if t.get("clear"):                          # 清爽、深色：半透明的玻璃
+                a = 0.05 if down else 0.24 if hover else 0.12
+                return m(under, "#ffffff", a), "#ffffff", m(under, "#ffffff", a + 0.14), None, None
+            a = 0.80 if down else 1.0 if hover else 0.92  # 動漫、韓系：霧面白
+            return m(under, "#ffffff", a), t["glass_fg"], None, None, m(under, t["glass_fg"], 0.22)
+        edge = m(t["border"], t["text"], 0.14)
+        if down:
+            return m(t["surface"], t["text"], 0.09), t["text"], edge, None, None
+        return m(t["surface"], t["accent"], 0.07 if hover else 0), t["text"], \
+            m(t["border"], t["accent"], 0.5 if hover else 0), None, m(edge, t["accent"], 0.5 if hover else 0)
 
     def _paint(self, hover):
-        t = self.win.t
-        if self._disabled:
-            bg, fg, border = t["surface2"], t["muted"], t["border"]
-        else:
-            bg, fg, border = self.colors(hover)
-        self.configure(bg=bg, fg=fg, activebackground=bg, highlightbackground=border, highlightcolor=self.ring_color(),
-                       cursor="arrow" if self._disabled else "hand2")
+        self._hover = bool(hover)
+        fill, fg, border, top, edge = self.look(self._hover, self._down)
+        if self.fg_override and not self._disabled:
+            fg = self.fg_override
+        glyph, words = paint.split_glyph(self._text)
+        f, (pad_x, pad_y) = self._font, self._pad
+        try:
+            line = f.metrics("linespace")
+            lines = words.split("\n")
+            text_w = max(f.measure(x) for x in lines) if words else 0
+            size = max(10, int(line * 0.74)) if glyph else 0
+            size -= size % 2
+            gap = max(4, line // 4) if glyph and words else 0
+            pre = 0
+            if glyph and words:                       # 字是置中畫的：前面補空白，讓出圖示的位置
+                sp = max(1, f.measure(" "))
+                pre = -(-(size + gap) // sp)
+                text_w += pre * sp
+        except (AttributeError, tk.TclError):
+            return
+        w = (text_w if words else size) + 2 * pad_x
+        h = line * len(lines) + 2 * pad_y
+        chip = self.kind.startswith("chip")
+        r = min(h // 2, px(self.win, 16)) if chip else px(self.win, 9)
+        if self._ring:
+            border = self.ring_color()
+            edge = border
+        under = self.under()
+        prog = (round(self._bar, 2), paint.mix(fill, paint.readable(fg, fill, 3) if self._disabled else fg, 0.28)) \
+            if self._bar is not None else None
+        icon = (glyph, fg, size, pad_x if words else (w - size) // 2) if glyph else None
+        img = painter(self.win).rounded(w, h, r, fill, under, border=border, top=top, edge=edge, progress=prog, icon=icon)
+        shown = " " * pre + words if glyph else words
+        key = (str(img), shown, fg, under, self._disabled)
+        if key == self._img_key:
+            return
+        self._img_key, self._img = key, img
+        tk.Label.configure(self, image=img, text=shown, fg=fg, bg=under, activebackground=under,
+                           cursor="arrow" if self._disabled else "hand2")
 
     def _click(self, _e=None):
         if self._disabled:
@@ -994,74 +1478,115 @@ def open_path(path):
         pass
 
 
-class DockTile(tk.Frame):
-    """「常用」列的一格：左邊一條軟體顏色、圖示、名字、狀態點。點一下打開；右鍵可以排順序、取消釘選。"""
+class DockTile(RoundFrame):
+    """上面的「啟動磚」（v0.50.0 重畫）：整塊是軟體自己的顏色、圖示放在白底上、名字和一行小字。
+    **點一下就打開**（以前「有新版」的格子點了是跳到卡片，跟旁邊的不一樣）；右鍵有跳到卡片、排順序、取消釘選。"""
+
+    ICON = 30
 
     def __init__(self, master, win, app, name_px=200, sub="", shelf="pins", note="", resume=None):
         t = win.t
         self.resume = dict(resume or {})      # 上次做到哪（v0.37.0）：點了帶著它打開
-        self.resume_tip = ""
+        tip = ""
         sub_px = name_px
         if self.resume:
             keys = sorted(self.resume, key=lambda k: k != "sample")       # 樣品排最前面（格子窄，後面的會被截掉）
             ago = sub
             sub = "、".join(str(self.resume[k]) for k in keys[:2]) + (f" · {sub}" if sub else "")
             sub_px = int(name_px * 1.6)       # v0.39.0：有資料的格子小字放寬一點；完整的在滑鼠停留時
-            self.resume_tip = ("上次做到：" + "、".join(f"{k} {self.resume[k]}" for k in keys)
-                               + (f"（{ago}）" if ago else "") + "。點一下帶著它打開；右鍵可以不帶資料打開。")
-        super().__init__(master, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"],
-                         cursor="hand2")
-        self.win, self.app, self.shelf, self.sub = win, app, shelf, sub
-        tk.Frame(self, bg=app.get("color") or t["accent"], width=4).grid(row=0, column=0, rowspan=3, sticky="ns")
-        icon = win.img.fit(icon_of(app), 28)
-        if icon is not None:
-            ic = tk.Label(self, image=icon, bg=t["surface"], bd=0)
-        else:
-            ic = letter_icon(self, app["name"], app.get("color") or t["accent"], int(28 * win.ui_scale()),
-                             t["surface"])
-        ic.grid(row=0, column=1, rowspan=2, padx=(10, 8), pady=8)
-        # 名字太長就截短（常用列要放得下很多個；完整的名字在卡片上）
-        name = looks.clip_text(win.f.bold, app["name"], name_px)
-        self.name_lbl = tk.Label(self, text=name, font=win.f.bold, fg=t["text"], bg=t["surface"], anchor="w")
-        self.name_lbl.grid(row=0, rowspan=1 if sub else 2, column=2, sticky="sw" if sub else "w",
-                           padx=(0, 6), pady=(6, 0) if sub else 0)
-        self.sub_lbl = None
-        if sub:
-            self.sub_lbl = tk.Label(self, text=looks.clip_text(win.f.small, sub, sub_px), font=win.f.small,
-                                    fg=t["muted"], bg=t["surface"], anchor="w")
-            self.sub_lbl.grid(row=1, column=2, sticky="nw", padx=(0, 6), pady=(0, 0 if note else 6))
-        self.note_lbl = None
-        if note:             # 「有新版」列：這次更新的一句話重點（v0.10.0）
-            self.note_lbl = tk.Label(self, text=looks.clip_text(win.f.small, note, int(name_px * 1.7)),
-                                     font=win.f.small, fg=t["sub"], bg=t["surface"], anchor="w")
-            self.note_lbl.grid(row=2, column=1, columnspan=3, sticky="nw", padx=(10, 10), pady=(0, 6))
-            self.note_lbl.wrap = False
+            tip = ("上次做到：" + "、".join(f"{k} {self.resume[k]}" for k in keys)
+                   + (f"（{ago}）" if ago else "") + "。點一下帶著它打開；右鍵可以不帶資料打開。")
         v = win.hub.view(app)
         st = card_status(v)
-        dot = {"update": t["warn"], "missing": t["muted"]}.get(st)
-        if has_pending(v) and win.hub.show_owner:
-            dot = t["owner"]
-        self.dot = tk.Canvas(self, width=8, height=8, bg=t["surface"], highlightthickness=0, bd=0)
-        if dot:
-            self.dot.create_oval(0, 0, 7, 7, fill=dot, outline=dot)
-        self.dot.grid(row=0, column=3, rowspan=2, padx=(0, 10))
+        self.color, ink = paint.on_color(self.tone_color(t, app))
+        self.lit = paint.mix(self.color, "#ffffff", 0.12)
+        super().__init__(master, win, r=12, fill=self.color, cursor="hand2")
+        self.app, self.shelf, self.sub, self.note = app, shelf, sub, note
+        self.resume_tip = tip or self.full_tip(app, st, sub, note)
+        plate = px(win, self.ICON + 10)
+        icon = win.img.fit(icon_of(app), px(win, self.ICON))
+        soft = paint.mix(self.color, ink, 0.82)
+        if icon is not None:
+            ic = tk.Label(self, image=self._plate(icon, plate), bg=self.color, bd=0)
+        else:
+            ic = letter_icon(self, app["name"], "#ffffff", plate, self.color)
+        ic.grid(row=0, column=0, rowspan=2, padx=(px(win, 10), px(win, 10)), pady=px(win, 10))
+        # 名字太長就截短（要放得下很多個；完整的名字在卡片上）
+        name = looks.clip_text(win.f.h3, app["name"], name_px)
+        self.name_lbl = tk.Label(self, text=name, font=win.f.h3, fg=ink, bg=self.color, anchor="w", bd=0, pady=0)
+        self.sub_lbl = None
+        self.name_lbl.grid(row=0, rowspan=1 if sub else 2, column=1, sticky="sw" if sub else "w", padx=(0, px(win, 8)))
+        if sub:
+            self.sub_lbl = tk.Label(self, text=looks.clip_text(win.f.small, sub, sub_px), font=win.f.small,
+                                    fg=soft, bg=self.color, anchor="w", bd=0, pady=0)
+            self.sub_lbl.grid(row=1, column=1, sticky="nw", padx=(0, px(win, 8)))
+        # 狀態點：有新版＝黃、等你收＝白；小字已經寫了（「待收 v…」）就不畫
+        dot = None
+        if shelf != "updates":
+            dot = ink if has_pending(v) and win.hub.show_owner else {"update": "#ffd166"}.get(st)
+        d = px(win, 9) if dot else 1
+        self.dot = tk.Label(self, bg=self.color, bd=0, width=d, height=d)
+        img = painter(win).rounded(d, d, d // 2, dot or self.color, self.color)
+        self.dot.configure(image=img)
+        self.dot.image = img
+        self.dot.grid(row=0, column=2, rowspan=2, padx=(0, px(win, 12)))
         self.icon_w = ic
-        tip = {"update": "有新版", "missing": "還沒裝"}.get(st, "")
-        self.tip = tip
+        self.tip = {"update": "有新版", "missing": "還沒裝"}.get(st, "")
+        self.rowconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        self.lift_corners()
         for w in [self] + self.winfo_children():
+            w.wrap = False
             w.bind("<ButtonRelease-1>", lambda e: self.on_click())
             w.bind("<Button-3>", self.on_menu)
             w.bind("<Button-2>", self.on_menu)        # Mac 的右鍵
             w.bind("<Enter>", self.on_enter)
             w.bind("<Leave>", self.on_leave)
 
+    @staticmethod
+    def tone_color(t, app):
+        """軟體的顏色；韓系這種柔和的外觀混一點它的調子，不會跳出來。"""
+        c = app.get("color") or t["accent"]
+        tone = t.get("tile_tone")
+        if tone:
+            c = paint.mix(c, tone[0], tone[1])
+        return c
+
+    def _plate(self, icon, size):
+        """圖示放在白色圓角方塊上（圖示自己也是彩色的，直接放在同色的磚上會看不見）。"""
+        p = painter(self.win)
+        key = ("plate", str(icon), size, self.color)
+        img = p.cache.get(key)
+        if img is None:
+            img = tk.PhotoImage(master=self.win.root, width=size, height=size)
+            img.tk.call(img, "copy", p.rounded(size, size, size // 4, "#ffffff", self.color))
+            img.tk.call(img, "copy", icon, "-to", (size - icon.width()) // 2, (size - icon.height()) // 2)
+            p._keep(key, img)
+        self._plate_img = img
+        return img
+
+    @staticmethod
+    def full_tip(app, st, sub, note):
+        """滑鼠停著時的說明：點了會怎樣、有沒有新版。"""
+        if st == "missing":
+            return f"{app['name']} 還沒裝：點一下看卡片"
+        bits = [f"點一下打開 {app['name']}"]
+        if sub and note:
+            bits.append(f"{sub}（{note}，在下面的卡片上）")
+        return "；".join(bits)
+
+    def _shade(self, color):
+        for w in [self] + [c for c in self.winfo_children() if not getattr(c, "corner", False)]:
+            if w is not self.icon_w and w is not self.dot:
+                w.configure(bg=color)
+
     def on_enter(self, e=None):
-        self.configure(highlightbackground=self.win.t["accent"])
+        self._shade(self.lit)
         if self.resume_tip:
             self.win.show_tip(self, self.resume_tip)
 
     def on_leave(self, e=None):
-        self.configure(highlightbackground=self.win.t["border"])
+        self._shade(self.color)
         if self.resume_tip:
             self.win.hide_tip(self)
 
@@ -1069,16 +1594,11 @@ class DockTile(tk.Frame):
         """不用等 Tk 排版就算得出來的寬度（v0.10.0）：各個子元件自己要的寬度＋間距。
         以前用 update_idletasks 等整個視窗排完才量，最大化一下要 0.2 秒。"""
         text = max(self.name_lbl.winfo_reqwidth(), self.sub_lbl.winfo_reqwidth() if self.sub_lbl else 0)
-        w = 4 + 10 + self.icon_w.winfo_reqwidth() + 8 + text + 6 + 8 + 10 + 2
-        if self.note_lbl is not None:
-            w = max(w, 4 + 10 + self.note_lbl.winfo_reqwidth() + 10 + 2)
-        return w
+        g = px(self.win, 10)
+        return 2 * g + self.icon_w.winfo_reqwidth() + text + px(self.win, 8) + self.dot.winfo_reqwidth() + px(self.win, 12)
 
     def on_click(self):
-        if self.shelf == "updates":            # 「有新版」列：跳到卡片（更新、收更新的按鈕在卡片上）
-            self.win.jump_to(self.app["id"])
-        else:
-            self.win.dock_open(self.app["id"], resume=self.resume)
+        self.win.dock_open(self.app["id"], resume=self.resume)       # 打不開的（沒裝）會捲到它的卡片
 
     def on_menu(self, e=None):
         m = tk.Menu(self, tearoff=0)
@@ -1152,9 +1672,9 @@ def ask_text(win, title, desc, value="", max_len=200, answer=None, choices=None,
     top.resizable(False, False)
     top.columnconfigure(0, weight=1)
     out = {"v": None}
-    tk.Label(top, text=title, font=f.h2, fg=t["text"], bg=t["surface"], anchor="w", justify="left",
-             wraplength=460).grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 4))
-    tk.Label(top, text=desc, font=f.small, fg=t["sub"], bg=t["surface"], anchor="w", justify="left",
+    Para(top, text=title, font=f.h2, fg=t["text"], bg=t["surface"], anchor="w", justify="left",
+         wraplength=460).grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 4))
+    Para(top, text=desc, font=f.small, fg=t["sub"], bg=t["surface"], anchor="w", justify="left",
              wraplength=460).grid(row=1, column=0, sticky="ew", padx=20)
     var = tk.StringVar(top, value=value)
     box = tk.Frame(top, bg=t["surface2"], highlightthickness=1, highlightbackground=t["border"],
@@ -1212,10 +1732,10 @@ def ask_running(win, name):
     out = {"v": None}
     tk.Label(top, text=f"{name} 正開著", font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
         row=0, column=0, sticky="w", padx=20, pady=(18, 4))
-    tk.Label(top, text="「你關掉時自動更新」現在先在背景下載好，你用完關掉它之後 Yeep Hub 自己裝好、跳通知（不用盯著）。\n"
+    Para(top, text="「你關掉時自動更新」現在先在背景下載好，你用完關掉它之後 Yeep Hub 自己裝好、跳通知（不用盯著）。\n"
                        "「現在關掉並更新」會請它關閉（跟按視窗的 × 一樣，沒存的東西它會問你），關好之後更新。\n"
                        "「下次開啟時更新」現在先下載好，下次從 Yeep Hub 打開它時先更新。",
-             font=f.body, fg=t["sub"], bg=t["surface"], wraplength=440, justify="left").grid(
+         font=f.body, fg=t["sub"], bg=t["surface"], wraplength=440, justify="left").grid(
         row=1, column=0, sticky="w", padx=20)
     fl = tk.Frame(top, bg=t["surface"])
     fl.grid(row=2, column=0, sticky="e", padx=20, pady=18)

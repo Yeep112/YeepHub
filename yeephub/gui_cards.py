@@ -11,7 +11,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
-from . import jumplist, looks, media, shortcuts
+from . import jumplist, looks, media, paint, shortcuts
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 
@@ -23,11 +23,12 @@ __all__ = [
 # ---------------------------------------------------------------------------
 # 一個軟體的卡片
 # ---------------------------------------------------------------------------
-class Card(tk.Frame):
+class Card(RoundFrame):
     def __init__(self, master, win, app):
         self.win, self.app, self.t, self.f = win, app, win.t, win.f
-        super().__init__(master, bg=self.t["surface"], highlightthickness=1, highlightbackground=self.t["border"],
-                         highlightcolor=self.t["accent"])
+        self._shot = None                  # 上緣現在放的圖（圓角要照它的像素畫）
+        self._top_fill = None              # 沒有截圖時上緣的顏色
+        super().__init__(master, win, r=14, fill=self.t["surface"], border=self.t["border"], outer=self.t["bg"])
         self.busy = False
         self.notes_open = False
         self.owner_notes_open = False   # 待收那一版的重點（worklog）展開了嗎
@@ -46,18 +47,18 @@ class Card(tk.Frame):
         self.activity = None       # 正在做什麼（動態島顯示用）：打開中、收更新中…
         self.columnconfigure(0, weight=1)
         S = self.t["surface"]
-        # 上緣：軟體顏色的漸層（下載、安裝時是進度條）＋截圖或自己的圖片
-        self.top = tk.Frame(self, bg=S)
+        # 上緣：截圖或自己的圖片（從左上角裁成一樣高，v0.50.0），下緣一條軟體的顏色（下載、安裝時是進度條）
+        self.top = tk.Frame(self, bg=S, height=BAND)
         self.top.grid(row=0, column=0, sticky="ew")
-        self.top.columnconfigure(0, weight=1)
-        self.band = tk.Canvas(self.top, height=BAND, highlightthickness=0, bd=0, bg=S)
-        self.band.grid(row=0, column=0, sticky="ew")
-        self.band.bind("<Configure>", lambda e: self.draw_band())
+        self.top.grid_propagate(False)
         # 截圖（精簡排法時藏起來；沒有截圖就用它的顏色畫一塊）
         self.shot_path = asset(app.get("screenshot"))
-        self.thumb = tk.Label(self.top, bg=self.t["surface2"], bd=0, cursor="hand2")
+        self.thumb = tk.Label(self.top, bg=self.t["surface2"], bd=0, padx=0, pady=0, cursor="hand2")
         self.thumb.wrap = False
         self.thumb.bind("<Double-Button-1>", lambda e: self.on_open())
+        self.band = tk.Canvas(self.top, height=BAND, highlightthickness=0, bd=0, bg=S)
+        self.band.place(relx=0, rely=1.0, anchor="sw", relwidth=1.0, height=BAND)
+        self.band.bind("<Configure>", lambda e: self.draw_band())
         # 標題列
         head = tk.Frame(self, bg=S)
         head.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(PAD - 4, 0))
@@ -70,14 +71,12 @@ class Card(tk.Frame):
             self.icon_lbl = letter_icon(head, app["name"], app.get("color") or self.t["accent"],
                                         int(36 * win.ui_scale()), S)
         self.icon_lbl.wrap = False
-        self.icon_lbl.grid(row=0, column=0, rowspan=2, sticky="nw", padx=(0, 10), pady=(2, 0))
-        # 狀態點（v0.32.0）：疊在圖示右下角，不佔位置。綠＝最新、藍＝有新版、紫＝可以收、橘＝要修
-        d = max(10, int(11 * win.ui_scale()))
-        self.dot = tk.Canvas(head, width=d, height=d, bg=S, bd=0, highlightthickness=0)
-        self.dot_id = self.dot.create_oval(1, 1, d - 1, d - 1, outline=S, width=1, fill=S)
-        self.dot_state = None
+        self.icon_lbl.grid(row=0, column=0, sticky="w", padx=(0, 10))
+        # 狀態點（v0.32.0）：圖示右下角。綠＝最新、藍＝有新版、紫＝可以收、橘＝要修（v0.50.0：畫進圖示裡）
+        self.icon_img = icon
+        self.dot_state = self.dot_color = None
         title = app["name"] + ("（本身）" if app.get("role") == "hub" else "")
-        self.title_lbl = tk.Label(head, text=title, font=self.f.h2, bg=S, fg=self.t["text"], anchor="w",
+        self.title_lbl = Para(head, text=title, font=self.f.h2, bg=S, fg=self.t["text"], anchor="w",
                                   justify="left")
         self.title_lbl.grid(row=0, column=1, sticky="w")
         for w in (head, self.title_lbl, self.icon_lbl):          # 按住名字拖到別張卡片上：換位置（v0.8.0）
@@ -85,39 +84,62 @@ class Card(tk.Frame):
             w.bind("<B1-Motion>", win.drag_move, add="+")
             w.bind("<ButtonRelease-1>", win.drag_end, add="+")
         self.title_lbl.configure(cursor="fleur")
-        self.pin_btn = Btn(head, win, "☆", command=self.on_pin, kind="ghost", font=self.f.h3)
-        self.pin_btn.configure(padx=6, pady=0)
-        self.pin_btn.grid(row=0, column=2, sticky="ne")
+        self.pin_btn = Btn(head, win, "☆", command=self.on_pin, kind="ghost", font=self.f.h3,
+                           tip="釘選：放到最上面那一排")
+        self.pin_btn.configure(padx=px(win, 6), pady=px(win, 3))
+        self.pin_btn.grid(row=0, column=3, sticky="e")
         self.side = tk.Frame(head, bg=S)         # 列表排法：主要按鈕放在名字右邊（v0.15.0）
-        self.side.grid(row=0, column=3, rowspan=2, sticky="e")
+        self.side.grid(row=0, column=4, sticky="e")
         self.chips = Flow(head, S, hgap=5, vgap=4)
-        self.chips.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(3, 0))
-        self.tag_lbl = tk.Label(self, text=app.get("tagline", ""), font=self.f.body, bg=S, fg=self.t["sub"],
-                                anchor="w", justify="left")
+        self.chips.grid(row=1, column=0, columnspan=5, sticky="ew", pady=(8, 0))      # 整張卡片寬（v0.50.0）：少換行
+        self.tag_lbl = Para(self, text=app.get("tagline", ""), font=self.f.body, bg=S, fg=self.t["sub"],
+                            anchor="nw", justify="left")
         self.tag_lbl.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(8, 0))
+        # 按鈕固定在說明的正下方（v0.50.0）：「開啟」是這個軟體最重要的動作，每張卡片都在同一個位置，不用捲到底找
+        self.actions = Flow(self, S, hgap=8, vgap=8)
+        self.actions.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(12, 0))
+        self.msg = Para(self, text="", font=self.f.small, bg=S, fg=self.t["muted"], anchor="w", justify="left")
+        self.msg.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(8, 0))
+        self.body = tk.Frame(self, bg=S)
+        self.body.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(8, 0))
+        self.body.columnconfigure(0, weight=1)
         extra = []
         if app.get("requires"):
             extra.append("需要：" + app["requires"])
         if app.get("disclaimer"):
             extra.append(app["disclaimer"])
-        self.extra_lbl = tk.Label(self, text="\n".join(extra), font=self.f.small, bg=S, fg=self.t["muted"],
-                                  anchor="w", justify="left")
+        self.extra_lbl = Para(self, text="\n".join(extra), font=self.f.small, bg=S, fg=self.t["muted"],
+                              anchor="w", justify="left")
         if extra:
-            self.extra_lbl.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(4, 0))
-        self.body = tk.Frame(self, bg=S)
-        self.body.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(8, 0))
-        self.body.columnconfigure(0, weight=1)
-        # 同一列的卡片一樣高：多出來的空間放在說明和按鈕中間，按鈕都貼在卡片底部（v0.15.0）
-        self.rowconfigure(5, weight=1)
-        self.actions = Flow(self, S)
-        self.actions.grid(row=6, column=0, sticky="ew", padx=PAD, pady=(10, 0))
-        self.msg = tk.Label(self, text="", font=self.f.small, bg=S, fg=self.t["muted"], anchor="w", justify="left")
-        self.msg.grid(row=7, column=0, sticky="ew", padx=PAD, pady=(6, PAD - 4))
+            self.extra_lbl.grid(row=6, column=0, sticky="ew", padx=PAD, pady=(6, 0))
+        # 同一列的卡片一樣高：多出來的空間放在最下面（v0.15.0）
+        tk.Frame(self, bg=S, height=PAD - 2, width=1).grid(row=7, column=0)
+        self.rowconfigure(7, weight=1)
         self.recv_line, self.bg_receiving, self.update_btn = "", False, None
         self._fade_job = None
         self.bind("<Configure>", self._on_resize)
         self.bind("<Enter>", lambda e: self.configure(highlightbackground=self.t["accent"]))
         self.bind("<Leave>", lambda e: self.configure(highlightbackground=self.edge()))
+
+    def paint_corners(self):
+        """上面兩個角蓋在截圖上：照截圖的像素畫（v0.50.0）。"""
+        over = self._shot is not None or self._top_fill is not None
+        super().paint_corners(("sw", "se") if over else None)
+        if not over:
+            return
+        p = painter(self.win)
+        for which in ("nw", "ne"):
+            if self._shot is not None:
+                w = self.winfo_width() if self.winfo_width() > 1 else self._shot.width()
+                img = p.corner_over(self._r, which, self._shot, -1 if which == "nw" else w - self._r - 1, -1,
+                                    self._outer, self._border)
+            else:
+                img = p.corner(self._r, which, self._top_fill, self._outer, self._border)
+            c = self._corners[which]
+            if getattr(c, "image", None) is not img:
+                c.configure(image=img)
+                c.image = img
+            c.lift()
 
     # ---- 尺寸 ----
     FIT_SLACK = 24           # 真的寬度和欄寬差這麼多以內＝已經排到位（左右留白每一欄差幾個像素）
@@ -127,6 +149,7 @@ class Card(tk.Frame):
             self._width = e.width
             used = self._fit_used
             if used and used[0] == self.win.card_width() and 0 <= e.width - used[1] <= self.FIT_SLACK:
+                self.paint_corners()       # 右上角蓋在截圖上：對到的像素跟著寬度走
                 return                     # 已經照這個欄寬算過（v0.48.0）：Tk 會分好幾步把卡片改到最後的寬度，中間不用每步重算
             self.queue_fit()
 
@@ -161,7 +184,7 @@ class Card(tk.Frame):
         super().destroy()
 
     def draw_band(self):
-        """上緣的漸層：軟體的顏色 → 這個風格的顏色。下載、安裝時：已完成的部分是漸層，其餘是淡灰。"""
+        """截圖下緣那條線：軟體自己的顏色。下載、安裝時：已完成的部分有顏色，其餘是淡灰。"""
         c = self.band
         try:
             w = c.winfo_width()
@@ -170,8 +193,7 @@ class Card(tk.Frame):
         if w <= 1:
             return
         t = self.t
-        a = self.app.get("color") or t["accent"]
-        b = _mix(a, t.get("band", t["accent2"]), 0.75)
+        a = b = self.app.get("color") or t["accent"]
         key = (a, b, self.busy, self.stage, self.stage_pct)
         if key == self._band_key and self._band_w > 1:
             if w != self._band_w:            # 只是寬度變了：整條橫向拉長（一次呼叫），不用重畫 32 格（v0.10.0）
@@ -184,11 +206,64 @@ class Card(tk.Frame):
         if self.busy:
             end = max(int(w * 0.04), int(w * min(100, self.stage_pct or 0) / 100)) if self.stage else w
             c.create_rectangle(0, 0, w, BAND, fill=t["surface2"], outline=t["surface2"])
-        steps = 32
+        steps = 1 if not self.busy or self.stage else 2
         for i in range(steps):
             x0, x1 = end * i / steps, end * (i + 1) / steps + 1
-            col = _mix(a, b, i / (steps - 1)) if not (self.busy and not self.stage) else t["accent"]
+            col = _mix(a, b, i / max(1, steps - 1)) if not (self.busy and not self.stage) else t["accent"]
             c.create_rectangle(x0, 0, x1, BAND, fill=col, outline=col)
+
+    def fit_top(self, width=None, want=None):
+        """卡片上緣的圖（截圖、自己的圖片、沒有圖時的色塊）。截圖捲進畫面時只做這一段，字不用重新換行（v0.50.0）。"""
+        if width is None:
+            want, width = self._fit_used or (self.win.card_width(), self.win.card_width())
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim = None
+        pic = self.win.card_picture(self.app["id"])
+        self._shot = self._top_fill = None
+        # 圖做成欄寬那麼寬（比卡片多幾個像素），超出的被 top 這個框裁掉：卡片差幾個像素不用重做
+        iw, ih = max(60, want), max(60, min(int(width * 0.44), px(self.win, 200)))
+        if self.win.compact:
+            self.thumb.place_forget()
+            ih = 0
+        elif pic is not None:
+            frames = pic.fit(width - 2, int(width * 0.62))
+            ih = frames[0].height()
+            if self.win.motion_ok() and len(frames) > 1:
+                self._anim = looks.Anim(self.thumb, frames, pic.delays,
+                                        lambda f: self.thumb.configure(image=f))
+            else:                          # 「減少動畫」：只放第一格
+                self.thumb.configure(image=frames[0])
+                self.thumb.image = frames[0]
+            self._top_fill = self.t["surface2"]
+            self.thumb.configure(text="", anchor="center")
+            self.thumb.place(x=0, y=0, relwidth=1.0, height=ih)
+        elif self.shot_path:
+            self._shot_waiting = not self.win.shot_in_view(self)
+            # 截圖捲進畫面才讀（v0.26.0，改善建議「流暢度」）：還沒看到的先放一樣大的空白，捲到了 HubWindow 再叫 fit()
+            img = self.win.img.blank(iw, ih) if self._shot_waiting else \
+                self.win.img.cover(self.shot_path, iw, ih, self.t["surface2"])
+            if img is not None:
+                self.thumb.configure(image=img, text="", anchor="nw")
+                if self._shot_waiting:
+                    self._top_fill = self.t["surface2"]
+                else:
+                    self._shot = img
+                self.thumb.place(x=0, y=0, width=iw, height=ih)
+        else:
+            self._top_fill = paint.on_color(self.app.get("color") or self.t["accent"])[0]
+            self.thumb.configure(image="", text=self.app["name"], font=self.f.h1, anchor="center",
+                                 fg=paint.on_color(self.app.get("color") or self.t["accent"])[1],
+                                 bg=self._top_fill, wraplength=max(120, width - 60))
+            self.thumb.place(x=0, y=0, relwidth=1.0, height=ih)
+        if self.win.compact and not self.busy:         # 精簡、列表：平常沒有上緣那條線（v0.50.0），下載時才出現
+            self.top.grid_remove()
+        else:
+            self.top.grid()
+            if int(self.top.cget("height")) != ih + BAND:
+                self.top.configure(height=ih + BAND)
+        tk.Misc.lift(self.band)              # Canvas 自己的 lift 是抬高圖形，不是元件
+        self.paint_corners()
 
     def fit(self):
         """截圖和文字寬度跟著卡片走：視窗變窄時換行，不會被切掉。"""
@@ -208,36 +283,7 @@ class Card(tk.Frame):
             width = max(100, want - GAP // 2)
         width = min(width, want)
         self._fit_used = (want, width)
-        if self._anim is not None:
-            self._anim.stop()
-            self._anim = None
-        pic = self.win.card_picture(self.app["id"])
-        if self.win.compact:
-            self.thumb.grid_remove()
-        elif pic is not None:
-            frames = pic.fit(width - 2, int(width * 0.62))
-            self.thumb.configure(text="", height=0)
-            if self.win.motion_ok() and len(frames) > 1:
-                self._anim = looks.Anim(self.thumb, frames, pic.delays,
-                                        lambda f: self.thumb.configure(image=f))
-            else:                          # 「減少動畫」：只放第一格
-                self.thumb.configure(image=frames[0])
-                self.thumb.image = frames[0]
-            self.thumb.grid(row=1, column=0, sticky="ew")
-        elif self.shot_path:
-            size = self.win.img.best_size(self.shot_path, width - 2, int(width * 0.63))
-            self._shot_waiting = bool(size) and not self.win.shot_in_view(self)
-            # 截圖捲進畫面才讀（v0.26.0，改善建議「流暢度」）：還沒看到的先放一樣大的空白，捲到了 HubWindow 再叫 fit()
-            img = self.win.img.blank(*size) if self._shot_waiting else \
-                self.win.img.best(self.shot_path, width - 2, int(width * 0.63))
-            if img is not None:
-                self.thumb.configure(image=img, text="")
-                self.thumb.grid(row=1, column=0, sticky="ew")
-        else:
-            self.thumb.configure(image="", text=self.app["name"], font=self.f.h1, fg="#ffffff",
-                                 bg=self.app.get("color") or self.t["accent"], height=3,
-                                 wraplength=max(120, width - 60))
-            self.thumb.grid(row=1, column=0, sticky="ew")
+        self.fit_top(width, want)
         left = self.winfo_rootx()
         side = self.icon_lbl.winfo_reqwidth() + 10 + self.pin_btn.winfo_reqwidth() + 8
         if self.side.winfo_children():
@@ -247,11 +293,20 @@ class Card(tk.Frame):
             if stacked != getattr(self, "_side_stacked", None):
                 self._side_stacked = stacked
                 if stacked:
-                    self.side.grid(row=2, column=0, columnspan=4, rowspan=1, sticky="w", pady=(4, 0))
+                    self.side.grid(row=2, column=0, columnspan=5, rowspan=1, sticky="w", pady=(6, 0))
                 else:
-                    self.side.grid(row=0, column=3, columnspan=1, rowspan=2, sticky="e", pady=0)
+                    self.side.grid(row=0, column=4, columnspan=1, rowspan=1, sticky="e", pady=0)
             if not stacked:
                 side += sw + 6
+            # 寬的列表：標籤也放在名字後面，一個軟體一行（v0.50.0）
+            chips_w = sum(c.winfo_reqwidth() + 5 for c in self.chips.items)
+            inline = not stacked and self.title_lbl.winfo_reqwidth() + chips_w + side + 60 < width - 2 * PAD
+            self.head.columnconfigure(1, weight=0 if inline else 1)
+            self.head.columnconfigure(2, weight=1 if inline else 0)
+            if inline:
+                self.chips.grid(row=0, column=2, columnspan=1, sticky="ew", padx=(14, 6), pady=0)
+            else:
+                self.chips.grid(row=1, column=0, columnspan=5, sticky="ew", padx=0, pady=(8, 0))
         self.title_lbl.configure(wraplength=max(80, width - 2 * PAD - side - 12))
         for w in _descendants(self):
             if w.winfo_class() != "Label" or isinstance(w, Btn) or not getattr(w, "wrap", True) \
@@ -260,10 +315,13 @@ class Card(tk.Frame):
             # 區塊左右的留白一樣寬：可用寬度 = 卡片寬 − 2 × 左邊的距離（再留一點邊）
             # 卡片一時被撐得比欄寬還寬時（剛打開、還沒排好），量到的 x 會比欄寬還大 → 換行寬度變 100、整張卡片變成一條很高的字
             # （v0.18.0：150% 時捲動區超過 X 視窗的上限 32767，Linux 直接 BadAlloc）：x 不合理就用預設的留白
-            x = (w.winfo_rootx() - left) if w.winfo_ismapped() else PAD + 12
+            x = (w.winfo_rootx() - left) if w.winfo_ismapped() else PAD + 18
             if not 0 <= x <= width // 3:
-                x = PAD + 12
+                x = PAD + 18
             w.configure(wraplength=max(100, width - 2 * x - 12))
+        if not self.win.list_mode:
+            lines = str(tk.Label.cget(self.tag_lbl, "text")).count("\n") + 1
+            self.tag_lbl.configure(height=lines if self.win.compact else max(self.win.tag_lines(width - 2 * PAD - 12), lines))
         for fl in [self.chips, self.actions] + [w for w in _descendants(self.body) if isinstance(w, Flow)]:
             fl.reflow()
         q = getattr(self.win, "queue_even_rows", None)
@@ -273,16 +331,14 @@ class Card(tk.Frame):
     # ---- 內容 ----
     def chip(self, text, tone="muted"):
         fg, bg = chip_colors(self.t, tone)
-        lbl = tk.Label(self.chips, text=text, font=self.f.chip, fg=fg, bg=bg, padx=8, pady=1)
-        lbl.wrap = False
-        return self.chips.add(lbl)
+        return self.chips.add(Pill(self.chips, self.win, text, fg, bg))
 
     def label(self, parent, text, kind="body", **kw):
         t = self.t
         fg = {"body": t["text"], "sub": t["sub"], "muted": t["muted"], "accent": t["accent"], "warn": t["warn"],
               "owner": t["owner"], "bad": t["bad"], "good": t["good"]}[kind]
         font = kw.pop("font", self.f.small if kind == "muted" else self.f.body)
-        return tk.Label(parent, text=text, font=font, fg=fg, bg=parent.cget("bg"), anchor="w", justify="left", **kw)
+        return Para(parent, text=text, font=font, fg=fg, bg=parent.cget("bg"), anchor="w", justify="left", **kw)
 
     def link(self, parent, text, command):
         lbl = self.label(parent, text, "accent", cursor="hand2")
@@ -290,17 +346,14 @@ class Card(tk.Frame):
         return lbl
 
     def flow_link(self, parent, text, command):
-        """放在一排按鈕裡的連結：不換行、和按鈕垂直置中。"""
-        lbl = self.link(parent, text, command)
-        lbl.wrap = False
-        lbl.configure(pady=6)
-        return lbl
+        """放在一排按鈕裡的次要動作（看說明、收起）：沒有框的按鈕，滑過去才有底色。"""
+        return Btn(parent, self.win, text, command=command, kind="ghost")
 
     def panel(self, row, tone):
         """有底色的區塊（更新、擁有者、下載中、開啟失敗）。"""
         bg = {"info": self.t["info_bg"], "owner": self.t["owner_bg"], "plain": self.t["surface2"],
               "bad": self.t["bad_bg"]}[tone]
-        f = tk.Frame(self.body, bg=bg, padx=12, pady=10)
+        f = RoundFrame(self.body, self.win, r=10, fill=bg, padx=14, pady=11)
         f.grid(row=row, column=0, sticky="ew", pady=(6, 2))
         f.columnconfigure(0, weight=1)
         return f
@@ -320,10 +373,12 @@ class Card(tk.Frame):
             self.tag_lbl.grid_remove()
             self.actions.grid_remove()
             self.msg.grid_configure(pady=(0, 4))
+            self.show_msg()
         else:
             self.tag_lbl.grid()
             self.actions.grid()
-            self.msg.grid_configure(pady=(6, PAD - 4))
+            self.msg.grid_configure(pady=(8, 0))
+            self.show_msg()
         self.prog = self.prog_lbl = None
         self.pin_btn.configure(text="★" if app["id"] in self.win.pins else "☆")
         pub = v.get("published") or {}
@@ -434,7 +489,7 @@ class Card(tk.Frame):
                 r += 1
         elif v["is_installed"]:
             self.label(self.body, loc + ("　·　開發資料夾" if v["dev_folder"] else ""), "muted").grid(
-                row=r, column=0, sticky="ew")
+                row=90, column=0, sticky="ew", pady=(8, 0))         # 路徑放最下面（v0.50.0）：平常用不到
             r += 1
             if ahead and not compact:
                 self.label(self.body, f"這台電腦有新版 v{v['installed']}，但還沒發佈（main 上還是 v{pub.get('version')}），"
@@ -474,8 +529,8 @@ class Card(tk.Frame):
             n_items = sum(1 for k, _t in lines if k == "item")
             opened = self.notes_open and not compact
             head = tk.Frame(p, bg=p.cget("bg"))
-            head.grid(row=0, column=0, sticky="ew")
             head.columnconfigure(0, weight=1)
+            head.grid(row=0, column=0, sticky="ew")
             self.label(head, f"有新版　v{v['installed'] or '?'} → v{pub['version']}"
                              + (f"　{pub.get('date', '')}" if opened else ""), "accent",
                        font=self.f.h3).grid(row=0, column=0, sticky="ew")
@@ -509,7 +564,7 @@ class Card(tk.Frame):
                 rr += 1
             fl = Flow(p, p.cget("bg"))
             fl.grid(row=rr, column=0, sticky="ew", pady=(6 if not opened else 8, 0))
-            self.update_btn = fl.add(Btn(fl, self.win, "更新", command=self.on_update, kind="primary"))
+            self.update_btn = fl.add(Btn(fl, self.win, "更新", command=self.on_update, kind="soft"))
             if self.busy:
                 self.update_btn.off("正在忙：等這個動作做完")
             if opened:
@@ -605,7 +660,7 @@ class Card(tk.Frame):
                 fl = Flow(p, p.cget("bg"))
                 fl.grid(row=rr, column=0, sticky="ew", pady=(8, 0))
                 self.receive_btn = fl.add(Btn(fl, self.win, "再收一次" if fail else "收更新", command=self.on_receive,
-                                              kind="owner"))
+                                              kind="soft", color=self.t["owner"]))
                 self.ask_btn = None
                 if not v.get("can_receive") and not self.busy and pend.get("ci_state") != "running":
                     # v0.31.0：收不了 → 一鍵把原因（和紀錄）複製起來，貼到那個軟體的對話
@@ -637,11 +692,12 @@ class Card(tk.Frame):
         put = (lambda b: (b.pack(side="left", padx=(6, 0)), b)[1]) if lst else self.actions.add
         if lst:
             if main == "update":
-                self.update_btn = put(Btn(host, self.win, "更新", command=self.on_update, kind="primary"))
+                self.update_btn = put(Btn(host, self.win, "更新", command=self.on_update, kind="soft"))
                 if self.busy:
                     self.update_btn.off("正在忙：等這個動作做完")
             elif main == "receive":
-                self.receive_btn = put(Btn(host, self.win, "收更新", command=self.on_receive, kind="owner"))
+                self.receive_btn = put(Btn(host, self.win, "收更新", command=self.on_receive, kind="soft",
+                                           color=self.t["owner"]))
                 if self.busy:
                     self.receive_btn.off("正在收更新" if self.bg_receiving else "正在忙：等這個動作做完")
                 elif not v.get("can_receive"):
@@ -656,8 +712,11 @@ class Card(tk.Frame):
                 put(Btn(host, self.win, "前往網站", kind="primary",
                         command=lambda: webbrowser.open(app["published"]["website"])))
         if app.get("role") != "hub" and (not lst or main in ("open", "update", "receive")):
-            self.open_btn = put(Btn(host, self.win, "開啟", command=self.on_open,
-                                    kind="primary" if main == "open" else "secondary"))
+            # 「開啟」永遠是實心的、軟體自己的顏色（v0.50.0）：裝好的軟體，打開它才是最常做的事；
+            # 更新、收更新用淡底色。只有還沒裝時，主要的才是「安裝」
+            solid = main not in ("install", "website")
+            self.open_btn = put(Btn(host, self.win, "▶ 開啟", command=self.on_open,
+                                    kind="primary" if solid else "secondary", color=DockTile.tone_color(self.t, app) if solid else None))
             if self.busy:
                 self.open_btn.off("正在忙：等這個動作做完")
             elif not v["is_installed"]:
@@ -702,7 +761,7 @@ class Card(tk.Frame):
         for e in app.get("entries", []):
             if e.get("url"):
                 self.actions.add(Btn(self.actions, self.win, e["label"], command=lambda u=e["url"]: webbrowser.open(u)))
-        self.more_btn = self.actions.add(Btn(self.actions, self.win, "⋯ 更多", command=self.on_more, kind="ghost"))
+        self.more_btn = self.actions.add(Btn(self.actions, self.win, "⋯ 更多", command=self.on_more, kind="secondary"))
         self.update_btn_progress()
         self.draw_band()
         self.queue_fit()
@@ -806,7 +865,7 @@ class Card(tk.Frame):
                  "info": (t["accent"], t["info_bg"])}
         for label, value, tone in data["items"]:
             fg, bg = tones.get(tone, (t["text"], t["surface2"]))
-            cell = tk.Frame(fl, bg=bg, padx=10, pady=4)
+            cell = RoundFrame(fl, self.win, r=8, fill=bg, padx=12, pady=5)
             lb = tk.Label(cell, text=label, font=self.f.small, fg=t["muted"] if not tone else fg, bg=bg, anchor="w")
             lb.wrap = False
             lb.grid(row=0, column=0, sticky="w")
@@ -855,15 +914,21 @@ class Card(tk.Frame):
 
     def set_dot(self, state):
         self.dot_state = state
-        try:
-            if state is None:
-                self.dot.place_forget()
-                return
-            self.dot.itemconfigure(self.dot_id, fill=self.t[self.DOT_COLORS[state]])
-            self.dot.place(in_=self.icon_lbl, relx=1.0, rely=1.0, x=3, y=3, anchor="se")
-            self.dot.lift()
-        except tk.TclError:
-            pass
+        self.dot_color = self.t[self.DOT_COLORS[state]] if state else None
+        if self.icon_img is None:                       # 沒有圖示的（名字第一個字）：小圓點疊在角落
+            self.icon_lbl.delete("dot")
+            if state:
+                w = int(self.icon_lbl.cget("width"))
+                d = max(9, int(10 * self.win.ui_scale()))
+                self.icon_lbl.create_oval(w - d - 1, w - d - 1, w - 1, w - 1, fill=self.dot_color, outline=self.t["surface"],
+                                          width=2, tags="dot")
+            return
+        img = self.icon_img
+        if state:
+            img = painter(self.win).dotted(self.icon_img, max(9, int(10 * self.win.ui_scale())), self.dot_color,
+                                           self.t["surface"], self.t["surface"])
+        self.icon_lbl.configure(image=img)
+        self.icon_lbl.image = img
 
     def edge(self):
         """外框的顏色：用方向鍵選到的那張是主題色（v0.32.0）。"""
@@ -873,6 +938,7 @@ class Card(tk.Frame):
 
     def say(self, text, error=False):
         self.msg.configure(text=text, fg=self.t["bad"] if error else self.t["muted"])
+        self.show_msg()
         # v0.30.0：訊息放 10 分鐘後收成一行淡字（舊訊息不要一直佔位置）；一則訊息只排一次、卡片關掉時取消
         if getattr(self, "_msg_job", None) is not None:
             try:
@@ -885,6 +951,16 @@ class Card(tk.Frame):
                 self._msg_job = self.after(self.MSG_SETTLE_MS, self.settle_msg)
             except tk.TclError:
                 pass
+
+    def show_msg(self):
+        """沒有訊息時不佔一行（v0.50.0）。"""
+        try:
+            if str(self.msg.cget("text")):
+                self.msg.grid()
+            else:
+                self.msg.grid_remove()
+        except tk.TclError:
+            pass
 
     def settle_msg(self):
         self._msg_job = None

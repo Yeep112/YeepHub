@@ -164,11 +164,14 @@ class HomeV0240Test(unittest.TestCase):
         self.assertEqual(self.win.search_entry.cget("bg"), self.gui.THEMES["dark"]["field"])
         self.win.set_theme("light")
         self.gui._pump(self.root, 4)
-        self.assertEqual(self.win.island.BG, self.gui.THEMES["light"]["glass"])
+        self.assertNotEqual(self.win.island.BG.lower(), "#ffffff")              # v0.50.0：比標題列深一點，不是一整塊白
+        self.win.set_theme("anime")
+        self.gui._pump(self.root, 4)
+        self.assertEqual(self.win.island.BG, self.gui.THEMES["anime"]["glass"])
 
     def test_filters_actions_ghost(self):
         kinds = {b.cget("text"): b.kind for b in self.win.filters.winfo_children() if hasattr(b, "kind")}
-        self.assertEqual(kinds.get("☰ 版本紀錄"), "ghost")
+        self.assertEqual(kinds.get("◷ 版本紀錄"), "ghost")
         self.assertTrue(self.win.health_btn.cget("text").startswith("♥ 體檢"))
 
 

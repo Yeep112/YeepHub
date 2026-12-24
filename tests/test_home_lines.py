@@ -51,7 +51,7 @@ class HomeLinesTest(unittest.TestCase):
         self.assertTrue(self.gui.one_line("字" * 100).endswith("…"))
         tiles = self.win.shelf_tiles.get("updates") or []
         self.assertTrue(tiles)
-        self.assertTrue(any(t.note_lbl is not None and t.note_lbl.cget("text") for t in tiles))
+        self.assertTrue(any("條說明" in t.note and t.note in t.resume_tip for t in tiles))
         self.hub.ui_set("shelf_highlight", False)
         self.assertEqual(self.win.update_highlight(tiles[0].app), "")
 

@@ -4,7 +4,7 @@ v0.37.0 從 gui.py 的 HubWindow 拆出來（mixin）。只 import gui_base、gu
 from __future__ import annotations
 
 import tkinter as tk
-from . import jumplist, looks, media, shortcuts
+from . import jumplist, looks, media, paint, shortcuts
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 from .gui_cards import *  # noqa: F401,F403
@@ -74,11 +74,14 @@ class LayoutMixin:
     def empty_pin_hint(self, master):
         """常用列沒有東西時：一個虛線小格「＋ 按卡片的 ☆ 釘選」，滑鼠停在上面看完整說明。"""
         t = self.t
-        text = "＋ 按卡片的 ☆ 釘選"
-        w = self.f.small.measure(text) + 28
-        h = self.f.small.metrics("linespace") + 18
+        text = "按卡片的 ☆ 釘在這裡"
+        w = self.f.small.measure(text) + px(self, 28)
+        h = px(self, DockTile.ICON + 10) + 2 * px(self, 10)      # 跟啟動磚一樣高
         c = tk.Canvas(master, width=w, height=h, bg=t["bg"], highlightthickness=0, bd=0)
-        c.create_rectangle(1, 1, w - 2, h - 2, outline=t["muted"], dash=(4, 3))
+        r = px(self, 12)
+        pts = [1 + r, 1, w - 2 - r, 1, w - 2, 1, w - 2, 1 + r, w - 2, h - 2 - r, w - 2, h - 2, w - 2 - r, h - 2, 1 + r, h - 2,
+               1, h - 2, 1, h - 2 - r, 1, 1 + r, 1, 1]
+        c.create_polygon(pts, smooth=True, fill="", outline=_mix(t["border"], t["muted"], 0.6), dash=(4, 3))
         c.create_text(w // 2, h // 2, text=text, font=self.f.small, fill=t["muted"])
         c.bind("<Enter>", lambda e: self.show_tip(c, self.PIN_HINT))
         c.bind("<Leave>", lambda e: self.hide_tip(c))
@@ -95,12 +98,16 @@ class LayoutMixin:
         t = self.t
         self._dock_w = self.scroll.canvas.winfo_width()
         avail = (self._dock_w if self._dock_w > 1 else self.root.winfo_width() - 20) - 2 * PAD
-        name_px = max(60, min(self.f.bold.measure("字" * 9), avail - 120))
+        name_px = max(60, min(self.f.h3.measure("字" * 9), avail - 120))
         self.dock_tiles = None
         self.shelf_tiles = {}
         self.shelf_more = {}
         r = 0
         shelves = self.dock_rows()
+        # 還沒釘選：提示接在「今天」那一排的最後面，不另外佔一列（v0.50.0）
+        hint_here = len(shelves) > 1 and not shelves[-1][2]
+        if hint_here:
+            shelves = shelves[:-1]
         side = avail >= 760            # 寬的視窗：標題放左邊、同一行接軟體（少佔高度）；窄的放上面
         title_w = max(self.f.h3.measure(f"{title}　99") for _k, title, _i in shelves) + 16
         d.columnconfigure(0, weight=0 if side else 1, minsize=title_w if side else 0)
@@ -108,7 +115,7 @@ class LayoutMixin:
         for key, title, items in shelves:
             gap = 0 if r == 0 else (10 if side else 12)
             tk.Label(d, text=f"{title}　{len(items)}" if items else title, font=self.f.h3, fg=t["sub"], bg=t["bg"],
-                     anchor="w").grid(row=r, column=0, sticky="nw", pady=(gap + (12 if side and items else 0), 0))
+                     anchor="w").grid(row=r, column=0, sticky="nw", pady=(gap + (px(self, 18) if side and items else 0), 0))
             if not side:
                 r += 1
             fl = Flow(d, t["bg"], hgap=10, vgap=10)
@@ -121,7 +128,9 @@ class LayoutMixin:
                 if key != "pins" and self._dock_w > 1:      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
                     # 「今天」只排一行（v0.7.0 起）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
                     row_w = (avail - (title_w if side else 0)) - 24
-                    more_w = self.f.chip.measure("＋99 個") + 34
+                    if hint_here and key == "today" and row_w > 700 * self.ui_scale():
+                        row_w -= self.f.small.measure("按卡片的 ☆ 釘在這裡") + px(self, 28) + 10
+                    more_w = self.f.chip.measure("＋99 個") + px(self, 44)
                     used, keep = 0, 0
                     for i, tile in enumerate(tiles):
                         w = tile.est_width() + 10      # 不等整個視窗排版（v0.10.0）
@@ -145,13 +154,15 @@ class LayoutMixin:
                     go = (lambda: self.set_filter("receive" if self.hub.show_owner else "update")) \
                         if has_up else self.open_palette
                     more = Btn(fl, self, f"＋{len(hidden)} 個", kind="chip", command=go)
-                    more.configure(pady=12)
+                    more.configure(pady=max(4, (px(self, DockTile.ICON + 30) - self.f.chip.metrics("linespace")) // 2))
                     fl.add(more)
                     for kind in set(hidden):
                         self.shelf_more[kind] = more
                     self.shelf_more[key] = more
                 if key == "pins":
                     self.dock_tiles = fl
+                elif hint_here and side:          # 窄的視窗放不下：不為了一句提示多佔一行
+                    fl.add(self.empty_pin_hint(fl))
             else:
                 # 常用列空的（v0.24.0）：一個虛線小格，完整說明在滑鼠停留時（以前一段兩行的字）
                 hint = self.empty_pin_hint(fl)
@@ -177,7 +188,7 @@ class LayoutMixin:
                 fl.add(b)
                 self.set_btns[x["name"]] = b
             r += 1
-        d.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(14, 0))
+        d.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(PAD, 0))
 
     def handoff(self, frm, to, ctx):
         """帶著資料打開另一個軟體（v0.17.0）：放一封「open」訊息到對方的收件匣；對方沒開就幫你打開，
@@ -397,6 +408,15 @@ class LayoutMixin:
         except (tk.TclError, ValueError):
             return 1.0
 
+    def tag_lines(self, width):
+        """卡片的說明要留幾行（v0.50.0）：這個寬度下最長的那個要幾行（最多 2），同一列的按鈕才會對齊；都只要一行就不留空。"""
+        key = (width, len(self.cards), self.f.body.metrics("linespace"))
+        if getattr(self, "_tag_lines", (None, 1))[0] != key:
+            n = max((paint.break_text(self.f.body.measure, c.app.get("tagline", ""), max(100, width)).count("\n") + 1
+                     for c in self.cards.values()), default=1)
+            self._tag_lines = (key, min(2, n))
+        return self._tag_lines[1]
+
     def card_width(self):
         """現在一張卡片該有多寬（照視窗寬度和欄數算）。"""
         width = self.scroll.canvas.winfo_width()
@@ -537,7 +557,7 @@ class LayoutMixin:
                 frame = tk.Frame(self.inner, bg=tall_bg(self.inner, t["bg"]))
                 frame.columnconfigure(0, weight=1)
                 # 分組標題：點整列（或 Tab 過來按 Enter）收起／展開，記住上次的狀態（v0.15.0）
-                head = tk.Label(frame, font=self.f.h3, fg=t["sub"], bg=t["bg"], anchor="w", cursor="hand2",
+                head = Para(frame, font=self.f.h2, fg=t["text"], bg=t["bg"], anchor="w", cursor="hand2",
                                 takefocus=1, highlightthickness=1, highlightbackground=t["bg"],
                                 highlightcolor=t["accent"])
                 head.grid(row=0, column=0, sticky="ew", pady=(6, 8))
@@ -636,10 +656,10 @@ class LayoutMixin:
                              kind="chip", command=self.toggle_sort))
         # v0.24.0：左邊是篩選和排序（chip），一條細線之後是動作（沒有框的 ghost），一眼分得出來；
         # 體檢沒事時只是一顆淡淡的「♥ 體檢」，有要注意的才變橘色、寫幾個
-        sep = tk.Frame(self.filters, bg=self.t["border"], width=1, height=self.f.chip.metrics("linespace") + 8)
+        sep = tk.Frame(self.filters, bg=self.t["border"], width=1, height=self.f.chip.metrics("linespace") + px(self, 10))
         sep.wrap = False
         self.filters.add(sep)
-        self.filters.add(Btn(self.filters, self, "☰ 版本紀錄", kind="ghost", command=self.open_versions))
+        self.filters.add(Btn(self.filters, self, "◷ 版本紀錄", kind="ghost", command=self.open_versions))
         issues = self.health_issues()
         self.health_btn = Btn(self.filters, self, ("♥ 體檢" if not issues else f"♥ 體檢：{len(issues)} 個要注意"),
                               kind="ghost" if not issues else "chip", command=self.open_health)

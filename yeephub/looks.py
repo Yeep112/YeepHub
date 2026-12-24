@@ -176,10 +176,16 @@ def clip_text(font, text, width):
     return text + "…" if text else ""
 
 
-def pill(c, x0, y0, x1, y1, fill, tags, r=None):
-    """圓角長方形（高度剛好是兩倍半徑時就是膠囊）。"""
+def pill(c, x0, y0, x1, y1, fill, tags, r=None, painter=None, under=None):
+    """圓角長方形（高度剛好是兩倍半徑時就是膠囊）。給 painter 和 under（後面的顏色：x → 顏色）時，四個角用算好的圖，邊緣不會鋸齒。"""
     r = min(r or (y1 - y0) / 2, (y1 - y0) / 2, (x1 - x0) / 2)
     kw = {"fill": fill, "outline": fill, "tags": tags}
+    if painter is not None and under is not None and r >= 3:
+        r = int(r)
+        c.create_rectangle(x0, y0, x1 - 1, y1 - 1, **kw)
+        for which, x, y in (("nw", x0, y0), ("ne", x1 - r, y0), ("sw", x0, y1 - r), ("se", x1 - r, y1 - r)):
+            c.create_image(x, y, image=painter.corner(r, which, fill, under(x + r / 2)), anchor="nw", tags=tags)
+        return
     c.create_rectangle(x0 + r, y0, x1 - r, y1, **kw)
     c.create_rectangle(x0, y0 + r, x1, y1 - r, **kw)
     for cx, cy in ((x0, y0), (x1 - 2 * r, y0), (x0, y1 - 2 * r), (x1 - 2 * r, y1 - 2 * r)):
@@ -198,6 +204,8 @@ class Island:
 
     def __init__(self, canvas, font, small, on_resize=None):
         self.c, self.font, self.small = canvas, font, small
+        self.painter = self.under = None    # 圓角用算好的圖畫（v0.50.0）；標題列放自己的圖片時是 None，退回 Canvas 的圓弧
+        self.align = "center"               # "right"：寬的視窗放在搜尋框右邊，靠右伸縮
         self.on_resize = on_resize          # 展開／收起（高度變了）時請標題列重排
         self.lines = []
         self.cur_w = None
@@ -217,6 +225,9 @@ class Island:
         lines = self.lines if lines is None else lines
         n = len(lines) if (self.expanded and len(lines) > 1) else 1
         return self.base_h + (n - 1) * self.LINE
+
+    def _left(self, w):
+        return int(self.cx - w) if self.align == "right" else int(self.cx - w / 2)
 
     def natural_w(self):
         shown = self.lines if self.expanded else self.lines[:1]
@@ -292,9 +303,9 @@ class Island:
         if not self.lines or self.cur_w is None:
             return
         w, h = int(self.cur_w), self.height()
-        x0, y0 = int(self.cx - w / 2), self.y
+        x0, y0 = self._left(w), self.y
         x1 = x0 + w
-        pill(c, x0, y0, x1, y0 + h, self.BG, (self.TAG,), r=self.base_h / 2)
+        pill(c, x0, y0, x1, y0 + h, self.BG, (self.TAG,), r=self.base_h // 2, painter=self.painter, under=self.under)
         shown = self.lines if (self.expanded and len(self.lines) > 1) else self.lines[:1]
         more = "" if self.expanded or len(self.lines) <= 1 else f"+{len(self.lines) - 1}"
         more_w = self.small.measure("  " + more) if more else 0
@@ -323,16 +334,14 @@ class Island:
         if self.cur_w is None:
             return None
         w = int(self.cur_w)
-        x0 = int(self.cx - w / 2)
+        x0 = self._left(w)
         return x0, self.y, x0 + w, self.y + self.height()
 
 
 def draw_deco(c, style, w, h, grad, tags="bg"):
     """標題列的裝飾（在漸層上面、字和按鈕下面）。位置固定，不用亂數：每次重畫都一樣。"""
     a, b = grad
-    if style == "sparkle":                     # 日系動漫：粉色光暈＋大大小小的星星
-        c.create_oval(w - 260, -150, w + 90, 160, fill=mix(b, "#ffffff", 0.18), outline="", tags=tags)
-        c.create_oval(-120, h - 70, 200, h + 160, fill=mix(a, "#ffffff", 0.16), outline="", tags=tags)
+    if style == "sparkle":                     # 日系動漫：大大小小的星星（v0.50.0 拿掉光暈：按鈕的圓角配不到它的顏色）
         stars = [(0.08, 0.80, 10, "✦"), (0.22, 0.18, 7, "✧"), (0.36, 0.70, 8, "✦"), (0.55, 0.12, 12, "✧"),
                  (0.63, 0.86, 7, "✦"), (0.74, 0.30, 9, "✦"), (0.88, 0.66, 14, "✧"), (0.95, 0.18, 8, "✦"),
                  (0.47, 0.42, 6, "✧"), (0.30, 0.95, 6, "✦")]
@@ -348,7 +357,9 @@ def draw_deco(c, style, w, h, grad, tags="bg"):
         for fx, fy in ((0.12, 0.25), (0.15, 0.32), (0.86, 0.78), (0.6, 0.2)):
             c.create_oval(w * fx - 3, h * fy - 3, w * fx + 3, h * fy + 3, fill=mix(b, "#ffffff", 0.2),
                           outline="", tags=tags)
-    else:                                      # 清爽／深色：兩個淡淡的圓
+    elif style == "plain":                     # 清爽／深色：不放裝飾（v0.50.0）：顏色留給下面的啟動磚
+        return
+    else:                                      # 兩個淡淡的圓
         c.create_oval(w - 240, -140, w + 80, 150, fill=mix(b, "#ffffff", 0.12), outline="", tags=tags)
         c.create_oval(w * 0.42, h - 46, w * 0.42 + 280, h + 160, fill=mix(a, "#ffffff", 0.08), outline="",
                       tags=tags)

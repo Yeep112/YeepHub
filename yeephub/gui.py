@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
 from . import hotkey as HK
-from . import jumplist, looks, media, shortcuts
+from . import jumplist, looks, paint, media, shortcuts
 from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
@@ -87,7 +87,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.pins = hub.pins()
         self.kb_aid = None                         # 方向鍵選到的卡片（v0.32.0）
         self.search = tk.StringVar(root)
-        self.search.trace_add("write", lambda *a: self.layout())
+        self.search.trace_add("write", lambda *a: (self._search_placeholder(), self.layout()))
         self.notice_state = None      # 畫面上方的提醒（舊捷徑）：{"text", "buttons": [(文字, 函式, 樣式)]}
         self.pictures = {}            # 使用者的圖片：{路徑: looks.Picture}
         self.flash = None             # 動態島上短暫顯示的一句話：(文字, 到什麼時候)
@@ -156,6 +156,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self.hub.push_look(self.theme == "dark")
         except Exception:  # noqa: BLE001
             pass
+        self.paint = paint.Painter(self.root)      # 按鈕、圓角的圖：換外觀、換縮放時全部重做（v0.50.0）
         self._stop_header_anim()
         if self.island is not None:
             self.island.stop()
@@ -175,34 +176,31 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.header.grid(row=0, column=0, sticky="ew")
         self.header.bind("<Configure>", lambda e: self._queue_header())
         self.island = looks.Island(self.header, self.f.bold, self.f.small, on_resize=self._queue_header)
-        if int(t["bg"][1:3], 16) > 128:       # 淺色外觀：動態島改成白底強調色字（v0.24.0，以前黑底對比太重）
+        if t.get("clear"):                    # 清爽、深色：動態島比標題列深一點，不搶按鈕（v0.50.0；以前是整塊白的）
+            self.island.BG, self.island.FG = _mix(t["grad"][0], "#000000", 0.30), "#ffffff"
+            self.island.SUB, self.island.TRACK = "#c3cdf0", _mix(t["grad"][1], "#ffffff", 0.15)
+        elif int(t["bg"][1:3], 16) > 128:     # 其他淺色外觀：白底強調色字（v0.24.0，以前黑底對比太重）
             self.island.BG, self.island.FG = t["glass"], t["glass_fg"]
             self.island.SUB, self.island.TRACK = t["muted"], t["border"]
         self.island.lines = self.island_lines()
-        self.hdr_icon = self.img.fit(asset("icons/yeephub.png"), 44)
-        self.hdr_btns = tk.Frame(self.header, bg=t["grad"][1])
-        self.check_btn = Btn(self.hdr_btns, self, "⟳ 檢查更新", command=lambda: self.start_refresh(auto=False),
-                             kind="glass")
-        self.check_btn.grid(row=0, column=0)
-        self.view_btn = Btn(self.hdr_btns, self, self._view_text(), command=self.toggle_view, kind="glass")
-        self.view_btn.grid(row=0, column=1, padx=(6, 0))
-        self.looks_btn = Btn(self.hdr_btns, self, "✿ 外觀", command=self.on_looks, kind="glass")
-        self.looks_btn.grid(row=0, column=2, padx=(6, 0))
-        self.ai_btn = Btn(self.hdr_btns, self, self._ai_btn_text(), command=self.on_ai, kind="glass")
-        self.ai_btn.grid(row=0, column=3, padx=(6, 0))
-        self.more_btn = Btn(self.hdr_btns, self, "⋯", command=self.on_settings, kind="glass")
-        self.more_btn.grid(row=0, column=4, padx=(6, 0))
+        self.hdr_icon = self.img.fit(asset("icons/yeephub.png"), px(self, 34))
+        # 標題列的按鈕：一顆一顆直接放在 Canvas 上（後面是漸層，每顆的圓角要配自己那裡的顏色）
+        self.check_btn = Btn(self.header, self, "⟳ 檢查更新", command=lambda: self.start_refresh(auto=False), kind="glass")
+        self.view_btn = Btn(self.header, self, self._view_text(), command=self.toggle_view, kind="glass",
+                            tip="換一種排法：卡片、精簡、列表")
+        self.looks_btn = Btn(self.header, self, "✿ 外觀", command=self.on_looks, kind="glass")
+        self.ai_btn = Btn(self.header, self, self._ai_btn_text(), command=self.on_ai, kind="glass")
+        self.more_btn = Btn(self.header, self, "⋯", command=self.on_settings, kind="glass", tip="設定和其他功能")
+        self.hdr_btns = [self.check_btn, self.view_btn, self.looks_btn, self.ai_btn, self.more_btn]
         # 收更新的地方（v0.15.0，使用者：「除了幫各個軟體更新外，也要有地方可以收更新」）：擁有者的電腦上，標題列第一顆
         self.recv_btn = None
         if self.hub.show_owner:
-            for i, b in enumerate((self.check_btn, self.view_btn, self.looks_btn, self.ai_btn, self.more_btn)):
-                b.grid_configure(column=i + 1, padx=(6, 0))
-            self.recv_btn = Btn(self.hdr_btns, self, "⇩ 收更新", command=self.open_receive_batch, kind="glass")
-            self.recv_btn.grid(row=0, column=0)
+            self.recv_btn = Btn(self.header, self, "⇩ 收更新", command=self.open_receive_batch, kind="glass")
+            self.hdr_btns.insert(0, self.recv_btn)
         self.badge = None
         if self.hub.show_owner:
-            self.badge = tk.Label(self.header, text="擁有者模式", font=self.f.chip, fg=t["grad"][1], bg="#ffffff",
-                                  padx=8, pady=1)
+            self.badge = Pill(self.header, self, "擁有者模式", t["on_grad"], _mix(t["grad"][0], "#ffffff", 0.22),
+                              outer=_mix(t["grad"][0], t["grad"][1], 0.15))
         elif self.hub.present:     # 展示模式（v0.26.0）：標題旁一個小標籤，點一下結束
             self.badge = tk.Label(self.header, text="展示模式 ✕", font=self.f.chip, fg="#ffffff", bg="#7c3aed",
                                   padx=8, pady=1, cursor="hand2")
@@ -213,16 +211,25 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.focus_badge.bind("<ButtonRelease-1>", lambda e: self.focus_off())
         self._schedule_focus_end()
         fbg, ffg, fhint = t.get("field", "#ffffff"), t.get("field_fg", "#111827"), t.get("field_hint", "#8a92a0")
-        self.search_box = tk.Frame(self.header, bg=fbg)
+        self.search_box = RoundFrame(self.header, self, r=10, fill=fbg, outer=t["grad"][0])
         self.search_box.columnconfigure(1, weight=1)
-        tk.Label(self.search_box, text="⌕", font=self.f.h3, fg=fhint, bg=fbg).grid(row=0, column=0, padx=(10, 4))
+        mag = self.paint.icon("search", px(self, 16), fhint, fbg)
+        ml = tk.Label(self.search_box, image=mag, bg=fbg, bd=0)
+        ml.image = mag
+        ml.grid(row=0, column=0, padx=(px(self, 12), px(self, 8)))
         self.search_entry = tk.Entry(self.search_box, textvariable=self.search, font=self.f.body, bd=0,
                                      relief="flat", bg=fbg, fg=ffg, insertbackground=ffg,
                                      highlightthickness=0)
-        self.search_entry.grid(row=0, column=1, sticky="ew", ipady=7)
-        self.search_hint = tk.Label(self.search_box, text="Enter 開啟・Ctrl+K 指令", font=self.f.small,
-                                    fg=fhint, bg=fbg)
-        self.search_hint.grid(row=0, column=2, padx=(6, 10))
+        self.search_entry.grid(row=0, column=1, sticky="ew", ipady=px(self, 6), pady=px(self, 2))
+        # 沒打字時告訴你可以打什麼（v0.50.0：以前是空白一條，第一次用不知道能幹嘛）
+        self.search_ph = tk.Label(self.search_box, text=self.SEARCH_PH, font=self.f.body, fg=fhint, bg=fbg, bd=0,
+                                  cursor="xterm")
+        self.search_ph.wrap = False
+        self.search_ph.bind("<Button-1>", lambda e: self.search_entry.focus_set())
+        self.search_hint = tk.Label(self.search_box, text="Ctrl+K 指令", font=self.f.small, fg=fhint, bg=fbg)
+        self.search_hint.grid(row=0, column=2, padx=(6, px(self, 12)))
+        self.search_box.lift_corners()
+        self._search_placeholder()
         self.search_entry.bind("<Return>", lambda e: self.open_first())
         self.search_entry.bind("<Escape>", lambda e: self.search.set(""))
         # 提醒（舊捷徑）
@@ -491,8 +498,19 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             pass
 
     def _hdr_btn_width(self):
-        kids = self.hdr_btns.winfo_children()
-        return sum(b.winfo_reqwidth() for b in kids) + 6 * max(0, len(kids) - 1)
+        return sum(b.winfo_reqwidth() for b in self.hdr_btns) + 6 * max(0, len(self.hdr_btns) - 1)
+
+    SEARCH_PH = "找軟體，Enter 打開；也可以打「有新版」"
+
+    def _search_placeholder(self):
+        """搜尋框裡淡淡的提示：有字就藏起來。"""
+        try:
+            if self.search.get():
+                self.search_ph.place_forget()
+            else:
+                self.search_ph.place(in_=self.search_entry, x=2, rely=0.5, anchor="w")
+        except (AttributeError, tk.TclError):
+            pass
 
     # ---- 收更新排時間（v0.16.0，「今晚 23:00 開始一個一個收」）：到時間只提醒，等你按開始 ----
     REMIND_LATE_S = 12 * 3600          # Yeep Hub 那時候沒開：12 小時內打開還會提醒，太久就算了
@@ -520,9 +538,20 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             s.theme_use("clam")
         s.configure("Hub.Horizontal.TProgressbar", troughcolor=t["border"], background=t["accent"],
                     bordercolor=t["border"], lightcolor=t["accent"], darkcolor=t["accent"], thickness=8)
-        s.configure("Hub.Vertical.TScrollbar", troughcolor=t["bg"], background=t["surface2"], bordercolor=t["bg"],
-                    arrowcolor=t["muted"], lightcolor=t["surface2"], darkcolor=t["surface2"])
-        s.map("Hub.Vertical.TScrollbar", background=[("active", t["border"])])
+        # 捲軸：細細一條、沒有上下箭頭（v0.50.0）
+        s.layout("Hub.Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+            ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        thumb = _mix(t["border"], t["muted"], 0.35)
+        s.configure("Hub.Vertical.TScrollbar", troughcolor=t["bg"], background=thumb, bordercolor=t["bg"], relief="flat",
+                    lightcolor=thumb, darkcolor=thumb, arrowsize=px(self, 11), gripcount=0, borderwidth=0)
+        s.map("Hub.Vertical.TScrollbar", background=[("active", t["muted"]), ("disabled", t["bg"])],
+              lightcolor=[("active", t["muted"]), ("disabled", t["bg"])], darkcolor=[("active", t["muted"]), ("disabled", t["bg"])])
+        # 選單（「⋯」、右鍵）：字和顏色跟著外觀
+        for k, v in (("font", self.f.body), ("background", t["surface"]), ("foreground", t["text"]),
+                     ("activeBackground", _mix(t["surface"], t["accent"], 0.16)), ("activeForeground", t["text"]),
+                     ("disabledForeground", t["muted"]), ("selectColor", t["accent"]), ("relief", "flat"),
+                     ("borderWidth", 1), ("activeBorderWidth", 0)):
+            self.root.option_add(f"*Menu.{k}", v)
 
     def _header_tick(self):
         self._header_job = None
@@ -549,7 +578,6 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         x0, y = PAD + 4, PAD
         tx = x0
         if self.hdr_icon is not None:
-            c.create_image(x0, y, image=self.hdr_icon, anchor="nw")
             tx = x0 + self.hdr_icon.width() + 12
         title_w = self.f.h1.measure(self.hub.name)
         focus = self.focus_active()
@@ -563,39 +591,69 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         if self._hdr_btn_width() > w - 2 * x0:
             self._hdr_labels(True)
         btn_w = self._hdr_btn_width()
-        btn_h = max([b.winfo_reqheight() for b in self.hdr_btns.winfo_children()] or [1])
+        btn_h = max([b.winfo_reqheight() for b in self.hdr_btns] or [1])
         same_row = tx + title_w + badge_w + btn_w + 24 <= w - PAD
         line_h = self.f.h1.metrics("linespace")
-        c.create_text(tx, y + 2, text=self.hub.name, font=self.f.h1, fill=t["on_grad"], anchor="nw")
+        pic = self.header_picture()
+
+        def under(x):                       # 漸層在 x 這裡是什麼顏色（圓角外面要配得上）
+            return _mix(t["grad"][0], t["grad"][1], x / w)
+        row_h = max(line_h, self.hdr_icon.height() if self.hdr_icon else 0, btn_h if same_row else 0)
+        mid = y + row_h // 2
+        if self.hdr_icon is not None:
+            c.create_image(x0, mid, image=self.hdr_icon, anchor="w")
+        c.create_text(tx, mid, text=self.hub.name, font=self.f.h1, fill=t["on_grad"], anchor="w")
         bx = tx + title_w + 10
         if self.badge:
-            c.create_window(bx, y + 2 + line_h // 2, window=self.badge, anchor="w")
+            if isinstance(self.badge, Pill):
+                self.badge.set_outer(under(bx + self.badge.winfo_reqwidth() / 2))
+            c.create_window(bx, mid, window=self.badge, anchor="w")
             bx += self.badge.winfo_reqwidth() + 8
         if focus:
-            c.create_window(bx, y + 2 + line_h // 2, window=self.focus_badge, anchor="w")
-        y_text = y + max(line_h, self.hdr_icon.height() if self.hdr_icon else 0) + 6
-        if same_row:
-            c.create_window(w - PAD, y, window=self.hdr_btns, anchor="ne")
-            self.hdr_btns.configure(bg=_mix(t["grad"][0], t["grad"][1], (w - PAD - btn_w / 2) / w))
-        else:
-            c.create_window(x0, y_text, window=self.hdr_btns, anchor="nw")
-            self.hdr_btns.configure(bg=_mix(t["grad"][0], t["grad"][1], (x0 + btn_w / 2) / w))
+            c.create_window(bx, mid, window=self.focus_badge, anchor="w")
+        y_text = y + row_h + 12
+        bx = w - PAD - btn_w if same_row else x0
+        by = mid if same_row else y_text + btn_h // 2
+        for b in self.hdr_btns:
+            bw = b.winfo_reqwidth()
+            b.set_under(t["glass"] if pic is not None else under(bx + bw / 2))
+            c.create_window(bx, by, window=b, anchor="w")
+            bx += bw + 6
+        if not same_row:
             y_text += btn_h + 10
-        # 動態島：平常是總覽，有軟體在下載、安裝、打開時會伸長顯示進度
-        self.island.place(w / 2, y_text, w - 2 * x0)
-        y_search = y_text + self.island.height() + 12
-        c.create_window(x0, y_search, window=self.search_box, anchor="nw", width=w - 2 * x0)
-        if w > 560:
+        # 搜尋框和動態島（平常是總覽，有軟體在下載、安裝、打開時會伸長顯示進度）：
+        # 寬的視窗放同一排（v0.50.0，標題列矮了三分之一，卡片早點出現），窄的島在上面
+        self.island.painter, self.island.under = (None, None) if pic is not None else (self.paint, under)
+        full = w - 2 * x0
+        sh = self.search_box.winfo_reqheight()
+        room = min(int(full * 0.52), self.island.natural_w())
+        if full - room - 12 >= int(300 * self.ui_scale()) and not self.island.expanded:
+            self.island.align = "right"
+            self.island.place(w - x0, y_text + max(0, (sh - self.island.height()) // 2), int(full * 0.52))
+            sw, y_search = full - room - 12, y_text
+            y_text = y_search + max(0, self.island.height() - sh)
+        elif full * 0.48 - 12 >= int(300 * self.ui_scale()):            # 展開中（好幾件事）：島往下長，搜尋框不動
+            self.island.align = "right"
+            self.island.place(w - x0, y_text, int(full * 0.52))
+            sw, y_search = int(full * 0.48) - 12, y_text
+            y_text = y_search + max(0, self.island.height() - sh)
+        else:
+            self.island.align = "center"
+            self.island.place(w / 2, y_text, full)
+            sw, y_search = full, y_text + self.island.height() + 10
+            y_text = y_search
+        self.search_box.set_outer(*((t["glass"],) * 2 if pic is not None else (under(x0), under(x0 + sw))))
+        c.create_window(x0, y_search, window=self.search_box, anchor="nw", width=sw)
+        if sw > int(430 * self.ui_scale()):
             self.search_hint.grid()
         else:
             self.search_hint.grid_remove()
-        h = y_search + self.search_box.winfo_reqheight() + PAD
+        h = max(y_search, y_text) + sh + PAD
         steps = 96
         for i in range(steps):
             col = _mix(t["grad"][0], t["grad"][1], i / (steps - 1))
             c.create_rectangle(w * i / steps, 0, w * (i + 1) / steps + 1, h, fill=col, outline=col, tags="bg")
         self._stop_header_anim()
-        pic = self.header_picture()
         if pic is not None:
             # 自己的圖片蓋滿標題列（會動的 GIF 一格一格換）；字加一點陰影才看得清楚
             frames = pic.cover(w, h)
@@ -604,8 +662,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 self._hdr_anim = looks.Anim(c, frames, pic.delays, lambda f: c.itemconfigure("hdrpic", image=f))
             else:
                 self._hdr_still = frames[0]
-            self.hdr_btns.configure(bg=t["glass"])      # 按鈕之間的縫：圖片上用按鈕的顏色比較整齊
-            shadow = c.create_text(tx + 1, y + 3, text=self.hub.name, font=self.f.h1, fill="#000000", anchor="nw")
+            shadow = c.create_text(tx + 1, mid + 1, text=self.hub.name, font=self.f.h1, fill="#000000", anchor="w")
             c.tag_lower(shadow)
         else:
             looks.draw_deco(c, t.get("deco", "orbs"), w, h, t["grad"])
@@ -931,7 +988,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             try:
                 if getattr(card, "_shot_waiting", False) and card.winfo_exists() and self.shot_in_view(card):
                     card._shot_waiting = False
-                    card.fit()
+                    card.fit_top()
             except tk.TclError:
                 continue
 

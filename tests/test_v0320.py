@@ -48,7 +48,7 @@ class GuiTest(unittest.TestCase):
         self.assertIsNone(g.dot_state(dict(base, published=None)))            # 還沒查過：不畫
         for card in self.win.cards.values():                   # 每張卡片的點和資料對得上；沒裝的不畫
             self.assertEqual(card.dot_state, g.dot_state(card.v))
-            self.assertEqual(bool(card.dot.winfo_manager()), card.dot_state is not None)
+            self.assertEqual(card.dot_color is not None, card.dot_state is not None)
         self.assertTrue({c.dot_state for c in self.win.cards.values()} & {"receive", "update"})
 
     def test_arrow_keys(self):

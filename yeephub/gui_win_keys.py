@@ -302,10 +302,13 @@ class Palette:
         top.resizable(False, False)
         top.columnconfigure(0, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
-        box = tk.Frame(top, bg=t["surface2"])
+        box = RoundFrame(top, win, r=10, fill=t["surface2"])
         box.grid(row=0, column=0, sticky="ew", padx=14, pady=(14, 8))
         box.columnconfigure(1, weight=1)
-        tk.Label(box, text="⌘", font=f.h3, fg=t["accent"], bg=t["surface2"]).grid(row=0, column=0, padx=(10, 6))
+        mag = win.paint.icon("search", px(win, 18), t["accent"], t["surface2"])
+        ml = tk.Label(box, image=mag, bg=t["surface2"], bd=0)
+        ml.image = mag
+        ml.grid(row=0, column=0, padx=(px(win, 12), px(win, 8)))
         self.text = tk.StringVar(top)
         self.entry = tk.Entry(box, textvariable=self.text, font=f.h3, bd=0, relief="flat", bg=t["surface2"],
                               fg=t["text"], insertbackground=t["text"], highlightthickness=0, width=34)
@@ -315,10 +318,10 @@ class Palette:
         self.list.columnconfigure(0, weight=1)
         self.rows = []
         for i in range(self.ROWS):
-            fr = tk.Frame(self.list, bg=t["surface"], cursor="hand2")
+            fr = RoundFrame(self.list, win, r=9, fill=t["surface"], cursor="hand2")
             fr.columnconfigure(1, weight=1)
-            num = tk.Label(fr, font=f.small, fg=t["muted"], bg=t["surface"], width=2)
-            num.grid(row=0, column=0, padx=(6, 2), pady=5)
+            num = tk.Label(fr, bg=t["surface"], bd=0)                  # 軟體的圖示，或動作的小圖示（v0.50.0，以前是 1、2、3）
+            num.grid(row=0, column=0, padx=(px(win, 10), px(win, 10)), pady=px(win, 6))
             main = tk.Label(fr, font=f.body, fg=t["text"], bg=t["surface"], anchor="w")
             main.grid(row=0, column=1, sticky="w")
             hint = tk.Label(fr, font=f.small, fg=t["muted"], bg=t["surface"], anchor="e")
@@ -329,7 +332,7 @@ class Palette:
             self.rows.append((fr, num, main, hint))
         self.empty = tk.Label(self.list, text="找不到。可以打軟體名字、樣品編號，或「收更新」「更新」「外觀」「版本」「AI」。",
                               font=f.small, fg=t["muted"], bg=t["surface"], wraplength=420, justify="left")
-        foot = "↑↓ 選・Enter 執行・Esc 關"
+        foot = "上下鍵選、Enter 執行、Esc 關；打「？」看有哪些動作"
         hk = win.hotkey
         if hk is not None and hk.ok:
             foot += f"・在任何地方按 {HK.KEY_TEXT} 叫出來"
@@ -359,6 +362,9 @@ class Palette:
             rec = self.win.hub.ui_get("palette_recent", []) if getattr(self, "win", None) is not None else []
             rec = [r for r in rec if isinstance(r, str)] if isinstance(rec, list) else []
             first = [it for r in rec for it in self.items if it["text"] == r]
+            # 先列幾個軟體（v0.50.0）：這裡是用來打開軟體的，以前第一頁全部是「更新…」
+            first += [it for it in self.items if it["text"].startswith("打開 ") and it not in first
+                      and it["text"] != f"打開 {self.win.hub.name}"][:5]
             return first + [it for it in self.items if it not in first]
         words = q.split()
         out = []
@@ -392,7 +398,7 @@ class Palette:
         for i, (fr, num, main, hint) in enumerate(self.rows):
             if i < len(self.shown):
                 it = self.shown[i]
-                num.configure(text=str(i + 1))
+                self.row_icon(num, it, self.win.t["surface"])
                 main.configure(text=it["text"])
                 hint.configure(text=it.get("hint", ""))
                 fr.grid(row=i, column=0, sticky="ew")
@@ -408,13 +414,33 @@ class Palette:
         t = self.win.t
         self.sel = k
         for i, (fr, num, main, hint) in enumerate(self.rows):
-            bg = t["accent"] if i == k and i < len(self.shown) else t["surface"]
-            fg = t["on_accent"] if i == k else None
+            on = i == k and i < len(self.shown)
+            bg = _mix(t["surface"], t["accent"], 0.15) if on else t["surface"]
             for w in (fr, num, main, hint):
                 w.configure(bg=bg)
-            main.configure(fg=fg or t["text"])
-            num.configure(fg=fg or t["muted"])
-            hint.configure(fg=fg or t["muted"])
+            if i < len(self.shown):
+                self.row_icon(num, self.shown[i], bg)
+            main.configure(fg=t["text"], font=self.win.f.bold if on else self.win.f.body)
+            hint.configure(fg=t["sub"] if on else t["muted"])
+
+    # 動作的小圖示：字裡有這個詞就用這個圖（照順序，先中先用）
+    ICON_WORDS = (("收更新", "receive"), ("一個一個收", "receive"), ("更新", "refresh"), ("外觀", "looks"), ("排法", "cards"),
+                  ("版本", "history"), ("動態", "history"), ("小結", "history"), ("體檢", "health"), ("AI", "spark"),
+                  ("資料夾", "folder"), ("組合", "cards"), ("搜尋", "search"), ("結束", "close"), ("設定", "more"), ("只看", "list"))
+
+    def row_icon(self, lbl, it, bg):
+        """有軟體名字的用它的圖示（收更新、更新、打開），其他用動作的小圖示。"""
+        win, size = self.win, px(self.win, 22)
+        img, text = None, it["text"]
+        if not it.get("deep"):
+            app = max((a for a in win.hub.apps() if a["name"] in text), key=lambda a: len(a["name"]), default=None)
+            path = icon_of(app) if app else None
+            img = win.img.fit(path, size) if path else None
+        if img is None:
+            name = next((i for w, i in self.ICON_WORDS if w in text), "command")
+            img = win.paint.icon(name, size - size // 5, win.t["accent"], bg)
+        lbl.configure(image=img, width=size, height=size)
+        lbl.image = img
 
     def move(self, d):
         if self.shown:

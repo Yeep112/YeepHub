@@ -109,7 +109,7 @@ class DockGuiTest(unittest.TestCase):
         for t in self.tiles():
             if t.shelf == "updates" or t.app["id"] == "magictool":
                 self.assertEqual(t.resume, {})
-                self.assertEqual(t.resume_tip, "")
+                self.assertNotIn("上次做到", t.resume_tip)                 # 只說點了會怎樣（v0.50.0）
                 t.on_enter()                                             # 沒資料的格子：不跳說明、不出錯
                 t.on_leave()
 
