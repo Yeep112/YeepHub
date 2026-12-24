@@ -381,8 +381,9 @@ class LayoutMixin:
             except (tk.TclError, KeyError, ValueError):
                 continue
         slack = int(self.ROW_SLACK * self.ui_scale())
-        short = set()
+        short, again = set(), False
         for items in rows.values():
+            again = self._line_up([card for _a, card, _i in items]) or again
             top = max(card.winfo_reqheight() for _a, card, _i in items)
             for aid, card, info in items:
                 want = "nsew" if top - card.winfo_reqheight() <= slack else "new"
@@ -390,7 +391,26 @@ class LayoutMixin:
                     short.add(aid)
                 if set(str(info.get("sticky", ""))) != set(want):
                     card.grid_configure(sticky=want)
+        if again:                       # 名字、說明那兩段的高度改了：卡片高度跟著變，再看一次
+            self.queue_even_rows()
         return short
+
+    def _line_up(self, cards):
+        """同一列的「開啟」放在同一條線上（v0.50.0）：標籤多一行、說明多一行的那張有多高，旁邊的就留多高。
+        只看名字和說明自己要的高度（不受這裡改的影響），所以改一次就穩定。回傳有沒有改。"""
+        changed = False
+        if self.list_mode:
+            head = tag = 0
+        else:
+            head = max(c.head.winfo_reqheight() for c in cards) + PAD - 4
+            tag = max(c.tag_lbl.winfo_reqheight() for c in cards) + 8
+        for c in cards:
+            if getattr(c, "_lined", (0, 0)) != (head, tag):
+                c._lined = (head, tag)
+                c.rowconfigure(1, minsize=head)
+                c.rowconfigure(2, minsize=tag)
+                changed = True
+        return changed
 
     def columns(self):
         width = self.scroll.canvas.winfo_width()

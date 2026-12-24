@@ -577,14 +577,14 @@ class _Dialog:
                         continue
                     info = w.grid_info()
                     if int(info["column"]) == 1:
-                        if isinstance(w, Para) and w.cget("wraplength"):
+                        if isinstance(w, Para) and w.cget("text"):
                             texts.append(w)
                     else:
                         gap = info.get("padx", 0)
                         side = max(side, 0) + (0 if int(info["row"]) else
                                                w.winfo_reqwidth() + (sum(gap) if isinstance(gap, tuple) else 2 * int(gap)))
                 for w in texts:
-                    w.configure(wraplength=max(140, width - 8 - 2 * pad - side - 10))
+                    w.configure(wraplength=max(140, width - 8 - 2 * pad - side - 10), justify="left")
         except (tk.TclError, ValueError):
             pass
 

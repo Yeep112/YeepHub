@@ -1,6 +1,7 @@
 """外觀（v0.50.0）：圓角按鈕、自己畫的圖示、中文換行、啟動磚、卡片上按鈕的位置。"""
 import os
 import sys
+import time
 import tkinter as tk
 import unittest
 from unittest import mock
@@ -114,6 +115,9 @@ class LookTest(unittest.TestCase):
 
     def test_buttons_line_up_across_a_row(self):
         """同一列卡片的「開啟」在同一條線上（說明固定兩行高、標籤用整張卡片寬）。"""
+        for _ in range(3):                                                # 排高度的工作排在 30 毫秒後
+            time.sleep(0.04)
+            self.gui._pump(self.root, 2)
         rows = {}
         for card in self.win.cards.values():
             if card.winfo_ismapped() and card.open_btn is not None:
@@ -124,7 +128,7 @@ class LookTest(unittest.TestCase):
 
     def test_tile_click_opens_the_app(self):
         """啟動磚點了就打開；有新版的也一樣（以前是跳到卡片）。"""
-        tile = next(t for t in self.win.shelf_tiles["updates"] if t.app["id"] == "magictool")
+        tile = self.win.shelf_tiles["updates"][0]                        # 字寬的電腦這一排可能只放得下一兩個
         with mock.patch.object(self.win, "dock_open") as op, mock.patch.object(self.win, "jump_to") as jump:
             tile.on_click()
         op.assert_called_once()
@@ -154,6 +158,8 @@ class LookTest(unittest.TestCase):
         self.win.open_settings()
         dlg = self.win.settings_dlg
         self.gui._pump(self.root, 4)
+        dlg.fit_rows()
+        self.gui._pump(self.root, 2)
         right = dlg.canvas.winfo_rootx() + dlg.canvas.winfo_width()
         for w in self.gui._descendants(dlg.inner):
             if isinstance(w, self.gui.Para) and w.winfo_ismapped():
