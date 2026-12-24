@@ -20,6 +20,13 @@
 - 其他檔案：`hub.py`（`open_failed`）、`CLAUDE.md` 第 24 條、`docs/rules.md` 第 93 條。
 - 還沒收之前，舊版的 Yeep Hub 還是會給：各對話在使用者收 v0.54.0 之前不要叫 `get_state`／`get_app`，用 `get_pending_summary`、`get_receive_log`。
 
+### 追加（2026-12-24，v0.53.0 的對話）— 會涉及使用者隱私的改動先問，寫進每個軟體的 repo（併進 v0.54.0）
+
+使用者 20:39：「寫進所有軟體的repo 還有未來整合新的軟體時都要幫我加入 如果有任何對話需要更改任何東西 要涉及我的隱私的時候在那個對話提醒「這樣做會涉及我的隱私」再三跟我確認 除非我同意 不然就是忽略不做」「包含yeep hub也要遵守」。
+- `CLAUDE.md` 新的一節「會涉及使用者隱私的改動」（**唯一的原稿**）、`AGENTS.md` 一行、`docs/rules.md` 第 94 條。
+- `tools/privacy_rule.py`：把同一節放進別的 repo（預設只看，`--write` 才寫）；`tools/add_app.py` 加新軟體時檢查，沒有就列在「還要做」第一項。`tests/test_privacy_rule.py`。
+- 同一天也放進：Tallomi（`tallomi-dev`）、yeep-core、Magic Tool、LowTempAnalysis、Magpie、Daybook、Inspectr、Notebook Launcher。
+
 ## v0.53.0（2026-12-24）— 介紹改成白話、「打開中…」、問一次自動更新、舊測試檔搬完｜狀態：已推 pending
 
 使用者 19:05 貼回上一輪清單 7 項。

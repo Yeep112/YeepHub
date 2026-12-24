@@ -11,3 +11,4 @@
 - 測試只能寫在暫存資料夾，用完刪掉（`tests/test_zz_cleanup.py` 會檢查）。
 - 要花錢的東西先問使用者。
 - 測試：`python -m unittest discover -s tests -t .`；網站：`node --test tests/site.test.js`
+- **會涉及使用者隱私的改動**：先在對話寫「這樣做會涉及我的隱私」，再三確認（至少兩次）；沒有明確同意就略過不做（詳見 CLAUDE.md 那一節）。

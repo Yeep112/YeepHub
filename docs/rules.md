@@ -1,9 +1,9 @@
-# Yeep Hub 的規則：完整版（93 條，照主題分節）
+# Yeep Hub 的規則：完整版（94 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
 
-- **編號不變**：新規則接著用下一個號碼（現在到 82），放進對的那一節；同時想一下它是不是該進 `CLAUDE.md` 的原則（原則只留「違反了會出事」的，不超過 30 條）。
+- **編號不變**：新規則接著用下一個號碼（看最大的那個），放進對的那一節；同時想一下它是不是該進 `CLAUDE.md` 的原則（原則只留「違反了會出事」的，不超過 30 條）。
 - 已經不適用的舊寫法搬到 `docs/rules-archive.md`（只給查歷史用）。
 
 ### 清單、yeep.json、外掛、即時數據
@@ -373,6 +373,9 @@
     v0.39.0 拆了最舊的三個（照類別搬、內容沒改）：`test_housekeep`、`test_customize`（改名字／啟動參數／專注／設定備份）、`test_localapps`（yeep.json／外掛／迷你列）、
     `test_status`、`test_health`、`test_portable`、`test_shortcut_targets`、`test_cards_order`（自訂順序／{名字}／每週回顧）、`test_receive_flow`（體檢、互相提醒、一個一個收；紀錄檔本身在 `test_receive`）、`test_mac_bundle`。
 
+94. **會涉及使用者隱私的改動先問**（v0.54.0，使用者 2026-12-24）：完整的寫在 `CLAUDE.md`「會涉及使用者隱私的改動」那一節，每個 Yeep 軟體的 repo 都有同一份。
+    要改內容只改 Yeep Hub 的 `CLAUDE.md`，再對每個 repo 跑 `python tools/privacy_rule.py <資料夾> --write`；加新軟體時 `tools/add_app.py` 會檢查，沒有就列在「還要做」第一項。
+    Yeep Hub 自己最容易碰到的：卡片的即時數據（例如金額）、AI 連線回的內容、截圖和展示模式、錯誤回報、共用資料夾、網站。
 7. 不放個人資料（公開 repo）：`owner_profile.json`、`credentials.json`、`token.json`、`.db`、備份永遠不進 repo（測試會檢查）。
 10. 測試不能連網（`YEEPHUB_TEST_NO_NETWORK`），不能碰使用者真的軟體或正在跑的程式。
     示範資料（`demo.make`）的開發資料夾是真的路徑（`D:\YeepHub`…），所以 demo 的 `hub.marks = False`：不讀寫那裡的收更新紀錄
