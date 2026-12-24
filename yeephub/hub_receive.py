@@ -22,7 +22,7 @@ class ReceiveOps:
     def receive_stats(self, per_app=10):
         """[{app, name, n, ok, fails:[(分類, 次數)], avg_secs, last_at}]，沒過的多的排前面。
         從動態（收更新那幾筆，留最近 400 筆動態）算；花多久用收更新紀錄（最近 20 次）。只讀這台電腦的資料。"""
-        title_code = {r[2]: r[0] for r in RL.REASONS}
+        title_code = {r[2]: r[0] for r in RL.REASONS + (RL.PC_BUSY,)}
         group = dict(self.RECEIVE_GROUPS)
         rows = {}
         for e in reversed(self.events(kinds=("receive",))):      # 舊的在前
@@ -266,8 +266,23 @@ class ReceiveOps:
             return None
         tail = it.get("tail") or []
         why = it.get("why") or RL.diagnose(tail, False)
+        if why and why.get("key") == "pc_busy":
+            n = self._busy_times(app_id, it.get("version"))
+            if n >= 2:                      # 一直都這樣：多半是電腦開太久，不要叫使用者一直重試（v0.55.0）
+                why = dict(why, next=f"連續 {n} 次了：電腦重新開機後再收一次；還是這樣就按「看紀錄」→「複製給 Claude」")
         return {"at": it.get("at"), "when": _fmt_at(it.get("at")), "version": it.get("version"), "why": why,
                 "tail_lines": len(tail)}
+
+    def _busy_times(self, app_id, version):
+        """這一版最近連續幾次都是電腦太忙才沒收成（v0.55.0）。"""
+        n = 0
+        for it in reversed(self.receive_log()):
+            if not isinstance(it, dict) or it.get("app") != app_id:
+                continue
+            if it.get("done") or str(it.get("version")) != str(version) or (it.get("why") or {}).get("key") != "pc_busy":
+                break
+            n += 1
+        return n
 
     def ask_text(self, app_id):
         """收不了的時候貼給那個軟體的對話的一段（v0.31.0）：軟體、版本、為什麼收不了、有紀錄就附最後 40 行。收得了 → ""。"""
@@ -380,7 +395,7 @@ class ReceiveOps:
                          "stack": v.get("pending_stack") or [], "ci": pend.get("ci_state"), "ci_text": pend.get("ci_text", ""),
                          "can_receive": bool(v.get("can_receive")),
                          "why_not": "" if v.get("can_receive") else (v.get("receive_busy") or v.get("receive_note", "")),
-                         "last_failed": RL.describe(fail["why"]) if fail else ""})
+                         "quiet": bool(v.get("rules_only")), "last_failed": RL.describe(fail["why"]) if fail else ""})
         return rows
 
     def _ours(self, app_id, mark):

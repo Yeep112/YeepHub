@@ -73,6 +73,42 @@ def check(app, net):
     return "wait", f"v{ver}：{text or why}"
 
 
+DOCS_ONLY = re.compile(r"(\.md|/version\.js|(^|/)release\.json)$", re.I)
+
+
+def really_quiet(files):
+    """GitHub compare 的 files → 不是規則、說明、版本號的檔案 [檔名]（空的＝真的只改規則）。
+    程式檔只准版本號那幾個數字不一樣（兩個 launcher、Magpie 的版本號寫在程式裡）。看不到內容的（太大、二進位）也列出來。"""
+    out = []
+    for f in files or []:
+        name = str(f.get("filename") or "")
+        if DOCS_ONLY.search(name):
+            continue
+        same = {"+": [], "-": []}
+        for ln in str(f.get("patch") or "").splitlines():
+            if ln[:1] in same:
+                same[ln[0]].append(re.sub(r"\d+([.,]\d+)+", "X", ln[1:]))
+        if not same["+"] or same["+"] != same["-"]:
+            out.append(name)
+    return out
+
+
+def quiet_note(app, net):
+    """標成「只改規則」的版本 → 說明後面加的字（v0.55.0；只有 tools/check_receive.py 用，Yeep Hub 不多查）。不是、查不到 → ""。"""
+    try:
+        pend = sources.pending(app, net) or {}
+        pub = sources.published(app, net) or {}
+        if not sources.rules_only(pend, pub.get("version")):
+            return ""
+        data = net.get_json(f"https://api.github.com/repos/{app['repo']}/compare/main...{pend['sha']}")
+    except (NetError, AttributeError, KeyError):
+        return ""
+    bad = really_quiet(data.get("files"))
+    if bad:
+        return "\n⚠ worklog 寫「只改規則」，但這些檔案也改了：" + "、".join(bad[:5]) + " → 請那個對話拿掉標題的「（只改規則）」"
+    return f"（{sources.QUIET_TEXT}）"
+
+
 def _unread(e):
     """GitHub 沒回答的白話原因（不放整條網址）。"""
     if getattr(e, "status", None) in (401, 403):

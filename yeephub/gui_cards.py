@@ -454,7 +454,8 @@ class Card(RoundFrame):
             tone, text = "info", "剛發佈・網站更新中"
         self.chip(text, tone)
         if has_pending(v):
-            self.chip(f"待收 v{v['pending']['version']}", "owner")
+            quiet = v.get("rules_only")
+            self.chip(f"待收 v{v['pending']['version']}" + ("・可以晚點收" if quiet else ""), "muted" if quiet else "owner")
         if v.get("new_app"):
             self.chip("新加入", "good")
         if v.get("queued"):
@@ -672,7 +673,11 @@ class Card(RoundFrame):
                 self.label(p, f"待收 v{pend['version']}　雲端 {ci} {pend.get('ci_text', '')}", "owner",
                            font=self.f.bold).grid(row=0, column=0, sticky="ew")
                 lo, hi, basis = v.get("receive_time") or (None, None, "")
+                if v.get("rules_only"):                          # v0.55.0：不用每個都馬上收
+                    self.label(p, sources.QUIET_TEXT, "body").grid(row=1, column=0, sticky="ew", pady=(4, 0))
                 note = v.get("receive_note") or ""               # 收不了、要在視窗裡按 Y：這種一定寫出來
+                if ((v.get("receive_fail") or {}).get("why") or {}).get("key") == "pc_busy" and not opened:
+                    note = "" if v.get("can_receive") else note      # 下面「上次收更新」已經寫了，不寫兩次
                 if opened:
                     if len(stack) > 1:
                         note += ("\n" if note else "") + f"疊了 {len(stack)} 版（v{stack[0]} → v{stack[-1]}），收一次就好"
@@ -681,11 +686,11 @@ class Card(RoundFrame):
                     if v.get("receive_last") and not v.get("receive_busy"):
                         note += ("\n" if note else "") + "上次收更新：" + v["receive_last"]
                 if note and not compact:
-                    self.label(p, note, "muted").grid(row=1, column=0, sticky="ew", pady=(4, 0))
+                    self.label(p, note, "muted").grid(row=2, column=0, sticky="ew", pady=(4, 0))
                 # 這一版改了什麼（worklog 那一段）：直接在卡片上看，不用另外開「版本紀錄」（v0.6.0）
                 wl = pend.get("worklog") or {}
                 pts = list(wl.get("points") or [])
-                rr = 2
+                rr = 3
                 if wl.get("title") and opened:
                     self.label(p, wl["title"], "body", font=self.f.bold).grid(row=rr, column=0, sticky="ew",
                                                                              pady=(6, 0))
@@ -705,7 +710,8 @@ class Card(RoundFrame):
                 if fail and not v.get("receive_busy"):
                     # 上次收這一版沒發佈（v0.10.0）：原因和下一步直接寫在卡片上，不用再截圖
                     why = fail.get("why") or {}
-                    self.label(p, f"上次收更新（{fail.get('when') or '?'}）沒有發佈：{why.get('title', '原因不明')}", "bad",
+                    self.label(p, f"上次收更新（{fail.get('when') or '?'}）沒有發佈：{why.get('title', '原因不明')}",
+                               "body" if why.get("key") == "pc_busy" else "bad",
                                font=self.f.bold).grid(row=rr, column=0, sticky="ew", pady=(8, 0))
                     rr += 1
                     if why.get("next"):

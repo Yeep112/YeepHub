@@ -28,7 +28,7 @@ class LayoutMixin:
         for a in self.hub.apps():
             v = self.hub.view(a)
             st = card_status(v)
-            if has_pending(v) and self.hub.show_owner:
+            if wants_receive(v) and self.hub.show_owner:
                 ups.append((a, f"待收 v{v['pending']['version']}"))
             elif st == "update":
                 ups.append((a, f"v{v['installed'] or '?'} → v{(v.get('published') or {}).get('version')}"
@@ -393,7 +393,7 @@ class LayoutMixin:
     def summary(self):
         views = [self.hub.view(a) for a in self.hub.apps()]
         n_up = sum(1 for v in views if card_status(v) == "update")
-        n_recv = sum(1 for v in views if has_pending(v))
+        n_recv = sum(1 for v in views if wants_receive(v))
         n_inst = sum(1 for v in views if v["is_installed"])
         # v0.52.0：只說「現在要不要做什麼」；一共幾個、裝了幾個在下面的篩選就有
         parts = [f"{n_up} 個有新版" if n_up else "都是最新版" if n_inst else f"{len(views)} 個軟體，挑一個開始"]

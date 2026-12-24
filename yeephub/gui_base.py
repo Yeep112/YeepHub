@@ -54,6 +54,7 @@ __all__ = [
     "dot_state",
     "card_status",
     "has_pending",
+    "wants_receive",
     "FAMILIES",
     "pick_family",
     "Fonts",
@@ -400,9 +401,9 @@ def dot_state(v, status=None):
     status = status or card_status(v)
     pend = v.get("pending") or {}
     if has_pending(v) and v.get("owner"):
-        if v.get("can_receive"):
+        if v.get("can_receive") and not v.get("rules_only"):
             return "receive"
-        if pend.get("ci_state") != "running" and not v.get("receive_busy"):
+        if not v.get("can_receive") and pend.get("ci_state") != "running" and not v.get("receive_busy"):
             return "fix"
     if v.get("ahead") and not v.get("just_published"):
         return "fix"
@@ -438,6 +439,11 @@ def card_status(v):
 def has_pending(v):
     p = v.get("pending")
     return bool(p and p.get("version") and not p.get("same_as_main"))
+
+
+def wants_receive(v):
+    """等你收、而且有功能改變（v0.55.0）：上面那一列、數字、通知只算這種；只改規則的卡片上照樣能收。"""
+    return has_pending(v) and not v.get("rules_only")
 
 
 FAMILIES = {"win": ["Microsoft JhengHei UI", "Microsoft JhengHei"], "darwin": ["PingFang TC", "Heiti TC"],
@@ -1725,7 +1731,7 @@ def group_title(label, apps, views, shut, owner=False):
     if not shut:
         return f"▾ {label}　{len(apps)}"
     n_up = sum(1 for a in apps if card_status(views[a["id"]]) == "update")
-    n_recv = sum(1 for a in apps if has_pending(views[a["id"]])) if owner else 0
+    n_recv = sum(1 for a in apps if wants_receive(views[a["id"]])) if owner else 0
     parts = [f"{len(apps)} 個"] + ([f"{n_up} 個有新版"] if n_up else []) + ([f"{n_recv} 個等你收"] if n_recv else [])
     return f"▸ {label}　" + "、".join(parts)
 

@@ -230,6 +230,25 @@ def worklog_points(text, version, limit=8):
     return {"title": title, "points": pts}
 
 
+QUIET_MARK = "（只改規則）"
+QUIET_TEXT = "沒有功能改變，可以晚點收"
+
+
+def worklog_versions(text, limit=12):
+    """worklog 每一版的標題（新的在前）→ [[版本, 標題有沒有寫「（只改規則）」], …]（v0.55.0）。只看「## v1.2.3…」這種。"""
+    out = []
+    for m in re.finditer(r"^##\s+v?(\d+(?:\.\d+)+)(?![0-9.])(.*)$", text or "", re.M):
+        out.append([m.group(1), QUIET_MARK in m.group(2)])
+    return out[:limit]
+
+
+def rules_only(pend, published):
+    """待收的這一版（和疊在下面、還沒發佈的每一版）都只改規則 → True。不知道現在發佈到哪一版、worklog 找不到這一版 → False。"""
+    rows = ((pend or {}).get("worklog") or {}).get("versions") or []
+    todo = [r for r in rows if published and newer(r[0], published)]
+    return bool(todo) and str(todo[0][0]) == str((pend or {}).get("version")) and all(r[1] for r in todo)
+
+
 def _plain(s, n=140):
     s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
     s = re.sub(r"`([^`]*)`", r"\1", s)
@@ -288,13 +307,15 @@ def pending(app, net, worklogs=None):
 
 def _worklog(net, repo, sha, version, cache=None):
     """pending 這一版在 worklog 裡的重點；同一個 sha 只抓一次（cache：{sha: 結果}）。抓不到 → None（不算錯）。"""
-    if cache is not None and sha in cache:
+    if cache is not None and sha in cache and (cache[sha] is None or "versions" in cache[sha]):   # 舊的紀錄沒有 versions：再讀一次
         return cache[sha]
     try:
         text = net.raw(repo, sha, WORKLOG).decode("utf-8", "replace")
     except NetError:
         return None
     out = worklog_points(text, version)
+    if out:
+        out["versions"] = worklog_versions(text)
     if cache is not None:
         cache[sha] = out
         for k in list(cache)[:-30]:

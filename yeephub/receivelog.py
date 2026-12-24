@@ -45,6 +45,23 @@ REASONS = (
      "沒有東西可以收", "Claude 推了新版本之後再收", "retry"),
 )
 
+# 測試沒過，但只是「量速度」的那幾項、而且軟體自己說電腦這次比平常慢很多（v0.55.0，使用者 2026-12-24）。
+# 2026-12-24 Magic Tool v0.105.0：電腦同時在跑 Tallomi 的測試，慢了 5.4 倍 → 以前說「再收也會一樣」、不給按，其實晚點再收就過。
+PC_BUSY = ("pc_busy", "", "電腦忙，等一下再收一次",
+           "不是程式壞掉，是量速度時電腦太忙。等別的測試或很吃電腦的程式跑完，再按「再收一次」", "retry")
+PC_SLOW = re.compile(r"電腦.{0,8}比平常慢\s*(\d+(?:\.\d+)?)\s*倍")
+PC_SLOW_MIN = 1.5
+FAILED_ITEMS = re.compile(r"✗.*?項沒有通過：(.+)")
+SPEED_ITEM = re.compile(r"流暢度|速度|效能|卡頓")
+
+
+def pc_busy(text):
+    """沒過的「全部」都是量速度的項目，而且那次電腦比平常慢 1.5 倍以上 → True。有別的項目沒過、看不出是哪幾項 → False（照舊當成測試沒過）。"""
+    slow = [float(x) for x in PC_SLOW.findall(text)]
+    items = [x.strip() for m in FAILED_ITEMS.findall(text) for x in m.split("、") if x.strip()]
+    return bool(slow and max(slow) >= PC_SLOW_MIN and items and all(SPEED_ITEM.search(x) for x in items))
+
+
 UNKNOWN = ("unknown", "", "沒有認出原因", "按「看紀錄」看收更新視窗最後幾行；看不懂就給 Claude 看", "log")
 NO_TAIL = ("no_tail", "", "這次沒有存到收更新視窗的內容",
            "按「再收一次」，視窗留著的時候看最後幾行（Mac、舊的 Windows 存不到）", "retry")
@@ -104,7 +121,7 @@ def diagnose(lines, published=False):
     text = "\n".join(lines[-TAIL_LINES:])
     for item in REASONS:
         if re.search(item[1], text, re.IGNORECASE):
-            return _pack(item)
+            return _pack(PC_BUSY if item[0] == "tests" and pc_busy(text) else item)
     return _pack(UNKNOWN)
 
 

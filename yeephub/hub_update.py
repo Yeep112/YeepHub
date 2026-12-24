@@ -354,7 +354,7 @@ class UpdateOps:
             if v.get("update") and not v.get("hidden") and not v.get("dev_folder"):
                 out.append(("update", app["id"], str(pub.get("version"))))
             pend = v.get("pending") or {}
-            if v.get("can_receive") and pend.get("ci_state") == "success":
+            if v.get("can_receive") and pend.get("ci_state") == "success" and not v.get("rules_only"):     # 功能沒變的不用叫你
                 out.append(("receive", app["id"], str(pend.get("version"))))
         new = []
         for kind, aid, ver in out:

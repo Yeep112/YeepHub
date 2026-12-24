@@ -270,7 +270,9 @@ class GuiV0120Test(unittest.TestCase):
         win.root.after_cancel(win._close_job)
         win._close_job = None
         win._close_tick()
-        self._wait(0.6)
+        end = time.time() + 15                  # 等通知真的出現（v0.55.0：以前固定等 0.6 秒，電腦忙的時候不夠）
+        while not (win.tray.notes and win._close_job is None) and time.time() < end:
+            self._wait(0.1)
         self.assertIn("已更新到 v0.5.4", win.tray.notes[-1][1])
         self.assertIsNone(win._close_job)                                            # 沒有在等的了就不再排
 

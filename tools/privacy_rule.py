@@ -2,6 +2,11 @@
 
     python tools/privacy_rule.py D:\\NewTool            看有沒有（什麼都不改；沒有或不一樣 → 結束碼 1）
     python tools/privacy_rule.py D:\\NewTool --write    放進去，已經有的換成最新的
+    python tools/privacy_rule.py --github             每個公開 repo 的是不是最新的（雲端測試跑這個；v0.55.0）
+    python tools/privacy_rule.py --private            旁邊資料夾裡的私人 repo（tallomi-dev、yeep-core；tools/prepush.py 會跑）
+
+--github、--private 只提醒、結束碼一定是 0：別的軟體漏了規則，不該擋住 Yeep Hub 發佈。Claude 看到提醒就去那個 repo 補。
+只改規則的版本：那一版 worklog 的標題要寫「（只改規則）」，Yeep Hub 的卡片才會寫「沒有功能改變，可以晚點收」。
 
 內容只有一份：Yeep Hub 自己的 CLAUDE.md 那一節。要改先改那裡，再對每個軟體跑一次。
 AGENTS.md 是整份規則的（有「固定規則」那一節）放一樣的一節，只有重點的加一行。不 commit、不 push。
@@ -9,9 +14,13 @@ AGENTS.md 是整份規則的（有「固定規則」那一節）放一樣的一�
 import argparse
 import os
 import re
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+PRIVATE = (("tallomi-dev", "Tallomi"), ("yeep-core", "yeep-core"))       # 私人 repo：雲端讀不到
+FIX = "到那個 repo 跑 python <YeepHub>/tools/privacy_rule.py <資料夾> --write，跟著它的下一版推"
 TITLE = "## 會涉及使用者隱私的改動"
 SHORT = "- **會涉及使用者隱私的改動**：先在對話寫「這樣做會涉及我的隱私」，再三確認（至少兩次）；沒有明確同意就略過不做；修改時用自己編的測試檔測、用完刪掉（詳見 CLAUDE.md 那一節）。"
 SECTION = re.compile(r"^" + re.escape(TITLE) + r".*?(?=^## |\Z)", re.S | re.M)
@@ -45,14 +54,21 @@ def put(text, rule, full=True):
 
 def plan(folder, root=ROOT):
     """→ {檔名: 新內容}：要改的才有。沒有 CLAUDE.md 時給一份只有這一節的。"""
-    rule, out = block(root), {}
-    for name in ("CLAUDE.md", "AGENTS.md"):
+    def read(name):
         path = os.path.join(folder, name)
-        if not os.path.isfile(path):
+        return _read(path) if os.path.isfile(path) else None
+    return changes(read, block(root))
+
+
+def changes(read, rule):
+    """read(檔名) → 內容或 None（沒有這個檔）。資料夾、GitHub、git 分支都用同一套比法。"""
+    out = {}
+    for name in ("CLAUDE.md", "AGENTS.md"):
+        text = read(name)
+        if text is None:
             if name == "CLAUDE.md":
                 out[name] = "# 給 Claude 的專案說明\n\n" + rule
             continue
-        text = _read(path)
         full = name == "CLAUDE.md" or bool(re.search(r"^## .*固定規則", text, re.M))
         new = put(text, rule, full)
         if new != text:
@@ -60,7 +76,82 @@ def plan(folder, root=ROOT):
     return out
 
 
-def main(argv=None, root=ROOT, out=print):
+def _problem(read, rule):
+    """→ 要提醒的一句；都是最新的 → ""。"""
+    text = read("CLAUDE.md")
+    if text is None or not SECTION.search(text.replace("\r\n", "\n")):
+        return "沒有隱私規則（CLAUDE.md）"
+    bad = changes(read, rule)
+    return "隱私規則不是最新的，或被改過：" + "、".join(bad) if bad else ""
+
+
+def check_github(apps, net, rule, out=print):
+    """每個公開 repo：有待收的看 pending，沒有就看 main。→ 要提醒的 [(名字, 說明)]；讀不到的只說讀不到。"""
+    from yeephub.net import NetError
+    found, private = [], {name for _d, name in PRIVATE}
+    for app in apps:
+        if not app.get("repo") or app["name"] in private:
+            continue
+        try:
+            refs = net.refs(app["repo"])
+            branch = "pending" if refs.get("pending") else "main"
+
+            def read(name, repo=app["repo"], sha=refs.get(branch)):
+                try:
+                    return net.raw(repo, sha, name).decode("utf-8-sig", "replace")
+                except NetError as e:
+                    if e.status == 404:
+                        return None
+                    raise
+            why = _problem(read, rule)
+        except NetError as e:
+            out(f"… {app['name']}：讀不到 GitHub（{e}），這次不比")
+            continue
+        out(f"{'⚠' if why else '✓'} {app['name']}（{branch}）：{why or '隱私規則是最新的'}")
+        if why:
+            found.append((app["name"], why))
+    return found
+
+
+def _git(folder, *args):
+    r = subprocess.run(["git", "-C", folder] + list(args), capture_output=True, timeout=60)
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+
+
+def check_private(parent, rule, out=print, fetch=True):
+    """旁邊的私人 repo：看 GitHub 上最新的那個分支（不是這裡可能還沒推的檔案）。資料夾不在 → 只說沒查。"""
+    found = []
+    for folder, name in PRIVATE:
+        path = os.path.join(parent, folder)
+        if not os.path.isdir(path):
+            out(f"… {name}：旁邊沒有 {folder} 資料夾，這次沒查（私人 repo，雲端也讀不到）")
+            continue
+        if fetch:
+            _git(path, "fetch", "-q", "origin")
+        ref = next((r for r in ("origin/pending", "origin/main") if _git(path, "rev-parse", "-q", "--verify", r)), None)
+        why = _problem(lambda n: _git(path, "show", f"{ref}:{n}"), rule) if ref else "看不到 GitHub 的分支"
+        out(f"{'⚠' if why else '✓'} {name}（{ref or '?'}）：{why or '隱私規則是最新的'}")
+        if why:
+            found.append((name, why))
+    return found
+
+
+def remind(found, out=print):
+    for name, why in found:
+        text = f"{name}：{why}。{FIX}"
+        out(f"::warning title=隱私規則::{text}" if os.environ.get("GITHUB_ACTIONS") else f"⚠ 提醒：{text}")
+
+
+def main(argv=None, root=ROOT, out=print, net=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["--github"]:
+        from yeephub import config
+        from yeephub.net import Net
+        remind(check_github(config.load()["apps"], net or Net(), block(root), out), out)
+        return 0
+    if argv == ["--private"]:
+        remind(check_private(os.path.dirname(root), block(root), out), out)
+        return 0
     ap = argparse.ArgumentParser(description="把隱私規則放進一個軟體的 CLAUDE.md／AGENTS.md")
     ap.add_argument("folder")
     ap.add_argument("--write", action="store_true", help="真的寫（不加就只看）")
@@ -79,6 +170,7 @@ def main(argv=None, root=ROOT, out=print):
         with open(os.path.join(a.folder, name), "w", encoding="utf-8", newline="") as f:
             f.write(text)
     out("✓ 放好了：" + "、".join(files))
+    out("  只改規則的版本：那一版 worklog 的標題要寫「（只改規則）」")
     return 0
 
 

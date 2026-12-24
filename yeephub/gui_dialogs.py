@@ -1170,7 +1170,7 @@ class ReceiveBatchDialog(_Dialog):
             v, pend = card.v, card.v.get("pending") or {}
             ok = bool(v.get("can_receive"))
             fr = self.row_frame(r, t["surface2"])
-            var = tk.BooleanVar(self.top, value=ok)
+            var = tk.BooleanVar(self.top, value=ok and not v.get("rules_only"))       # 只改規則的先不勾（v0.55.0）
             self.vars[card.app["id"]] = var
             pick = tk.Frame(fr, bg=t["surface2"])
             pick.grid(row=0, column=0, rowspan=2, sticky="n")
@@ -1189,7 +1189,7 @@ class ReceiveBatchDialog(_Dialog):
             bg_ok, bg_why = win.hub.receive_in_background(card.app["id"])
             how = "在背景收（不開視窗）" if bg_ok else ("會開視窗：" + bg_why if sys.platform.startswith("win") else "")
             lines = ([f"時間：{when}" + (f"　·　{waited}" if waited else ""), pend.get("ci_text") or "",
-                      v.get("receive_note") or "", how] if ok
+                      sources.QUIET_TEXT if v.get("rules_only") else "", v.get("receive_note") or "", how] if ok
                      else [f"現在收不了：{v.get('receive_note') or '雲端測試沒有通過'}"])
             text = "\n".join(x for x in lines if x)
             Para(fr, text=text, font=f.small, fg=t["sub"] if ok else t["bad"], bg=t["surface2"], anchor="w",

@@ -10,6 +10,16 @@
 
 ---
 
+## v0.55.0（2026-12-24）— 沒有功能改變的可以晚點收、電腦忙不擋、檢查每個 repo 的隱私規則｜狀態：已推 pending（接在 v0.54.0 後面）
+
+使用者 21:24 從清單挑了 3 項。
+- **沒有功能改變，可以晚點收**：看各 repo worklog 的標題有沒有「（只改規則）」，還沒發佈的每一版都有才算。`sources.worklog_versions`／`rules_only`、`gui_base.wants_receive`；卡片、清單、數字、通知、狀態點、AI 的說明。
+  `tools/check_receive.py` 用 GitHub compare 看是不是真的只有規則和版本號（`receivecheck.quiet_note`；Yeep Hub 本身不多查）。Magpie v0.6.4 是第一個。
+- **電腦忙**：2026-12-24 19:17 Magic Tool v0.105.0 只有「介面流暢度」沒過，電腦慢 5.4 倍（同時在跑 Tallomi 的 runner），卡片卻說「再收也會一樣」、不給按。`receivelog.pc_busy`；連續 2 次改說重新開機。
+  只有會印「電腦這次比平常慢 N 倍」的軟體看得出來，現在是 Magic Tool；LowTempAnalysis、Tallomi 沒有印這一行。
+- **隱私規則**：`tools/privacy_rule.py --github`（雲端測試、`check_receive.py`）、`--private`（`tools/prepush.py`）。只提醒不擋。
+- 測試：`tests/test_rules_only.py`、`tests/test_privacy_rule.py`，資料都是編的。這一輪沒有讀使用者電腦上的卡片內容（只看收更新紀錄的版本和結果）。
+
 ## v0.54.0（2026-12-24）— AI 連線只給版本和更新狀態｜狀態：已推 pending
 
 使用者 20:37：「把 yeephub 那邊 AI 連線改成不給卡片上的個人數字，只留版本和更新狀態。你自己在畫面上看到的卡片不變」「務必守住我的隱私」。

@@ -118,7 +118,7 @@ class ReceiveMixin:
 
     # ---- 一個一個收（v0.8.0）：還沒收的新版照卡片順序，收完一個問要不要收下一個 ----
     def receive_cards(self):
-        """等你收的卡片：等最久的排前面（v0.10.0，免得某個軟體的 pending 一直卡著），一樣久的照畫面上的順序；
+        """等你收的卡片：等最久的排前面（v0.10.0，免得某個軟體的 pending 一直卡著），一樣久的照畫面上的順序；只改規則的排最後（v0.55.0）；
         不是擁有者 → []。"""
         if not self.hub.show_owner:
             return []
@@ -126,7 +126,7 @@ class ReceiveMixin:
         order += [aid for aid in self.cards if aid not in order]
         cards = [self.cards[aid] for aid in order if aid in self.cards and has_pending(self.cards[aid].v)]
         now = time.time()
-        return sorted(cards, key=lambda c: -(now - (c.v.get("pending_since") or now)))
+        return sorted(cards, key=lambda c: (bool(c.v.get("rules_only")), -(now - (c.v.get("pending_since") or now))))
 
     def receive_text(self):
         cards = self.receive_cards()

@@ -11,6 +11,7 @@
      （LowTempAnalysis 收完 main 會多一個簽章 commit，下一版要接在它後面）
   4. pending 上有收更新的 bat（Yeep Hub 按收更新就是跑這個）
   0. （v0.27.0）repo 的預設分支是 main（不是的話網頁、下載 ZIP 會拿到還沒簽章的 pending）
+  5. （v0.55.0）標成「只改規則」的，看改到的檔案是不是真的只有規則和版本號；順便提醒哪個公開 repo 的隱私規則不是最新的
 Tallomi 的 pending 是更新包（update.json），只看 1、2。
 結果：每個軟體一行；有任何一個「不能收」→ 結束碼 1；沒有不能收、但有「查不到」→ 結束碼 3（v0.52.0：GitHub 沒回答，
 不等於不能收，也不等於可以收）。只讀 GitHub，不改任何東西。
@@ -26,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from yeephub import config  # noqa: E402
 from yeephub.net import Net  # noqa: E402
-from yeephub.receivecheck import MARK, apps_with_pending, check, parse_pc, with_pc  # noqa: E402,F401  （判斷在 yeephub/receivecheck.py，Yeep Hub 的「收更新前檢查」用同一套）
+from yeephub.receivecheck import MARK, apps_with_pending, check, parse_pc, quiet_note, with_pc  # noqa: E402,F401  （判斷在 yeephub/receivecheck.py，Yeep Hub 的「收更新前檢查」用同一套）
 
 
 def main(argv=None, net=None, out=print):
@@ -58,12 +59,17 @@ def main(argv=None, net=None, out=print):
         state, why = check(app, net)
         if pc is not None:
             state, why = with_pc((state, why), app, pc)
+        if state == "ready":
+            why += quiet_note(app, net)
         ready = ready or state == "ready"
         out(f"{MARK[state]}　{app['name']}：{why}")
         if state == "bad":
             worst = 1
         elif state == "unknown" and not worst:
             worst = 3
+    if not argv and hasattr(net, "probe"):                 # 測試用的假 net 沒有 probe：不查
+        from tools import privacy_rule
+        privacy_rule.remind(privacy_rule.check_github(cfg["apps"], net, privacy_rule.block(), lambda s: None), out)
     if ready and pc is None:
         out("（只看了 GitHub。連得到使用者電腦的 Yeep Hub 時，加 --state 確認這一版沒有在那台電腦收失敗過）")
     return worst

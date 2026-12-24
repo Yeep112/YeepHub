@@ -338,7 +338,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         return override
 
     # ---- 收更新健康度（v0.25.0）：每個軟體最近幾次收更新，成功幾次、沒過的原因分類 ----
-    RECEIVE_GROUPS = (("tests", "本機測試"), ("cloud_fail", "雲端測試"), ("cloud_wait", "雲端測試"),
+    RECEIVE_GROUPS = (("tests", "本機測試"), ("pc_busy", "電腦太忙"), ("cloud_fail", "雲端測試"), ("cloud_wait", "雲端測試"),
                       ("network", "網路"), ("rate", "網路"), ("busy", "另一邊在收"),
                       ("version", "版本對不上"), ("diverged", "版本對不上"), ("changed", "檔案對不上"),
                       ("missing", "少了東西"), ("cancel", "取消"), ("nothing", "沒有東西可收"))
@@ -909,6 +909,9 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             v["receive_time"] = estimate.receive_range(self.store.timings(aid, "receive_s"),
                                                        v["pending"].get("ci_seconds"))
             v["pending_stack"] = self.pending_stack(aid, v["pending"])
+            # v0.55.0（使用者 2026-12-24：「不用每個都馬上收」）：只改規則、功能沒變的版本
+            v["rules_only"] = not v["pending"].get("same_as_main") and sources.rules_only(
+                v["pending"], latest) and not set(v["pending_stack"]) - {r[0] for r in v["pending"]["worklog"]["versions"]}
         # 這台電腦的檔案比網站（main）上的新：收更新套用了、還沒發佈完成，同事拿不到（v0.10.0）
         v["ahead"] = bool(cur and latest and v["is_installed"] and sources.newer(cur, latest))
         # v0.20.0：剛發佈的那一版，網站幾分鐘後才看得到（GitHub 的快取、launcher 的 Release 要 Actions 建）：30 分鐘內不算「還沒發佈」
@@ -925,10 +928,12 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             v["can_receive"], v["receive_blocked"] = False, True
             v["receive_note"] = (f"這一版上次在這台電腦沒收成（{v['receive_fail']['why']['title']}）：再收也會一樣，"
                                  "按「複製給那個對話」請它修好、推新的一版")
+        elif v.get("can_receive") and fail_key == "pc_busy" and not v["receive_note"]:      # v0.55.0：不是程式的問題，按鈕照樣能按
+            v["receive_note"] = "電腦忙，等一下再收一次"
         v["pending_since"] = self.pending_since(aid, v["pending"]) if v["pending"] else None
         if self.present:                     # 展示模式（v0.26.0）：卡片上不出現擁有者的東西
             v.update(owner=None, pending=None, queued=None, receive_fail=None, pending_since=None,
-                     receive_busy="", receive_last="", can_receive=False)
+                     receive_busy="", receive_last="", can_receive=False, rules_only=False)
         return v
 
     FAIL_BLOCKS = ("tests", "tests_local", "version", "diverged", "changed", "missing", "cloud_fail")

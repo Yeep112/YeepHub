@@ -4,6 +4,7 @@
 
 檢查的內容在 yeep-core 的 `prepush`（每個 Yeep 軟體都一樣）：版本號（release.json）要比 GitHub 上 main 的新
 （收過的版號不再推）、要接在 GitHub 上最新的 pending 和 main 後面。只讀 git，不改任何東西。
+v0.55.0：最後順便看私人 repo（tallomi-dev、yeep-core）的隱私規則是不是最新的（雲端讀不到它們）；只提醒，不擋。
 """
 from __future__ import annotations
 
@@ -22,4 +23,7 @@ def check(root=ROOT, fetch=True, log=print):
 
 
 if __name__ == "__main__":
-    sys.exit(_P.main(ROOT))
+    code = _P.main(ROOT)
+    from tools import privacy_rule
+    privacy_rule.main(["--private"])
+    sys.exit(code)

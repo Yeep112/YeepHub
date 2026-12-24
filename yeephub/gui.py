@@ -554,7 +554,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             if not (c.v and has_pending(c.v)):
                 continue
             if c.v.get("can_receive"):
-                ok += 1
+                ok += not c.v.get("rules_only")          # 只改規則的可以晚點收：不算在數字裡（v0.55.0）
             elif (c.v.get("pending") or {}).get("ci_state") != "running" and not c.v.get("receive_busy"):
                 fix += 1
         return ok, fix

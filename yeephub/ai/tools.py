@@ -10,6 +10,7 @@
 """
 import json
 import time
+from .. import sources
 
 
 class ToolError(Exception):
@@ -81,7 +82,7 @@ def app_state(win, app, detail=False):
         out["owner_dev_folder"] = True
         out["pending"] = None if not pend or pend.get("same_as_main") else {
             "version": pend.get("version"), "cloud_tests": pend.get("ci_state"), "cloud_tests_text": pend.get("ci_text"),
-            "can_receive": bool(v.get("can_receive")), "note": v.get("receive_note") or "",
+            "can_receive": bool(v.get("can_receive")), "note": v.get("receive_note") or (sources.QUIET_TEXT if v.get("rules_only") else ""),
             "worklog": pend.get("worklog")}
         if card is not None:
             out["receive_button"] = bool(card.receive_btn is not None and not card.receive_btn.instate(["disabled"]))
@@ -227,6 +228,8 @@ def t_pending_summary(ctx, args):
             if len(r["stack"]) > 1:
                 line += f"（疊了 {len(r['stack'])} 版，從 v{r['stack'][0]}）"
             line += f"　雲端 {r['ci']} {r['ci_text']}　" + ("可以收" if r["can_receive"] else f"不能收：{r['why_not']}")
+            if r["quiet"]:
+                line += f"（{sources.QUIET_TEXT}）"
             if r["last_failed"]:
                 line += f"　上次沒發佈：{r['last_failed']}"
             out.append(line)

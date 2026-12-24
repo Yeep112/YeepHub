@@ -53,6 +53,44 @@ class PrivacyRuleTest(unittest.TestCase):
             add_app.main([folder], root=root, out=said.append)
             self.assertNotIn("privacy_rule.py", "\n".join(said))
 
+    def test_github_and_private_repos_are_reminded_not_blocked(self):
+        from tests.helpers import FakeNet
+        rule = P.block()
+        good, old = "# x\n\n" + rule, "# x\n\n" + rule.replace("再三確認", "問一下")
+        apps = [{"name": n, "repo": "Y/" + n} for n in ("甲", "乙", "丙", "丁")] + [{"name": "Tallomi", "repo": "Y/t"}]
+        net = FakeNet(refs={"Y/甲": {"main": "m"}, "Y/乙": {"main": "m", "pending": "p"}, "Y/丙": {"main": "m"}, "Y/丁": {"main": "m"}},
+                      raw={("Y/甲", "m", "CLAUDE.md"): good.replace("\n", "\r\n").encode(),
+                           ("Y/甲", "m", "AGENTS.md"): ("- 重點\n" + P.SHORT + "\n").encode(),
+                           ("Y/乙", "m", "CLAUDE.md"): good.encode(), ("Y/乙", "p", "CLAUDE.md"): old.encode(),
+                           ("Y/丙", "m", "CLAUDE.md"): "# 沒有".encode()})
+        found = dict(P.check_github(apps, net, rule, lambda s: None))
+        self.assertEqual(set(found), {"乙", "丙", "丁"})               # 甲是最新的；Tallomi 是私人的，這裡不看
+        self.assertIn("被改過", found["乙"])                            # 有待收的就看待收的
+        self.assertIn("沒有隱私規則", found["丙"])
+        self.assertEqual(P.check_github(apps, FakeNet(offline=True), rule, lambda s: None), [])     # 沒網路：不亂說
+        said = []
+        self.assertEqual(P.main(["--github"], out=said.append, net=FakeNet()), 0)       # 全部漏了也不擋
+        self.assertTrue(any("提醒" in x or "::warning" in x for x in said))
+
+    def test_private_reads_github_branch(self):
+        import subprocess
+        from yeephub import fsutil
+        with tempdir() as d:
+            folder = os.path.join(d, "yeep-core")
+            os.makedirs(folder)
+            git = lambda *a: subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.invalid"] + list(a),
+                                            check=True, capture_output=True)
+            git("init", "-q")
+            write(os.path.join(folder, "CLAUDE.md"), "# 沒有\n")
+            git("add", "."), git("commit", "-qm", "x"), git("update-ref", "refs/remotes/origin/main", "HEAD")
+            write(os.path.join(folder, "CLAUDE.md"), P.block())                 # 只改了這裡、還沒推：不算
+            said = []
+            self.assertEqual([n for n, _w in P.check_private(d, P.block(), said.append, fetch=False)], ["yeep-core"])
+            self.assertTrue(any("沒有 tallomi-dev 資料夾" in x for x in said))
+            git("commit", "-qam", "y"), git("update-ref", "refs/remotes/origin/main", "HEAD")
+            self.assertEqual(P.check_private(d, P.block(), said.append, fetch=False), [])
+            fsutil.rmtree(folder)
+
 
 if __name__ == "__main__":
     unittest.main()

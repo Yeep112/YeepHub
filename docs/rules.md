@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（94 條，照主題分節）
+# Yeep Hub 的規則：完整版（95 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -385,6 +385,13 @@
 87. **測試的視窗在 Windows 開在看不見的桌面**（v0.49.0，`tests/hidden_desktop.py`）：使用者收更新時常在用電腦。視窗一定要由主執行緒開；要截圖（`YEEPHUB_SHOTS`）或 `YEEPHUB_TEST_HIDDEN=0` 才開在畫面上。
     雲端「Windows Python 3.9」用看不見的桌面，「Windows」開在畫面上，兩種都要過。不要改成好幾組同時跑（v0.47.0 試過，Windows 上反而慢一倍）。
 88. **換免安裝版的 Python 或套件**（v0.49.0）：`bundled.SET` 改成 `make_portable.set_id()`（測試會擋），舊的免安裝版才會提醒使用者重新下載。`bundled.FIRST` 是 v0.46.0 的那一組，不要改。
+95. **只改規則的版本、電腦太忙、隱私規則的檢查**（v0.55.0，使用者 2026-12-24）：
+    - 只改規則、功能沒變的版本：那個 repo 的 worklog 標題寫「（只改規則）」（`## v1.2.3（日期）— 重點（只改規則）｜狀態：…`）。還沒發佈的**每一版**都寫了才算（`sources.rules_only`）；
+      之後在同一版加了程式，要把標題的字拿掉。`tools/check_receive.py` 會看改到的檔案，不只規則和版本號就說出來。
+      畫面：`v["rules_only"]`；會催人的地方（今天那一列、數字、通知、預設打勾）用 `wants_receive`，能不能收、篩選照舊用 `has_pending`。
+    - `receivelog.pc_busy`：沒過的**全部**是量速度的項目，而且軟體自己印了「電腦這次比平常慢 N 倍」（N ≥ 1.5）才算電腦忙；其他照舊當成測試沒過。`pc_busy` 不能放進 `FAIL_BLOCKS`。
+      別的軟體要用得到，收更新沒過時照這個寫法印：`✗ 1 / 6 項沒有通過：介面流暢度` 和 `電腦這次比平常慢 5.4 倍`。
+    - 隱私規則：雲端測試跑 `tools/privacy_rule.py --github`（公開的），`tools/prepush.py` 最後跑 `--private`（tallomi-dev、yeep-core），`check_receive.py` 也會說。只提醒、不擋發佈；看到就去補。
 90. **收更新在使用者電腦上只跑輕量測試**（v0.51.0 先把排版測試變輕，v0.52.0 整套；`tests/light.py`）：`tools/receive.py` 設 `YEEPHUB_TEST_LIGHT=1`；雲端（`CI`）永遠全部跑，
     **這一關不能拿掉也不能跟著變輕**（少測的都靠它），所以 `tools/receive.py` 第 2 步「雲端全部通過才往下」不能放寬。
     - 不開視窗的測試一個都不能少（`test_light.py` 檢查）；開視窗的要在使用者電腦上跑就加進 `KEEP`。跟 Windows 桌面、路徑、git 有關的新測試盡量寫成不開視窗的，才會在使用者電腦上跑到。
