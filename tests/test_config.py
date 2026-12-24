@@ -105,7 +105,8 @@ class ConfigTest(unittest.TestCase):
                 self.assertEqual(head[:8], b"\x89PNG\r\n\x1a\n", rel)        # tk 讀得了 PNG，讀不了 jpg
                 w, h = struct.unpack(">II", head[16:24])
                 self.assertTrue(w <= size[0] and h <= size[1], f"{rel}: {w}×{h}")
-
+                if key == "screenshot":                                      # 拍到空白頁的圖只有幾百位元組（v0.51.0 差點放上去）
+                    self.assertGreater(os.path.getsize(path), 6_000, f"{rel} 太小：是不是拍到空白？")
 
     def test_hd_screenshots_match_sizes_json(self):
         """高解析度截圖（v0.8.0）：docs/shots/sizes.json 列的檔都在、尺寸對、不會太大；沒列的不能偷放。"""
@@ -129,6 +130,7 @@ class ConfigTest(unittest.TestCase):
                     p = os.path.join(shots, name)
                     self.assertTrue(os.path.isfile(p), name)
                     self.assertLessEqual(os.path.getsize(p), limits[(w, ext)], name)
+                    self.assertGreater(os.path.getsize(p), 3_000, f"{name} 太小：是不是拍到空白？")
                     with open(p, "rb") as f:
                         head = f.read(32)
                     size = shots_from_log.webp_size(head) if ext == ".webp" else struct.unpack(">II", head[16:24])

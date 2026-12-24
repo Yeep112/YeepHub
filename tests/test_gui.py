@@ -1,6 +1,8 @@
 """畫面測試：要有螢幕（Windows / Mac 本來就有；Linux 用 xvfb-run）。沒有螢幕就略過。"""
 import os
+import sys
 import unittest
+from unittest import mock
 
 try:
     import tkinter as tk
@@ -17,8 +19,39 @@ class GuiTest(unittest.TestCase):
     def test_layout_selftest(self):
         from yeephub import gui
         shots = os.environ.get("YEEPHUB_SHOTS")
-        problems = gui.selftest(shots)
+        # 使用者電腦（Windows、不是雲端）收更新時測少一點：全部的組合在他的電腦要 16 分鐘（使用者 2026-12-24 看過這個提案回「好 繼續」）。
+        # 雲端一定測全部，沒全過就收不了；YEEPHUB_FULL_LAYOUT=1 或 python YeepHub.pyw --selftest 也測全部。
+        light = sys.platform.startswith("win") and not os.environ.get("CI") and not os.environ.get("YEEPHUB_FULL_LAYOUT")
+        problems = gui.selftest(shots, light=light)
         self.assertEqual(problems, [], "\n".join(problems))
+
+    def test_light_layout_selftest_still_finds_problems(self):
+        """收更新用的那一種：跑得起來、這台螢幕的縮放、真的還會抓到被切掉的東西。"""
+        from yeephub import gui
+        seen = []
+
+        def check(root, win, where, problems):
+            seen.append(where)
+            problems.append("被切掉")
+        with mock.patch.object(gui, "screen_scale", return_value=1.25), mock.patch.object(gui, "check_window", check):
+            problems = gui.selftest(light=True)
+        self.assertEqual(len(problems), 3, problems)
+        self.assertEqual([("125%" in w) for w in seen], [True] * 3, seen)
+        self.assertIn(gui.screen_scale(), (1.0, 1.25, 1.5))
+
+    def test_only_the_harmless_tk_gc_message_is_hidden(self):
+        from types import SimpleNamespace as NS
+        from tests import quiet_tk_gc
+        shown = []
+        def go(exc, obj):
+            quiet_tk_gc(NS(exc_value=exc, object=obj), _orig=shown.append)
+        loop = RuntimeError("main thread is not in main loop")
+        go(loop, tk.Image.__del__)
+        go(loop, tk.Variable.__del__)
+        self.assertEqual(shown, [])
+        go(loop, print)                                       # 別的地方丟出同一句：照印
+        go(ValueError("壞了"), tk.Image.__del__)
+        self.assertEqual(len(shown), 2)
 
     def test_cursor_goes_to_end_on_focus(self):
         from yeephub import textfix

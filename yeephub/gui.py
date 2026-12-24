@@ -2051,12 +2051,30 @@ def main(argv=None, hub=None):
     return 0
 
 
-def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
+def screen_scale():
+    """這台電腦的縮放（Windows 登錄檔的 AppliedDPI）→ 自我測試有的那幾種裡最接近的一個。讀不到就是 1.0。"""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop\WindowMetrics") as k:
+            dpi = int(winreg.QueryValueEx(k, "AppliedDPI")[0])
+    except (ImportError, OSError, ValueError, TypeError):
+        dpi = 96
+    return min((1.0, 1.25, 1.5), key=lambda s: abs(s - dpi / 96))
+
+
+def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40, light=False):
+    """排版自我測試。light（v0.51.0）：使用者電腦收更新時只測這台螢幕的縮放、一種大小；全部的組合由雲端測。"""
     from . import demo
     problems = []
+    sizes, many_scales, many_kinds, many_sizes = SIZES, (1.0, 1.5), (False, True, "list"), ((560, 420), (1366, 768), (1920, 1040))
+    if light:
+        scales = many_scales = (screen_scale(),)
+        sizes, many_kinds, many_sizes = SIZES[1:2], (False,), ((1366, 768),)
     styles = {1.0: (("light", False), ("dark", True), ("anime", False), ("korean", True)),
               1.25: (("light", False), ("dark", True), ("anime", True)),
               1.5: (("light", False), ("dark", True), ("korean", False))}
+    if light:
+        styles = {scales[0]: (("light", False),)}
     for owner_mode in (True, False):
         hub, root_dir = demo.make(owner_mode=owner_mode)
         gif = demo.demo_gif(os.path.join(root_dir, "pics", "demo.gif"))
@@ -2110,7 +2128,7 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                                 hub.queue_receive(first.app["id"], "9.9.9")
                                 hub.last_offline = False
                                 win.check_queue()
-                        for w, h in SIZES:
+                        for w, h in sizes:
                             root.geometry(f"{w}x{h}")
                             _pump(root)
                             where = (f"{'擁有者' if owner_mode else '使用者'} {theme}{' 精簡' if compact else ''} "
@@ -2253,8 +2271,8 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
     if many:
         hub, root_dir = demo.make(owner_mode=True, extra=many)
         try:
-            for scale in (1.0, 1.5):
-                for compact in (False, True, "list"):           # 卡片、精簡、列表（v0.15.0）三種排法
+            for scale in many_scales:
+                for compact in many_kinds:           # 卡片、精簡、列表（v0.15.0）三種排法
                     root, win = tk.Tk(), None
                     try:
                         root.tk.call("tk", "scaling", scale * 96 / 72)
@@ -2270,7 +2288,7 @@ def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40):
                             for aid in [a["id"] for a in hub.apps()][6:8]:
                                 hub.add_to_set("記帳", aid)
                         win = HubWindow(root, hub)
-                        for w, h in ((560, 420), (1366, 768), (1920, 1040)):
+                        for w, h in many_sizes:
                             root.geometry(f"{w}x{h}")
                             _pump(root, 6)
                             kind = "列表" if compact == "list" else "精簡" if compact else "卡片"

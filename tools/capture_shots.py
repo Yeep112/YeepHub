@@ -192,7 +192,7 @@ def magpie():
 
 
 def daybook():
-    """現在卡片上的那張（v0.47.0）是示範的樣品頁（docs/index.html?demo#/tag/A012，1280×800），在 Claude 的環境拍：雲端 Windows 沒有好看的中文字型。
+    """現在卡片上的那張（v0.51.0）是示範的今天頁（docs/index.html?demo，1280×800、1.5 倍、藏掉示範的提示列），在 Claude 的環境拍：雲端 Windows 沒有好看的中文字型。
     Daybook 自己帶假資料（python -m daybook --demo-data，全部是編的）：寫進暫存 → 照平常開起來（不開視窗）→ 拍電腦和手機兩種寬度。"""
     d = clone("Yeep112/Daybook")
     home = os.path.join(WORK, "daybook_home")
