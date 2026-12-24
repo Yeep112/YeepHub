@@ -3,6 +3,10 @@
 操作類的工具只做「按 Yeep Hub 上同一個按鈕」：按鈕現在不能按（灰色）就不做，並說明原因。
 收更新（receive_update）跟你按「收更新」一模一樣：先跳確認視窗，確定後開收更新視窗，
 發佈前還要你在那個視窗按 Y。AI 沒辦法替你按確定、也沒辦法替你按 Y。
+
+隱私（v0.54.0，使用者 2026-12-24「務必守住我的隱私」）：只給版本和更新狀態。
+卡片上的數字和文字（本月結餘、最近一筆、進行中的樣品…）、什麼時候打開過哪個軟體、這週用了幾次、
+軟體之間傳的內容、開得起來時的輸出，都不給 AI。使用者自己在畫面上看到的不變。tests/test_ai_privacy.py 會擋。
 """
 import json
 import time
@@ -41,9 +45,14 @@ def _find(ctx, args):
     raise ToolError(f"找不到「{key}」。有的軟體：{ids}")
 
 
+PRIVATE = "這是使用者的使用紀錄，不給 AI 看（Yeep Hub 只給版本和更新狀態）。需要的話請使用者自己看畫面、貼給你。"
+SHOW_EVENTS = ("update", "rollback", "receive", "openfail", "local_updates", "clean")      # 動態裡 AI 看得到的：只有更新和收更新；新的種類預設看不到
+
+
 def _card_text(card):
     try:
-        return card.msg.cget("text") or ""
+        text = card.msg.cget("text") or ""
+        return "" if text.startswith("啟動參數") else text          # 啟動參數可能是使用者的檔名
     except Exception:  # noqa: BLE001
         return ""
 
@@ -60,16 +69,11 @@ def app_state(win, app, detail=False):
            "latest_version": pub.get("version"), "latest_date": pub.get("date") or None,
            "update_available": bool(v.get("update")), "skipped_version": v.get("skipped"),
            "paused_until": _when(v.get("paused_until")) if v.get("paused_until") else None,
-           "last_opened": _when(hub.last_opened(app["id"])) if hub.last_opened(app["id"]) else None,
            "checked_at": _when(v.get("checked_at")),
            "busy": bool(card is not None and card.busy),
            "activity": (card.activity if card is not None else None) or None,
            "card_message": _card_text(card) if card is not None else "",
            "added_by_user": bool(app.get("local"))}
-    data = v.get("data")
-    if data:
-        out["card_data"] = {"items": [{"label": a, "value": b} for a, b, _t in data["items"]], "line": data.get("line"),
-                            "updated": _when(data.get("updated")), "stale": data.get("stale")}
     if card is not None:
         out["open_button"] = bool(card.open_btn is not None and not card.open_btn.instate(["disabled"]))
     if v.get("owner"):
@@ -120,9 +124,8 @@ def state(win):
     hub = win.hub
     from .. import __version__
     return {"hub": hub.name, "version": __version__,
-            "owner_computer": bool(hub.ai_owner), "status_line": _safe(lambda: win.status.cget("text")),
-            "focus_mode": _safe(lambda: win.focus_text()) or None,
-            "this_week": _safe(hub.weekly_text) or None,
+            "owner_computer": bool(hub.ai_owner), 
+            "privacy": "卡片上的個人數字、打開紀錄不給 AI；要看請使用者自己貼。",
             "apps": [app_state(win, a) for a in hub.apps()]}
 
 
@@ -250,6 +253,8 @@ def t_open_log(ctx, args):
 
     def go():
         app = _find(ctx, args)
+        if not ctx.hub.open_failed(app["id"]):                       # 開得起來時的輸出可能有檔名、內容：不給
+            return f"{app['name']} 上次有正常打開，沒有錯誤要看。" + PRIVATE
         path = ctx.hub.log_path(app["id"], new=False)
         n = max(5, min(200, int(args.get("lines") or 40)))
         text = procs.tail(path, n)
@@ -272,13 +277,13 @@ def t_activity(ctx, args):
         aid = _find(ctx, args)["id"] if args.get("app_id") else None
         n = max(5, min(100, int(args.get("limit") or 30)))
         rows = []
-        for e in ctx.hub.events(aid)[:n]:
+        for e in ctx.hub.events(aid, kinds=SHOW_EVENTS)[:n]:
             try:
                 name = ctx.hub.app(e["app"])["name"] if e.get("app") else None
             except KeyError:
                 name = e.get("app")
             rows.append({"at": _when(e.get("t")), "app": name, "what": e.get("text"), "kind": e.get("kind")})
-        return rows or "還沒有動態。"
+        return rows or "還沒有更新、收更新的動態。（打開了什麼、什麼時候打開：" + PRIVATE + "）"
     return _text(ctx.main(go))
 
 
@@ -334,8 +339,8 @@ APP_ID = {"app_id": {"type": "string", "description": "軟體的 id（例如 mag
 
 TOOLS = {
     "get_state": {"perm": "read", "run": t_get_state, "schema": _schema(),
-                  "desc": "Yeep Hub 目前的畫面：每個軟體裝了哪一版、最新版、有沒有更新、正在做什麼、卡片上的訊息；"
-                          "擁有者的電腦上還有 Claude 準備好、還沒收的版本和雲端測試結果。"},
+                  "desc": "Yeep Hub 目前的畫面：每個軟體裝了哪一版、最新版、有沒有更新、更新到哪一步；"
+                          "擁有者的電腦上還有 Claude 準備好、還沒收的版本和雲端測試結果。不含卡片上的個人數字和使用紀錄。"},
     "get_connection": {"perm": "read", "run": t_connection, "schema": _schema(),
                        "desc": "連線狀態：Yeep Hub 開著沒、版本、AI 連線開著沒、視窗是不是藏在背景，以及相關設定"
                                "（AI 連線有沒有跟著 Yeep Hub 一起開、開機自動啟動、收更新在不在背景跑）。只看，不能改設定。"},
@@ -351,13 +356,13 @@ TOOLS = {
     "get_open_log": {"perm": "read", "run": t_open_log,
                      "schema": _schema(dict(APP_ID, lines={"type": "integer", "description": "最後幾行（預設 40）"}),
                                        ["app_id"]),
-                     "desc": "一個軟體上次從 Yeep Hub 打開時的輸出紀錄最後幾行（打不開時看錯誤訊息）。"},
+                     "desc": "一個軟體上次沒有開起來時的輸出紀錄最後幾行（看錯誤訊息；有正常打開就不給）。"},
     "get_health": {"perm": "read", "run": t_health, "schema": _schema(),
                    "desc": "體檢：每個軟體現在有沒有要注意的地方（資料夾不見、找不到啟動檔、上次沒開起來、磁碟快滿、yeep.json 寫錯）。"},
     "get_activity": {"perm": "read", "run": t_activity,
                      "schema": _schema({"app_id": dict(APP_ID["app_id"], description="只看這個軟體（可以不填）"),
                                         "limit": {"type": "integer", "description": "幾筆（預設 30）"}}),
-                     "desc": "動態：最近打開、更新、還原、收更新、整理空間、加軟體的紀錄（新的在前）。"},
+                     "desc": "動態：最近更新、還原、收更新、沒開起來、整理空間的紀錄（新的在前；不含使用者打開了什麼）。"},
     "check_updates": {"perm": "read", "run": t_check_updates, "schema": _schema(),
                       "desc": "按「檢查更新」，到 GitHub 看各軟體有沒有新版（不會下載、不會安裝）。"},
     "open_app": {"perm": "write", "run": t_open_app, "schema": _schema(APP_ID, ["app_id"]),

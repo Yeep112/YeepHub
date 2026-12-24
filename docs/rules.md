@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（92 條，照主題分節）
+# Yeep Hub 的規則：完整版（93 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -352,6 +352,10 @@
     開著就請使用者先完全結束；只動 `mcpServers` 裡 `yeep-hub` 那一項、留 .bak、寫完再讀確認；Store 版的位置也寫。加過一次（或打開時看到設定裡有）就記
     `ui.ai_desktop_added`，之後打開 Yeep Hub 發現被蓋掉 → 上面提醒（`check_desktop_config`，只讀一個小檔）。測試一律用 `YEEP_CLAUDE_CONFIG` 指到暫存。
     AI 連線視窗寫 Claude 最後一次連進來（`Bridge.last_seen`）。
+93. **AI 只看得到版本和更新狀態**（v0.54.0，使用者 2026-12-24：「不給卡片上的個人數字，只留版本和更新狀態」「務必守住我的隱私」）：
+    `get_state`／`get_app` 不給卡片的數字和「最近一筆」、上次打開的時間、這週用了幾次、專注的軟體；`get_activity` 只有 `SHOW_EVENTS` 的種類（新的種類預設看不到）；
+    `get_open_log` 只有上次沒開起來才給。畫面上的卡片不變。加新欄位、新工具：先想是不是個人的東西，再加進 `tests/test_ai_privacy.py` 的清單；那個測試不能放寬。
+    Claude 也不要用別的方法去看（讀 `%LOCALAPPDATA%\Yeep\status`、帳本、Daybook 的資料）；轉給 LowTempAnalysis、Magic Tool 的工具只在使用者請它看量測資料時才用。
 59. **AI 連線連不上時**（v0.15.0）：`mcp_server.hub_status` 用 `instance.json` 分「off／no_ai」；`offline_call`：`tools.OFFLINE_OK` 裡只看的工具用 `_offline_hub()`（`store.save` 換成空的、`marks=False`，**不存檔、不連網**）
     讀上次存的資料回答，前面一定註明不是即時的；會改東西的、要連網的不做。`instance` 的 `ai_ask` 只叫 `HubWindow.ai_asked`（上面一行提醒＋通知，十分鐘最多一次）：
     **AI 不能自己把 AI 連線打開**，一定是使用者按。`get_connection` 只看（含 `ai_auto`、開機啟動等設定），不要加能改設定的工具（第 18 條）。

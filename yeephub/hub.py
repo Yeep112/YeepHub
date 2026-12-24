@@ -550,6 +550,10 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
     # 體檢：捷徑是不是指到現在的資料夾（v0.8.0；只讀 .lnk，不改）
     shortcut_places = None        # 測試用：[(說明, 資料夾)]
 
+    def open_failed(self, app_id):
+        """上次從這裡打開時一打開就結束了（AI 連線只有這時候才看得到輸出紀錄，v0.54.0）。"""
+        return self.store.section("opens").get(app_id, {}).get("fail") is not None
+
     def mark_open_failed(self, app_id, code):
         rec = self.store.section("opens").setdefault(app_id, {"n": 0})
         rec["fail"] = code

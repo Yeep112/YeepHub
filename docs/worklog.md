@@ -10,6 +10,16 @@
 
 ---
 
+## v0.54.0（2026-12-24）— AI 連線只給版本和更新狀態｜狀態：已推 pending
+
+使用者 20:37：「把 yeephub 那邊 AI 連線改成不給卡片上的個人數字，只留版本和更新狀態。你自己在畫面上看到的卡片不變」「務必守住我的隱私」。
+- 起因：Claude 查「哪些可以收」時，`get_state` 的回答裡夾著 Tallomi 卡片的本月結餘和最近一筆的時間。
+- `yeephub/ai/tools.py`：拿掉 `card_data`、`last_opened`、`this_week`、`focus_mode`、`status_line`；動態只給更新類的；開啟紀錄只有沒開起來時才給；卡片上的「啟動參數」不給。Yeep Hub 沒開時（離線讀）也一樣。
+- `tests/test_ai_privacy.py`（新）：把記號放進每個可能露出來的地方，每個只看的工具都叫一次；`get_state` 的欄位用清單比對，多一個就擋。
+- 沒有動：轉給 LowTempAnalysis、Magic Tool 的只看工具（要請 Claude 看量測資料時會用到）；規則寫明沒有請就不要用。
+- 其他檔案：`hub.py`（`open_failed`）、`CLAUDE.md` 第 24 條、`docs/rules.md` 第 93 條。
+- 還沒收之前，舊版的 Yeep Hub 還是會給：各對話在使用者收 v0.54.0 之前不要叫 `get_state`／`get_app`，用 `get_pending_summary`、`get_receive_log`。
+
 ## v0.53.0（2026-12-24）— 介紹改成白話、「打開中…」、問一次自動更新、舊測試檔搬完｜狀態：已推 pending
 
 使用者 19:05 貼回上一輪清單 7 項。
