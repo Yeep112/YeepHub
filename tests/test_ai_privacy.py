@@ -16,6 +16,7 @@ READ = sorted(n for n, t in TL.TOOLS.items() if t["perm"] == "read" and n != "ch
 class PrivacyTest(unittest.TestCase):
     def setUp(self):
         self.hub, d = demo.make(owner_mode=True)
+        self.d = d
         self.addCleanup(demo.cleanup, d)
         hub, real = self.hub, self.hub.view
 
@@ -46,6 +47,62 @@ class PrivacyTest(unittest.TestCase):
             with self.subTest(name=name):
                 got = self.text(name, **args)
                 self.assertEqual([s for s in SECRET if s in got], [], got[:400])
+
+    WHO = ("C:\\Users\\王小明\\AppData\\Local\\MagicTool\\logs\\receive.log", "wang.xiaoming@example.com", "D:\\論文\\祕密計畫\\x.py")
+
+    def test_no_read_tool_shows_paths_or_who_this_is(self):
+        """v0.59.0：收更新紀錄、錯誤訊息、體檢裡的路徑有 Windows 使用者名稱。每個工具都叫一次，加新工具會自動一起測。"""
+        line = f"存在 {self.WHO[0]}，寄給 {self.WHO[1]}；File \"{self.WHO[2]}\", line 3"
+        hub = self.hub
+        hub.log_event("receive", "tallomi", line)
+        hub.mark_open_failed("tallomi", 1)
+        with open(hub.log_path("tallomi", new=False), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        hub.store.section("receive_log")
+        rows = [{"app": "tallomi", "version": "1.1.1", "at": 1000.0, "done": False, "tail": [line], "why": {"title": line, "next": line}}]
+        issue = {"app": "tallomi", "name": "Tallomi", "level": "bad", "text": line}
+        with mock.patch.object(hub, "receive_log", return_value=rows), mock.patch.object(hub, "receive_tail", return_value=[line]), \
+                mock.patch.object(hub, "health", return_value=[issue]):
+            seen = 0
+            for name in READ:
+                args = {"app_id": "tallomi"} if "app_id" in (TL.TOOLS[name]["schema"].get("required") or []) else {}
+                with self.subTest(name=name):
+                    got = self.text(name, **args)
+                    for bad in ("王小明", "xiaoming", "祕密計畫", "論文", "AppData", "C:\\\\", "D:\\\\", self.d):
+                        self.assertNotIn(bad, got, got[:600])
+                    seen += "receive.log" in got
+            self.assertGreaterEqual(seen, 4)                 # 檔名還在：看得出是哪個檔
+
+    def test_errors_are_cleaned_too(self):
+        from yeephub.ai.bridge import Bridge
+
+        def boom(ctx, args):
+            raise OSError(2, "No such file", self.WHO[0])
+        b = Bridge(None, lambda fn, timeout=None: fn())
+        with mock.patch.dict(TL.TOOLS, {"boom": {"perm": "read", "run": boom, "schema": {}, "desc": ""}}):
+            got = b.handle({"op": "call", "tool": "boom"})
+        self.assertFalse(got["ok"])
+        self.assertNotIn("王小明", got["error"])
+        self.assertIn("receive.log", got["error"])
+
+    def test_only_recent_notes_unless_asked(self):
+        """v0.59.0：以前一次給十版的更新說明。"""
+        hist = [[f"0.{i}.0", "2026-12-01", [f"第 {i} 版的說明 {k}" for k in range(20)]] for i in range(30, 0, -1)]
+        view = self.hub.view
+
+        def more(app):
+            v = view(app)
+            v["published"] = dict(v.get("published") or {}, history=hist, notes=["新"] * 3)
+            return v
+        with mock.patch.object(self.hub, "view", side_effect=more):
+            one = json.loads(json.loads(self.text("get_app", app_id="magictool"))[0]["text"])
+            six = json.loads(json.loads(self.text("get_app", app_id="magictool", history=6))[0]["text"])
+            bad = json.loads(json.loads(self.text("get_app", app_id="magictool", history="很多"))[0]["text"])
+        self.assertEqual([h[0] for h in one["history"]], ["0.30.0"])
+        self.assertEqual(len(one["history"][0][2]), TL.NOTES_MAX + 1)
+        self.assertEqual(one["older_versions"][0], "0.29.0")
+        self.assertEqual(len(six["history"]), 6)
+        self.assertEqual(len(bad["history"]), 1)
 
     def test_state_only_has_known_keys(self):
         """新欄位預設不給：要加先想清楚是不是個人的東西，再加進這裡。"""

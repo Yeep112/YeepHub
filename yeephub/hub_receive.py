@@ -7,7 +7,7 @@ import os
 import re
 import sys
 import time
-from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
+from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, scrub, sources, status
 from .yeep_core import receivemark as RM
 from . import receivelog as RL
 from .hub_util import *  # noqa: F401,F403
@@ -153,7 +153,7 @@ class ReceiveOps:
         m = re.match(r"v([^：\s]+)：", text)
         if state != "ready" or not m:
             return state, text
-        fail = self.receive_fail(app["id"], {"version": m.group(1)})
+        fail = self.receive_fail(app["id"], {"version": m.group(1), "ci_state": "success"})      # ready＝雲端過了
         if not fail or (fail.get("why") or {}).get("key") not in self.FAIL_BLOCKS:
             return state, text
         return "bad", f"{text}\n但是這台電腦：這一版上次沒收成（{RL.describe(fail['why'])}）"
@@ -246,7 +246,13 @@ class ReceiveOps:
 
     def receive_fail(self, app_id, pending=None):
         """上次收更新沒發佈、而且待收的還是同一版 → {at, when, version, why, tail_lines}；不然 None。
-        why：receivelog.diagnose 的結果（舊紀錄沒有 → 重新從存下來的最後幾行判斷）。"""
+        why：receivelog.diagnose 的結果（舊紀錄沒有 → 重新從存下來的最後幾行判斷）。
+        那次是雲端測試沒過／沒跑完、現在雲端已經過了 → None（v0.59.0）：Claude 修好後用同一個版本號重推，舊的原因不算了。"""
+        fail = self._receive_fail(app_id, pending)
+        key = ((fail or {}).get("why") or {}).get("key")
+        return None if key in RL.PASSING and (pending or {}).get("ci_state") == "success" else fail
+
+    def _receive_fail(self, app_id, pending=None):
         it = self.last_receive(app_id)
         mark = self._folder_mark(app_id)
         if mark and float(mark.get("finished") or 0) > float((it or {}).get("at") or 0):
@@ -299,7 +305,7 @@ class ReceiveOps:
         if fail:
             tail = self.receive_tail(app_id)
             text += "\n\n" + RL.for_claude(app["name"], fail.get("version") or pend.get("version"), fail.get("why"), tail)
-        return text + "\n\n請修好之後推新的 pending（版本號往上加），並用 Yeep Hub 的 tools/check_receive.py 確認收得了。"
+        return scrub.text(text) + "\n\n請修好之後推新的 pending（版本號往上加），並用 Yeep Hub 的 tools/check_receive.py 確認收得了。"
 
     def _folder_mark(self, app_id):
         """開發資料夾的收更新紀錄裡「資料夾雙擊收完」的那一筆（沒有 → None）。"""

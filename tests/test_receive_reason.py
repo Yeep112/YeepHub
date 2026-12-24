@@ -40,6 +40,11 @@ class DiagnoseTest(unittest.TestCase):
         (["這台電腦沒有 pytest，不能先測試，所以不發佈。"], "missing"),
         (["Yeep Hub 正在收 Magic Tool v0.64.0（19:01 開始）：等它跑完再收"], "busy"),
         (["沒有待收的版本"], "nothing"),
+        (["雲端測試：沒有通過：Mac（其他台還在跑，不用等了）"], "cloud_fail"),
+        (["雲端測試（Windows + Mac + Linux）：沒有通過：Windows"], "cloud_fail"),
+        (["✗ 雲端測試沒有全部通過，這一版不發佈。"], "cloud_fail"),
+        (["→ 這一版一直沒有雲端測試紀錄（GitHub 可能還在排隊），所以不會發佈。"], "cloud_wait"),
+        (["→ 讀不到雲端測試結果，沒辦法確認 Windows 和 Mac 都通過，所以這次不發佈（資料夾沒有改變）。"], "network"),
         (["一些看不懂的字"], "unknown"),
         (["(console_tail: The handle is invalid.)"], "no_tail"),
         ([], "no_tail"),
@@ -53,6 +58,34 @@ class DiagnoseTest(unittest.TestCase):
             self.assertIn(why["action"], ("retry", "log", "wait", "claude"))
         self.assertIsNone(RL.diagnose(["1 failed"], published=True))    # 發佈了就沒有原因
         self.assertIn("：", RL.describe(RL.diagnose(["已取消"])))
+
+    WAITING = ["→ 雲端測試還沒跑完：每 30 秒查一次，跑完自動往下（最多等 15 分鐘）。",
+               "  23:59:42　還剩 Mac、Windows（快好了）　（已等 3 分鐘）"]
+
+    def test_what_it_said_last_wins(self):
+        """v0.59.0：等雲端是中途一定會印的話；最後說的才是真的原因。照 2026-12-25 00:04 Magic Tool 的紀錄寫的。"""
+        end = ["→ 沒有通過，所以不會發佈。詳細：https://github.com/x/y/actions（把這段訊息貼給 Claude 就可以修正）", "請按任意鍵繼續 . . ."]
+        for last, key in ((["雲端測試：沒有通過：Mac（其他台還在跑，不用等了）"] + end, "cloud_fail"),
+                          (["雲端測試：全部通過", "FAILED tests/test_x.py::test_a", "1 failed, 300 passed"], "tests"),
+                          (["已取消，沒有改任何檔案。"], "cancel"),
+                          (["→ 等了 15 分鐘雲端測試還沒跑完（還剩 Mac），這次先不發佈（資料夾沒有改變）。"], "cloud_wait")):
+            self.assertEqual(RL.diagnose(self.WAITING + last)["key"], key, last)
+
+    def test_old_cloud_failure_is_dropped_once_the_cloud_is_green(self):
+        """修好後用同一個版本號重推、雲端過了：不能再說「沒通過」、也不能擋著不給收（Magic Tool v0.108.0 就是同一個號碼重推）。"""
+        from yeephub import demo
+        hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        aid = next(a["id"] for a in hub.apps() if hub.view(a).get("can_receive"))
+        pend = dict(hub.view(hub.app(aid))["pending"])
+        row = {"app": aid, "version": pend["version"], "at": 1000.0, "done": False, "still_pending": True}
+        for said in ("雲端測試：沒有通過：Mac", "雲端測試還沒跑完"):
+            hub.receive_log = lambda s=said: [dict(row, why=RL.diagnose([s]), tail=[s])]
+            self.assertIsNone(hub.receive_fail(aid, dict(pend, ci_state="success")))
+            self.assertIsNotNone(hub.receive_fail(aid, dict(pend, ci_state="failure")))
+            self.assertIsNotNone(hub.receive_fail(aid, dict(pend, ci_state="running")))
+        hub.receive_log = lambda: [dict(row, why=RL.diagnose(["1 failed"]), tail=["1 failed"])]
+        self.assertIsNotNone(hub.receive_fail(aid, dict(pend, ci_state="success")))          # 這台電腦的測試沒過：雲端過了也還是要修
 
     def test_read_tail_bom_crlf_and_limits(self):
         with tempdir() as d:

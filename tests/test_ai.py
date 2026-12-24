@@ -126,6 +126,7 @@ class BridgeTest(unittest.TestCase):
 
     def test_token_and_cleanup(self):
         b = self.bridge(True, perm="write")
+        self.assertEqual(b.httpd.server_address[0], "127.0.0.1")                # 別台電腦連不到
         code, res = post(self.d, {"op": "list"}, token="wrong")
         self.assertEqual(code, 403)
         self.assertEqual(oct(os.stat(os.path.join(self.d, "ai_bridge.json")).st_mode & 0o077) if os.name != "nt"

@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（98 條，照主題分節）
+# Yeep Hub 的規則：完整版（99 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -162,7 +162,7 @@
     `tell_news` 超過 3 個只寫數量；`start_receive` 對 no_cloud 多一段說明。
 
 77. **確定可以收才顯示能收**（v0.31.0，使用者 2026-12-22：「你要確定每個都可以收更新再顯示能收更新，不行就顯示原因或是紀錄讓我能到各個對話尋求改善」）：
-    `Hub.view`：同一版上次在這台電腦沒收成、原因在 `FAIL_BLOCKS`（tests、tests_local、version、diverged、changed、missing、cloud_fail）→
+    `Hub.view`：同一版上次在這台電腦沒收成、原因在 `FAIL_BLOCKS`（tests、tests_local、version、diverged、changed、missing、cloud_fail；cloud_fail、cloud_wait 在雲端過了以後就不算，v0.59.0）→
     `can_receive = False`、`receive_blocked = True`、`receive_note` 寫原因；連不上、取消這種再收就好的不擋。Claude 推了新的一版就恢復（`receive_fail` 比版本）。
     `Hub.ask_text(aid)`＋卡片「複製給那個對話」（`Card.ask_btn`／`on_copy_ask`；雲端還在跑的不顯示）；`HubWindow.ready_count()` → 標題列數字只算收得了的。
     `LogDialog`「還是再收一次」只在 `receive_blocked` 時出現。**新增「收不了」的情況時：`receive_note` 一定要有白話原因，`ask_text` 才貼得出去。**
@@ -364,6 +364,11 @@
     `get_state`／`get_app` 不給卡片的數字和「最近一筆」、上次打開的時間、這週用了幾次、專注的軟體；`get_activity` 只有 `SHOW_EVENTS` 的種類（新的種類預設看不到）；
     `get_open_log` 只有上次沒開起來才給。畫面上的卡片不變。加新欄位、新工具：先想是不是個人的東西，再加進 `tests/test_ai_privacy.py` 的清單；那個測試不能放寬。
     Claude 也不要用別的方法去看（讀 `%LOCALAPPDATA%\Yeep\status`、帳本、Daybook 的資料）；轉給 LowTempAnalysis、Magic Tool 的工具只在使用者請它看量測資料時才用。
+99. **給 AI 的文字先遮、資料出口要登記**（v0.59.0，使用者 2026-12-25「繼續整理」）：
+    - `scrub.py`：路徑只留最後一段，使用者名稱、電腦名稱、信箱換掉。AI 工具的回答一律走 `tools._text`（唯一的出口），錯誤訊息在 `bridge.handle`、`mcp_server.handle` 遮；
+      「複製給 Claude」（`receivelog.for_claude`、`ask_text`）、匯出動態（`report_text`）也遮。存在這台電腦的紀錄、使用者自己看的畫面不變。轉給別的軟體的工具不遮（那邊要用路徑）。
+    - `get_app` 預設只給這版＋上一版的說明（`HISTORY`、`NOTES_MAX`），更舊的列版本號，加 `history` 才給。
+    - `docs/隱私.md`：「擋得住的」每一列要有自動測試（`tests/test_privacy_doc.py`）；會連網的檔案、網址要登記在 `tests/test_exits.py`，多一個就擋。
 59. **AI 連線連不上時**（v0.15.0）：`mcp_server.hub_status` 用 `instance.json` 分「off／no_ai」；`offline_call`：`tools.OFFLINE_OK` 裡只看的工具用 `_offline_hub()`（`store.save` 換成空的、`marks=False`，**不存檔、不連網**）
     讀上次存的資料回答，前面一定註明不是即時的；會改東西的、要連網的不做。`instance` 的 `ai_ask` 只叫 `HubWindow.ai_asked`（上面一行提醒＋通知，十分鐘最多一次）：
     **AI 不能自己把 AI 連線打開**，一定是使用者按。`get_connection` 只看（含 `ai_auto`、開機啟動等設定），不要加能改設定的工具（第 18 條）。

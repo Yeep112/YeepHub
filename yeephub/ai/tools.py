@@ -6,11 +6,11 @@
 
 隱私（v0.54.0，使用者 2026-12-24「務必守住我的隱私」）：只給版本和更新狀態。
 卡片上的數字和文字（本月結餘、最近一筆、進行中的樣品…）、什麼時候打開過哪個軟體、這週用了幾次、
-軟體之間傳的內容、開得起來時的輸出，都不給 AI。使用者自己在畫面上看到的不變。tests/test_ai_privacy.py 會擋。
+軟體之間傳的內容、開得起來時的輸出，都不給 AI。路徑只留最後一段、使用者名稱和信箱遮掉（v0.59.0，`_text` 是唯一的出口）。使用者自己在畫面上看到的不變。tests/test_ai_privacy.py 會擋。
 """
 import json
 import time
-from .. import sources
+from .. import scrub, sources
 
 
 class ToolError(Exception):
@@ -22,6 +22,7 @@ NOT_OWNER = ("這台電腦不是軟體擁有者的電腦：AI 只能看（軟體
 
 
 def _text(obj):
+    obj = scrub.clean(obj)
     if isinstance(obj, str):
         return [{"type": "text", "text": obj}]
     return [{"type": "text", "text": json.dumps(obj, ensure_ascii=False, indent=1)}]
@@ -58,7 +59,24 @@ def _card_text(card):
         return ""
 
 
-def app_state(win, app, detail=False):
+HISTORY = 1               # get_app 預設多給前面幾版的更新說明（v0.59.0：以前一次給十版，又長又慢）
+HISTORY_MAX = 10
+NOTES_MAX = 12
+
+
+def _notes(notes):
+    notes = list(notes or [])
+    return notes[:NOTES_MAX] + ([f"…還有 {len(notes) - NOTES_MAX} 條（在軟體的 release.json）"] if len(notes) > NOTES_MAX else [])
+
+
+def _history(hist, n):
+    """[[版本, 日期, [說明]]]：給 n 版，其他的只給版本號。"""
+    hist = [h for h in hist or [] if isinstance(h, (list, tuple)) and h]
+    out = [[h[0], h[1] if len(h) > 1 else None, _notes(h[2] if len(h) > 2 else [])] for h in hist[:n]]
+    return out, [h[0] for h in hist[n:HISTORY_MAX]]
+
+
+def app_state(win, app, detail=False, history=HISTORY):
     hub = win.hub
     v = hub.view(app)
     card = win.cards.get(app["id"])
@@ -95,8 +113,10 @@ def app_state(win, app, detail=False):
         out["not_published_yet"] = (f"這台電腦的檔案是 v{v.get('installed')}，比已發佈的 v{pub.get('version')} 新："
                                     "收更新套用了、還沒發佈，別人拿不到")
     if detail:
-        out["release_notes"] = pub.get("notes") or []
-        out["history"] = (pub.get("history") or [])[:10]
+        out["release_notes"] = _notes(pub.get("notes"))
+        out["history"], older = _history(pub.get("history"), history)
+        if older:
+            out["older_versions"] = older                       # 要看說明：再叫一次 get_app，加 history
         out["repo"] = f"https://github.com/{app['repo']}"
         out["entries"] = [{"label": e.get("label"), "note": e.get("note")} for e in app.get("entries", [])]
         fail = getattr(card, "fail", None) if card is not None else None
@@ -197,7 +217,11 @@ def t_get_state(ctx, args):
 
 def t_get_app(ctx, args):
     def go():
-        return app_state(ctx.win, _find(ctx, args), detail=True)
+        try:
+            n = max(0, min(HISTORY_MAX, int(args.get("history", HISTORY))))
+        except (TypeError, ValueError):
+            n = HISTORY
+        return app_state(ctx.win, _find(ctx, args), detail=True, history=n)
     return _text(ctx.main(go))
 
 
@@ -347,8 +371,10 @@ TOOLS = {
     "get_connection": {"perm": "read", "run": t_connection, "schema": _schema(),
                        "desc": "連線狀態：Yeep Hub 開著沒、版本、AI 連線開著沒、視窗是不是藏在背景，以及相關設定"
                                "（AI 連線有沒有跟著 Yeep Hub 一起開、開機自動啟動、收更新在不在背景跑）。只看，不能改設定。"},
-    "get_app": {"perm": "read", "run": t_get_app, "schema": _schema(APP_ID, ["app_id"]),
-                "desc": "一個軟體的詳細資料：這版改了什麼、以前的版本、上次打不開的原因、收更新紀錄。"},
+    "get_app": {"perm": "read", "run": t_get_app,
+                "schema": _schema(dict(APP_ID, history={"type": "integer", "description": f"多看前面幾版的更新說明（預設 {HISTORY}，最多 {HISTORY_MAX}）"}),
+                                  ["app_id"]),
+                "desc": "一個軟體的詳細資料：這版和上一版改了什麼、上次打不開的原因、收更新紀錄。更舊的只列版本號，要看說明再加 history。"},
     "get_receive_log": {"perm": "read", "run": t_receive_log,
                         "schema": _schema({"app_id": dict(APP_ID["app_id"], description="只看這個軟體（可以不填）")}),
                         "desc": "最近從 Yeep Hub 收更新的紀錄（哪一版、有沒有發佈、花多久；沒發佈的原因和下一步）。"},

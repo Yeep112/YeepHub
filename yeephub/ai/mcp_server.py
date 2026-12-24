@@ -308,7 +308,8 @@ def handle(msg):
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"不支援：{method}"}}
         return {"jsonrpc": "2.0", "id": mid, "result": result}
     except Exception as e:  # noqa: BLE001
-        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": f"{type(e).__name__}: {e}"}}
+        from .. import scrub
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": scrub.text(f"{type(e).__name__}: {e}")}}
 
 
 def main(stdin=None, stdout=None):

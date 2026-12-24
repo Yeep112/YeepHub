@@ -7,7 +7,7 @@ import json
 import os
 import re
 import time
-from . import bundled, config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
+from . import bundled, config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, scrub, sources, status
 from .hub_util import *  # noqa: F401,F403
 
 __all__ = ["HealthOps"]
@@ -450,7 +450,7 @@ class HealthOps:
         if evs:
             lines += ["== 動態（新的在前）"] + [f"- {when(e.get('t'))} {self._name(e.get('app')) if e.get('app') else ''}"
                                              f"{'：' if e.get('app') else ''}{e.get('text', '')}" for e in evs]
-        return "\n".join(lines).rstrip() + "\n"
+        return scrub.text("\n".join(lines).rstrip() + "\n")          # 要貼給 AI 的：路徑、使用者名稱遮掉（v0.59.0）
 
     # ---- 回報問題、提建議（v0.40.0） ----
     FEEDBACK_MAX = 1500              # 放進網址的字數上限（太長瀏覽器會拒絕）

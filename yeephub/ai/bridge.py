@@ -14,6 +14,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .. import scrub
 from . import PERMS, info_path
 
 HEADER = "X-YeepHub-Token"
@@ -166,7 +167,7 @@ class Bridge:
             return {"ok": True, "content": content}
         except TL.ToolError as e:
             self.on_event("call", name, args, f"沒有做：{e}")
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": scrub.text(str(e))}
         except Exception as e:  # noqa: BLE001 — 工具出錯不能讓 Yeep Hub 掛掉
             self.on_event("call", name, args, f"錯誤：{e}")
-            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            return {"ok": False, "error": scrub.text(f"{type(e).__name__}: {e}")}

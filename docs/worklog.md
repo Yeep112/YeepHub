@@ -10,6 +10,18 @@
 
 ---
 
+## v0.59.0（2026-12-25）— 沒收成的原因看後面那句、給 AI 的先遮路徑和使用者名稱、docs/隱私.md｜狀態：已推 pending
+
+使用者 01:48「繼續整理」（回上一版的清單 4 項）。
+1. `receivelog.diagnose`：雲端那兩種原因（`PASSING`）是中途就會印的，後面有別的結論用後面的（`_conclusion`）。關鍵字補各軟體真的印的寫法（「雲端測試：沒有通過」「沒有全部通過」「一直沒有雲端測試紀錄」「讀不到雲端測試」）。
+   起因：Magic Tool 00:04 最後是「雲端測試：沒有通過：Mac」，卡片寫「還沒跑完」。
+   順便修：`receive_fail` 遇到雲端的原因、而雲端現在已經過了 → 不算。不然同一個版本號重推（v0.108.0 就是）改判成 cloud_fail 之後會被 `FAIL_BLOCKS` 一直擋著。
+2. `scrub.py`（新）：`tools._text`、`bridge`、`mcp_server` 的錯誤、`for_claude`、`ask_text`、`report_text`。
+3. `get_app` 的 `history` 參數、`older_versions`；`release_notes` 最多 12 條。
+4. `docs/隱私.md`、`tests/test_exits.py`（連網的檔案、網址要登記；`net.py` 不能上傳）、`tests/test_privacy_doc.py`（每一條都要有測試）。
+- 第 2、3 項都是少給，沒有多給任何資料。測試的名字、路徑、信箱都是編的；沒有讀使用者的紀錄（紀錄的寫法照上一輪收更新那幾行，路徑換掉）。
+- 還沒做完：其他軟體的 `docs/隱私.md`；轉給 LowTempAnalysis、Magic Tool 的回答沒有遮（寫在文件的「擋不住的」）；Tallomi 卡片「這個月記了幾筆」還在等使用者確認（涉及隱私，沒有做）。
+
 ## v0.58.0（2026-12-25）— 收完也不多一行、隱私規則加「規則和詢問不算保障」｜狀態：已推 pending
 
 使用者 00:53 貼回清單 1、2。
