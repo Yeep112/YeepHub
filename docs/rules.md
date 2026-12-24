@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（95 條，照主題分節）
+# Yeep Hub 的規則：完整版（96 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -340,6 +340,13 @@
 53. **長久在背景開著**（v0.13.0，使用者：「像 Tallomi 一樣可以長久在背景執行」）：`root.report_callback_exception = log_error`（一個按鈕出錯寫 `logs/error.log`、動態島說一聲，不整個掉）；
     `tray` 剛登入時工作列還沒出來 → `retry_interval_ms` 重試（2 秒×30、10 秒×30）＋TaskbarCreated；`maybe_restart_self`：藏在背景、沒在忙、這個程式資料夾的 release.json 比正在跑的新
     → 先 `on_quit`（放掉 instance）、`_spawn_background` 開新的、再 `quit_app`（看程式資料夾自己的 release.json，所以不會一直重開）；`autostart.note_background_start` 記開機那次的時間。
+
+96. **畫面不要沒事重畫、不要整頁跳**（v0.56.0，使用者 2026-12-24 的影片、「頁面刷新的時候會卡頓」「所有卡片都會重畫的樣子」）：Windows 上一個一個元件重畫看得到，電腦忙時要 2 秒。
+    - 重新整理一律 `Card.refresh_if_changed`（比 `HubWindow.card_sig`）；直接 `refresh` 只用在那張卡片真的變了（展開、收起）。**卡片畫的時候讀了 `view` 以外的東西，一定要加進 `card_sig`**，
+      `tests/test_steady.py` 的 `test_skipping_never_leaves_old_text` 加一種變化。`card_sig` 不看「幾點查的」，所以卡片上不要寫查詢時間（最下面那一行有）。
+    - `draw_dock`、`draw_filters` 先比再畫；磚只差小字用 `DockTile.set_sub`（大小不變）。磚上多畫一種東西就加進 `_dock_sig`。`_layout` 不要先全部 `grid_remove` 再放回去；位置沒變的卡片不重新 `grid`。
+    - 幾秒鐘的狀態（打開中…）只換字，不要在卡片上多一行：多一行會把下面全部推下去。會一直變長變短的字（雲端還在跑哪幾台）用 `ci_short`，全部的放在展開。
+    - 測試量「重做幾個元件、幾張卡片移動」，不量毫秒。
 
 ### AI 連線
 

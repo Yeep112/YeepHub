@@ -53,6 +53,7 @@ __all__ = [
     "_day",
     "dot_state",
     "card_status",
+    "OPENING",
     "has_pending",
     "wants_receive",
     "FAMILIES",
@@ -1527,6 +1528,9 @@ def open_path(path):
         pass
 
 
+OPENING = "打開中…"            # 啟動磚的小字、卡片的按鈕（v0.53.0）
+
+
 class DockTile(RoundFrame):
     """上面的「啟動磚」（v0.50.0 重畫）：整塊是軟體自己的顏色、圖示放在白底上、名字和一行小字。
     **點一下就打開**（以前「有新版」的格子點了是跳到卡片，跟旁邊的不一樣）；右鍵有跳到卡片、排順序、取消釘選。"""
@@ -1534,19 +1538,13 @@ class DockTile(RoundFrame):
     ICON = 30
     CELLS = 3                # 大磚最多放幾個數據
     _from, _dragging = None, False
+    _text_w = 0              # set_sub 之後那一欄固定多寬
 
     def __init__(self, master, win, app, name_px=200, sub="", shelf="pins", note="", resume=None):
         t = win.t
         self.resume = dict(resume or {})      # 上次做到哪（v0.37.0）：點了帶著它打開
-        tip = ""
-        sub_px = name_px
-        if self.resume:
-            keys = sorted(self.resume, key=lambda k: k != "sample")       # 樣品排最前面（格子窄，後面的會被截掉）
-            ago = sub
-            sub = "、".join(str(self.resume[k]) for k in keys[:2]) + (f" · {sub}" if sub else "")
-            sub_px = int(name_px * 1.6)       # v0.39.0：有資料的格子小字放寬一點；完整的在滑鼠停留時
-            tip = ("上次做到：" + "、".join(f"{k} {self.resume[k]}" for k in keys)
-                   + (f"（{ago}）" if ago else "") + "。點一下帶著它打開；右鍵可以不帶資料打開。")
+        self.name_px = name_px
+        sub, sub_px, tip = self.sub_text(sub)
         v = win.hub.view(app)
         st = card_status(v)
         self.color, ink = paint.on_color(self.tone_color(t, app))
@@ -1556,7 +1554,7 @@ class DockTile(RoundFrame):
         self.resume_tip = tip or self.full_tip(app, st, sub, note)
         plate = px(win, self.ICON + 10)
         icon = win.img.fit(icon_of(app), px(win, self.ICON))
-        soft = paint.mix(self.color, ink, 0.82)
+        soft = self._soft = paint.mix(self.color, ink, 0.82)
         if icon is not None:
             ic = tk.Label(self, image=self._plate(icon, plate), bg=self.color, bd=0)
         else:
@@ -1601,7 +1599,10 @@ class DockTile(RoundFrame):
         self.rowconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
         self.lift_corners()
-        for w in [self] + self.winfo_children():
+        self._bind_all([self] + self.winfo_children())
+
+    def _bind_all(self, widgets):
+        for w in widgets:
             w.wrap = False
             w.bind("<ButtonPress-1>", self.on_press)
             w.bind("<B1-Motion>", self.on_drag)
@@ -1610,6 +1611,46 @@ class DockTile(RoundFrame):
             w.bind("<Button-2>", self.on_menu)        # Mac 的右鍵
             w.bind("<Enter>", self.on_enter)
             w.bind("<Leave>", self.on_leave)
+
+    def sub_text(self, sub):
+        """→ (小字, 最多幾 px, 滑鼠停著時的說明)。"""
+        if not self.resume:
+            return sub, self.name_px, ""
+        keys = sorted(self.resume, key=lambda k: k != "sample")       # 樣品排最前面（格子窄，後面的會被截掉）
+        ago = sub
+        sub = "、".join(str(self.resume[k]) for k in keys[:2]) + (f" · {sub}" if sub else "")
+        # v0.39.0：有資料的格子小字放寬一點；完整的在滑鼠停留時
+        return sub, int(self.name_px * 1.6), ("上次做到：" + "、".join(f"{k} {self.resume[k]}" for k in keys)
+                                              + (f"（{ago}）" if ago else "") + "。點一下帶著它打開；右鍵可以不帶資料打開。")
+
+    def set_sub(self, sub):
+        """只換小字，磚不重做、大小不變（v0.56.0）。平常的字放不下（比現在寬）→ False，要整排重做；
+        「打開中…」只出現幾秒，一定不重做：放不下就截短。"""
+        temp = sub == OPENING
+        sub, sub_px, tip = self.sub_text(sub) if not temp else (sub, self.name_px, "")
+        f = self.win.f.small
+        text = looks.clip_text(f, sub, sub_px) if sub else ""
+        room = max(self.name_lbl.winfo_reqwidth(), self.sub_lbl.winfo_reqwidth() if self.sub_lbl else 0, self._text_w)
+        if text and f.measure(text) + 2 > room:
+            if not temp:
+                return False
+            text = looks.clip_text(f, text, room - 2)
+        self._text_w = room
+        self.columnconfigure(1, minsize=room + px(self.win, 8))
+        if self.sub_lbl is None and text:             # 本來沒有小字的（釘選的）：名字往上、多一行，整塊一樣高
+            self.sub_lbl = tk.Label(self, font=f, fg=self._soft, bg=self.name_lbl.cget("bg"), anchor="w", bd=0, pady=0)
+            self.sub_lbl.wrap = False
+            self._bind_all([self.sub_lbl])
+        if self.sub_lbl is not None:
+            self.sub_lbl.configure(text=text)
+            if text:
+                self.sub_lbl.grid(row=1, column=1, sticky="nw", padx=(0, px(self.win, 8)))
+            else:
+                self.sub_lbl.grid_remove()
+        self.name_lbl.grid_configure(rowspan=1 if text else 2, sticky="sw" if text else "w")
+        self.sub = sub
+        self.resume_tip = tip or self.full_tip(self.app, card_status(self.win.hub.view(self.app)), sub, self.note)
+        return True
 
     @staticmethod
     def tone_color(t, app):

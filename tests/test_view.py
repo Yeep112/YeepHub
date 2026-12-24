@@ -520,7 +520,7 @@ class CardStateTest(unittest.TestCase):
         self.assertEqual(drawn, [aid])                           # 只重畫變了的那一張
         del drawn[:]
         win.refresh_cards()
-        self.assertEqual(sorted(drawn), sorted(win.cards))       # 平常：照舊全部重畫
+        self.assertEqual(drawn, [])                              # v0.56.0：按「檢查更新」也一樣，沒變的不重畫
 
 
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")

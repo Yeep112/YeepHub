@@ -167,6 +167,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             pass
         forget_widths()
         self._scale = None
+        self._dock_drawn = self._filters_drawn = None      # 整個重建：上面幾列、篩選都要重畫
         self.paint = paint.Painter(self.root)      # 按鈕、圓角的圖：換外觀、換縮放時全部重做（v0.50.0）
         self._stop_header_anim()
         if self.island is not None:
@@ -1602,7 +1603,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         return [c for c in self.cards.values() if c.winfo_ismapped()]
 
     def after_change(self, card):
-        card.refresh(self.hub.view(card.app))
+        card.refresh_if_changed(self.hub.view(card.app))
         self.draw_filters()
         self.draw_dock()                # 有新版、最近開過、常用三列都可能變
         self.island_changed()
@@ -1773,31 +1774,32 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         """這張卡片畫出來會不會不一樣（v0.32.0）：資料、排法、釘選、展示／專注、正在忙的狀態都一樣就不用重畫。
         卡片上有「幾分鐘前」這種字，所以每 10 分鐘算一次不一樣。"""
         try:
-            data = json.dumps(v, sort_keys=True, default=str, ensure_ascii=False)
+            data = json.dumps({k: x for k, x in v.items() if k not in ("checked_at", "pending_at")}, sort_keys=True, default=str, ensure_ascii=False)
         except (TypeError, ValueError):
             return None
-        return (data, self.list_mode, self.compact, self.theme, card.app["id"] in self.pins, card.busy, card.stage,
+        aid = card.app["id"]
+        return (data, self.list_mode, self.compact, self.theme, aid in self.pins, card.busy and not card.opening, card.stage,
                 card.bg_receiving, self.hub.present, self.focus_active(), json.dumps(card.app, sort_keys=True, default=str),
-                int(time.time() // 600))
+                int(time.time() // 600), self.hub.last_offline, self.hub.owner_mode, card.notes_open, card.owner_notes_open,
+                repr(card.fail), aid in self.hub.install_on_close(),
+                json.dumps(self.hub.actions(card.app), sort_keys=True, default=str))
 
     def refresh_cards(self, changed_only=False):
-        """重畫卡片。changed_only（v0.32.0）：只查了幾個軟體的時候用（新版一發佈就通知、剛發佈再查一次）——
-        資料沒變的卡片不重畫。其他時候照舊全部重畫（卡片還會讀設定、即時數據，那些不在 view 裡）。"""
+        """重畫卡片：畫出來會一樣的就不重畫（v0.56.0 起一律這樣，使用者 2026-12-24「頁面刷新的時候會卡頓」；
+        以前按「檢查更新」時每張都拆掉重做）。會影響卡片的東西都要放進 card_sig。changed_only 留著給舊的呼叫。"""
+        with self.hub.same_moment():
+            self._refresh_cards()
+        self.watch_receiving()
+        self.schedule_publish_recheck()
+
+    def _refresh_cards(self):
         for app in self.hub.apps():
             card = self.cards.get(app["id"])
             if card is not None:
-                v = self.hub.view(app)
-                sig = self.card_sig(card, v)
-                if changed_only and sig is not None and sig == getattr(card, "_sig", None):
-                    card.v = v
-                    continue
-                card.refresh(v)
-                card._sig = sig
+                card.refresh_if_changed(self.hub.view(app))
         self.draw_dock()
         self.island_changed()
         self.layout()
-        self.watch_receiving()
-        self.schedule_publish_recheck()
 
     def schedule_publish_recheck(self):
         """剛發佈的軟體、網站還沒跟上（v0.20.0）：在 2、5、10 分鐘後背景再查一次那個軟體（只查它，一次一個 after；跟上了、
@@ -1847,7 +1849,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         card = self.cards.get(aid)
         if card is not None and card.opening:
             card.opening = False
-            card.refresh(self.hub.view(card.app))
+            card.refresh_if_changed(self.hub.view(card.app))
             self.draw_dock()
 
     def open_app(self, card):
@@ -1872,7 +1874,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             else:
                 self._later(self.OPENING_MS, lambda: self._opened(aid))
                 staged, info = res
-                card.say((f"已先更新到 v{staged}，" if staged else "") + "已在背景打開，視窗幾秒內會出現")
+                if staged:                      # 平常不在卡片上多寫一行（v0.56.0）：按鈕已經寫「打開中…」，多一行會把整頁往下推
+                    card.say(f"已先更新到 v{staged}，已在背景打開，視窗幾秒內會出現")
                 self.show_flash(f"{card.app['name']} 已在背景打開，視窗幾秒內會出現")
                 self.watch_open(card, info)
                 if not getattr(self.hub, "demo_root", None):

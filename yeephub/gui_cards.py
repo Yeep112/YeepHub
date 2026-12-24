@@ -17,12 +17,27 @@ from .gui_dialogs import *  # noqa: F401,F403
 
 __all__ = [
     "Card",
+    "ci_short",
 ]
 
 
 # ---------------------------------------------------------------------------
 # 一個軟體的卡片
 # ---------------------------------------------------------------------------
+def ci_short(text, full=False):
+    """「還在跑：Mac、Windows · Python 3.9（…）、…」→「還在跑（剩 4 項）」（v0.56.0）：一長串名字會把卡片撐成三行，
+    每跑完一台又縮一行，整頁跟著跳。按「重點」展開時才列全部（full）。兩台以內的短名字照舊。"""
+    text = str(text or "")
+    m = re.match(r"(還在跑|沒有通過)：(.+)$", text)
+    if full or not m or len(text) <= 24:
+        return text
+    n, depth = 1, 0
+    for ch in m.group(2):                 # 名字裡的括號也有「、」：不算
+        depth += (ch in "（(") - (ch in "）)")
+        n += ch == "、" and depth <= 0
+    return f"{m.group(1)}（{'剩 ' if m.group(1) == '還在跑' else ''}{n} 項）"
+
+
 class Card(RoundFrame):
     def __init__(self, master, win, app):
         self.win, self.app, self.t, self.f = win, app, win.t, win.f
@@ -400,7 +415,47 @@ class Card(RoundFrame):
 
     unfilled = False             # 換外觀時還沒輪到畫內容（v0.53.0，HubWindow._fill_tick）
 
+    _sig = None
+
     def refresh(self, v):
+        """整張重畫。"""
+        self._refresh(v)
+        self._sig = self.win.card_sig(self, v)
+
+    def refresh_if_changed(self, v):
+        """畫出來會一樣就不重畫（v0.56.0），只把「開啟」按鈕換成現在的樣子。回傳有沒有重畫。"""
+        sig = self.win.card_sig(self, v)
+        if self.unfilled or sig is None or sig != self._sig:
+            self.refresh(v)
+            return True
+        self.v = v
+        self.show_opening()
+        return False
+
+    def show_opening(self):
+        """「▶ 開啟」⇄「打開中…」：只換這顆按鈕（v0.56.0；以前整張卡片拆掉重做三次）。"""
+        b = self.open_btn
+        if b is None:
+            return
+        try:
+            if self.opening:
+                b.configure(text=OPENING)
+                b.off("正在打開，視窗幾秒內會出現")
+            elif str(b.cget("text")) == OPENING:
+                b.configure(text="▶ 開啟")
+                if not (self.v or {}).get("is_installed") or not (self.v or {}).get("can_open", True):
+                    b.off((self.v or {}).get("open_note") or "這台電腦還沒安裝")
+                else:
+                    b.reason = ""
+                    b.state(["!disabled"])
+            else:
+                return
+            if not self.win.list_mode:
+                self.actions.reflow()            # 字的寬度不一樣：只挪旁邊的「更多」
+        except tk.TclError:
+            pass
+
+    def _refresh(self, v):
         self.v, self.unfilled = v, False
         app = self.app
         for w in self.body.winfo_children():
@@ -670,7 +725,7 @@ class Card(RoundFrame):
                 stack = v.get("pending_stack") or []
                 opened = self.owner_notes_open and not compact
                 # v0.52.0：平常只有兩行——哪一版、雲端結果、按鈕；時間、上次收更新、這一版改了什麼，按「▾ 重點」才展開
-                self.label(p, f"待收 v{pend['version']}　雲端 {ci} {pend.get('ci_text', '')}", "owner",
+                self.label(p, f"待收 v{pend['version']}　雲端 {ci} {ci_short(pend.get('ci_text', ''), opened)}", "owner",
                            font=self.f.bold).grid(row=0, column=0, sticky="ew")
                 lo, hi, basis = v.get("receive_time") or (None, None, "")
                 if v.get("rules_only"):                          # v0.55.0：不用每個都馬上收
@@ -678,6 +733,9 @@ class Card(RoundFrame):
                 note = v.get("receive_note") or ""               # 收不了、要在視窗裡按 Y：這種一定寫出來
                 if ((v.get("receive_fail") or {}).get("why") or {}).get("key") == "pc_busy" and not opened:
                     note = "" if v.get("can_receive") else note      # 下面「上次收更新」已經寫了，不寫兩次
+                waiting = v.get("can_receive") and pend.get("ci_state") == "running" and not opened
+                if waiting:
+                    note = ""                    # 「會等它跑完」放在按鈕的說明裡（v0.56.0）：雲端一跑完少一行，整頁會跳一下
                 if opened:
                     if len(stack) > 1:
                         note += ("\n" if note else "") + f"疊了 {len(stack)} 版（v{stack[0]} → v{stack[-1]}），收一次就好"
@@ -721,6 +779,8 @@ class Card(RoundFrame):
                 fl.grid(row=rr, column=0, sticky="ew", pady=(8, 0))
                 self.receive_btn = fl.add(Btn(fl, self.win, "再收一次" if fail else "收更新", command=self.on_receive,
                                               kind="soft", color=self.t["owner"]))
+                if waiting:
+                    self.receive_btn.tip = v.get("receive_note") or ""
                 self.ask_btn = None
                 if not v.get("can_receive") and not self.busy and pend.get("ci_state") != "running":
                     # v0.31.0：收不了 → 一鍵把原因（和紀錄）複製起來，貼到那個軟體的對話
@@ -738,8 +798,7 @@ class Card(RoundFrame):
                     fl.add(self.flow_link(fl, "▴ 收起" if opened else f"▾ {len(pts)} 個重點" if pts else "▾ 詳細",
                                           self.toggle_owner_notes))
             elif not compact:
-                when = _when(v.get("pending_at"))
-                txt = "擁有者：目前沒有 Claude 準備好、還沒收的版本" + (f"（{when} 查的）" if when else "")
+                txt = "擁有者：目前沒有 Claude 準備好、還沒收的版本"          # 幾點查的在最下面那一行；寫在這裡每查一次每張都要重畫（v0.56.0）
                 if v.get("receive_busy") or v.get("receive_last"):       # 兩邊收更新互相提醒（v0.9.0）
                     txt += "\n" + (v["receive_busy"] or "上次收更新：" + v["receive_last"])
                 self.label(self.body, txt, "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
@@ -784,7 +843,7 @@ class Card(RoundFrame):
             if self.open_btn is None:
                 pass
             elif self.opening:                 # v0.53.0：視窗要幾秒才出現；按鈕上直接寫，不會以為沒按到又按一次
-                self.open_btn.configure(text="打開中…")
+                self.open_btn.configure(text=OPENING)
                 self.open_btn.off("正在打開，視窗幾秒內會出現")
             elif self.busy:
                 self.open_btn.off("正在忙：等這個動作做完")
@@ -1049,7 +1108,7 @@ class Card(RoundFrame):
             self.activity = None
         if text:
             self.say(text)
-        self.refresh(self.win.hub.view(self.app))
+        self.refresh_if_changed(self.win.hub.view(self.app))
         self.win.island_changed()
 
     def start_stage(self, stage, cancel=None):

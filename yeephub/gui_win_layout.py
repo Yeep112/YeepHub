@@ -3,6 +3,7 @@
 v0.37.0 從 gui.py 的 HubWindow 拆出來（mixin）。只 import gui_base、gui_dialogs、gui_cards，不能 import gui。"""
 from __future__ import annotations
 
+import json
 import tkinter as tk
 from . import jumplist, localapps, looks, media, paint, shortcuts
 from .gui_base import *  # noqa: F401,F403
@@ -94,9 +95,52 @@ class LayoutMixin:
         self.pin_hint = c
         return c
 
+    _dock_drawn = None           # 上面幾列現在畫的是什麼（v0.56.0）：(樣子, 每格的小字)
+
+    def _dock_sig(self, shelves):
+        """上面幾列畫出來會不會不一樣：(樣子——有哪些磚、順序、顏色、寬度…, 每格的小字)。"""
+        rows, subs = [], []
+        for key, title, items in shelves:
+            row = []
+            for app, sub, kind in items:
+                aid, v = app["id"], self.hub.view(app)
+                card = self.cards.get(aid)
+                subs.append(OPENING if card is not None and card.opening else sub)
+                row.append((aid, kind, app["name"], app.get("color"), str(icon_of(app)), card_status(v), has_pending(v),
+                            self.update_highlight(app) if kind == "updates" else "",
+                            None if kind == "updates" else self.hub.resume_of(aid),
+                            (v.get("data") or {}).get("items") if kind == "pins" and aid in self.hub.big_tiles() else None))
+            rows.append((key, title, row))
+        look = json.dumps([rows, self.hub.app_sets(), self.theme, self.view_width(exact=True), self.ui_scale(),
+                           bool(self.hub.show_owner)], ensure_ascii=False, default=str)
+        return look, subs
+
+    def _dock_touch(self, sig):
+        """只有小字變了（「打開中…」「3 分鐘前」）→ 改字就好。畫不出一樣的 → False（整排重做）。"""
+        old, tiles = self._dock_drawn, getattr(self, "_dock_order", [])
+        if old is None or old[0] != sig[0] or len(old[1]) != len(sig[1]):
+            return False
+        for tile, a, b in zip(tiles, old[1], sig[1]):          # 收成「＋N」的那幾個沒有磚：不用改
+            if a != b and tile is not None and not tile.set_sub(b):
+                return False
+        self._dock_drawn = sig
+        return True
+
     def draw_dock(self):
+        """上面幾列（今天、常用、組合）。一樣的就不重畫，只差小字就只改字（v0.56.0，使用者的影片：按一次「開啟」，
+        整排磚先消失、變成色塊、再一個一個回來，2 秒才好）。"""
         d = self.dock
+        with self.hub.same_moment():
+            sig = self._dock_sig(self.dock_rows())
+            if self._dock_touch(sig):
+                return
+            self._dock_drawn = None
+            self._draw_dock(d)
+            self._dock_drawn = sig
+
+    def _draw_dock(self, d):
         self._tile_mark = None
+        self._dock_order = []
         try:
             for w in d.winfo_children():
                 w.destroy()
@@ -136,7 +180,7 @@ class LayoutMixin:
                 for i, (app, sub, kind) in enumerate(items):      # 一個一個做，放不下就停（以前先做全部再丟掉，v0.50.0）
                     card = self.cards.get(app["id"])
                     if card is not None and card.opening:
-                        sub = "打開中…"
+                        sub = OPENING
                     tile = DockTile(fl, self, app, name_px, sub=sub, shelf=kind,
                                     note=self.update_highlight(app) if kind == "updates" else "",
                                     resume=None if kind == "updates" else self.hub.resume_of(app["id"]))
@@ -151,6 +195,7 @@ class LayoutMixin:
                     fl.add(tile)
                     self.shelf_tiles.setdefault(tile.shelf, []).append(tile)
                 shown = {id(x) for x in tiles}
+                self._dock_order += tiles + [None] * (len(items) - len(tiles))
                 hidden = [kind for (_a, _s, kind), tile in zip(items, tiles + [None] * len(items))
                           if tile is None or id(tile) not in shown]
                 if hidden:
@@ -444,6 +489,8 @@ class LayoutMixin:
                 continue
         slack = int(self.ROW_SLACK * self.ui_scale())
         short, again = set(), False
+        tall = {aid: card.winfo_reqheight() for items in rows.values() for aid, card, _i in items}
+        again, self._even_seen = tall != getattr(self, "_even_seen", None), tall     # 高度剛剛才變：Tk 可能還沒算完，等一下再看一次（v0.56.0）
         for items in rows.values():
             again = self._line_up([card for _a, card, _i in items]) or again
             top = max(card.winfo_reqheight() for _a, card, _i in items)
@@ -666,8 +713,10 @@ class LayoutMixin:
         cols = self._cols = self.columns()
         self.draw_filters()
         groups, views = self.groups()
-        for sec in self.sections.values():
-            sec["frame"].grid_remove()
+        keep = {g[0] for g in groups}
+        for gid, sec in self.sections.items():       # 還要用的不先拿掉（v0.56.0）：以前每次都全部藏起來再放回去，整頁閃一下
+            if gid not in keep:
+                sec["frame"].grid_remove()
         visible = set()
         closed = set(self.hub.ui_get("groups_closed", []) or [])
         was_shown = getattr(self, "_shown", None)
@@ -713,8 +762,11 @@ class LayoutMixin:
                     if room is not None and not shut:
                         room -= 1
                 c = i % cols
-                card.grid(row=i // cols, column=c, sticky="nsew",
-                          padx=(0 if c == 0 else GAP // 2, 0 if c == cols - 1 else GAP // 2), pady=(0, GAP))
+                spot = (i // cols, c, cols)
+                if card.winfo_manager() != "grid" or getattr(card, "_spot", None) != spot:       # 位置沒變就不動它（高矮由 even_rows 決定）
+                    card._spot = spot
+                    card.grid(row=i // cols, column=c, sticky="nsew",
+                              padx=(0 if c == 0 else GAP // 2, 0 if c == cols - 1 else GAP // 2), pady=(0, GAP))
                 visible.add(app["id"])
                 if not shut and was_shown is not None and app["id"] not in was_shown:
                     card.fade_in()          # 搜尋、篩選、展開分組後新出現的卡片
@@ -766,14 +818,21 @@ class LayoutMixin:
                 row=0, column=i, padx=4)
         return title
 
+    _filters_drawn = None
+
     def draw_filters(self):
-        self.filters.clear()
         views = [self.hub.view(a) for a in self.hub.apps()]
         counts = {"all": len(views),
                   "update": sum(1 for v in views if card_status(v) == "update"),
                   "receive": sum(1 for v in views if has_pending(v)),
                   "installed": sum(1 for v in views if v["is_installed"]),
                   "missing": sum(1 for v in views if not v["is_installed"])}
+        issues = self.health_issues()
+        look = (sorted(counts.items()), self.filter, self.sort, len(issues), self.hub.show_owner, self.theme, self.ui_scale())
+        if look == self._filters_drawn and self.filters.items:      # 一樣就不重做（v0.56.0）
+            return
+        self._filters_drawn = look
+        self.filters.clear()
         for key, name in self.FILTERS:
             if key == "receive" and not self.hub.show_owner:
                 continue
@@ -790,7 +849,6 @@ class LayoutMixin:
         sep.wrap = False
         self.filters.add(sep)
         self.filters.add(Btn(self.filters, self, "◷ 版本紀錄", kind="ghost", command=self.open_versions))
-        issues = self.health_issues()
         # 體檢沒事時只有擁有者看得到（v0.52.0）：一般使用者有要注意的才出現；「⋯」裡一直都有。
         # 「指令 Ctrl+K」拿掉：搜尋框右邊本來就有同一顆
         self.health_btn = Btn(self.filters, self, ("♥ 體檢" if not issues else f"♥ 體檢：{len(issues)} 個要注意"),

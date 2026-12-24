@@ -37,6 +37,10 @@ OUTLIER = 4               # 比中位數大 4 倍以上的不算（v0.29.0：以
 def typical(history):
     """最近 5 次裡拿掉特別久的（> 中位數 × OUTLIER）。"""
     recent = list(history or [])[-RECENT:]
+    if len(recent) >= 3:                       # v0.56.0：最近兩次都差很多（測試變輕了、換電腦了）→ 只看最近兩次
+        new, old = recent[-2:], recent[:-2]    # 使用者的影片：39、45 分鐘之後是 3 分鐘、3 分鐘，還寫「大約還要 39 分鐘」
+        if max(new) * 2 < min(old) or min(new) > max(old) * 2:
+            return new
     if len(recent) < 3:
         return recent
     mid = sorted(recent)[len(recent) // 2]
