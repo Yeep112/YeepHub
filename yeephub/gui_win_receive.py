@@ -394,6 +394,47 @@ class ReceiveMixin:
             self.notify("收更新", text, app=ids[0])
         return text
 
+    # ---- 剛收完（v0.58.0）：寫在原本「待收」的位置，過一會兒再收掉 ----
+    FINISHED_MS = 60 * 1000
+    FINISHED_MAX_S = 300              # 滑鼠一直在動也最多留這麼久
+    FINISHED_HOLD = 170               # 那一塊本來就很高（展開重點）：不硬撐，照自己的高度（× 螢幕縮放）
+
+    def show_finished(self, card, version, secs, panel_h=0, window=False):
+        if panel_h > self.FINISHED_HOLD * self.ui_scale():
+            panel_h = 0
+        d = self.recv_done[card.app["id"]] = {"version": version, "secs": secs, "h": panel_h, "window": window, "t": time.time()}
+        self._later(self.FINISHED_MS, lambda: self._finished_tick(card.app["id"], d))
+
+    def _finished_tick(self, aid, d, at=None):
+        """收掉的時候卡片會變矮：你正在這個視窗裡動滑鼠就先等一下，不要剛好在你要按的時候跳。"""
+        if self._closed or self.recv_done.get(aid) is not d:
+            return
+        now = self._pointer_inside()
+        if now is not None and now != at and time.time() - d["t"] < self.FINISHED_MAX_S:
+            self._later(3000, lambda: self._finished_tick(aid, d, now))
+            return
+        self.clear_finished(aid)
+
+    def _pointer_inside(self):
+        """滑鼠在視窗裡的哪裡；不在、或視窗藏起來 → None。"""
+        try:
+            if self.hidden():
+                return None
+            x, y = self.root.winfo_pointerxy()
+            x0, y0 = self.root.winfo_rootx(), self.root.winfo_rooty()
+            return (x, y) if 0 <= x - x0 < self.root.winfo_width() and 0 <= y - y0 < self.root.winfo_height() else None
+        except tk.TclError:
+            return None
+
+    def clear_finished(self, aid):
+        if self.recv_done.pop(aid, None) is None:
+            return
+        card = self.cards.get(aid)
+        if card is not None:
+            if not str(card.msg.cget("text")).strip():        # 收的時候留著撐高度的空白行
+                card.say("")
+            card.refresh_if_changed(self.hub.view(card.app))
+
     def _run_receive(self, card, batch=False, by_ai=False):
         pend = card.v.get("pending") or {}
 
@@ -402,16 +443,20 @@ class ReceiveMixin:
             card.recv_line = card.recv_note = ""
             card.recv_t0 = None
             card._pend_lines = 1
+            panel_h = card.measure_pend()
             self.update_tray_tip()
             if err:
                 card.say(f"收更新沒有完成：{err}", error=True)
             else:
                 ok, secs = res
                 why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
-                left = ("　（收更新視窗還開著，看完可以關掉）" if card.app["id"] in self.hub.window_left else "")
-                card.say((f"收更新完成，花了 {estimate.fmt_seconds(secs)}" if ok
-                          else f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
-                          + ("　（按「看紀錄」看最後幾行）" if why else "")) + left, error=not ok)
+                window = card.app["id"] in self.hub.window_left
+                if ok:
+                    self.show_finished(card, pend.get("version"), secs, panel_h, window)
+                else:
+                    card.say(f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
+                             + ("　（按「看紀錄」看最後幾行）" if why else "")
+                             + ("　（收更新視窗還開著，看完可以關掉）" if window else ""), error=True)
                 if self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
                     self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
                                 + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),
@@ -432,6 +477,7 @@ class ReceiveMixin:
                 self._chain_next(not err and res and res[0])
 
         aid = card.app["id"]
+        self.recv_done.pop(aid, None)
         bg, _why = self.hub.receive_in_background(aid, confirmed=not by_ai)
         on_line = (lambda text: self.q.put(("recvline", card, text))) if bg else None
         kw = {"auto_close": True} if batch else {}

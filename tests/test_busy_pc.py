@@ -91,6 +91,7 @@ class ReceiveStartTest(unittest.TestCase):
                     self.go = True
                     until(self.root, lambda: not self.card.busy)
                     self.go = None
+                    self.win.clear_finished(self.aid)
                     self.win.set_view_mode(view)
                     self.assertTrue(self.win.compact)
                     self.card = self.win.cards[self.aid]
@@ -108,6 +109,59 @@ class ReceiveStartTest(unittest.TestCase):
                 self.assertEqual(self.card.recv_step(), (3, 4))
                 self.assertIn("收更新中 3/4", self.card.receive_btn._text)
                 self.assertEqual(self.spots(), before)
+
+    def gone_after_receive(self):
+        """像真的一樣：收完以後就沒有待收的版本了。"""
+        view = self.hub.view
+
+        def after(app, *a, **k):
+            v = view(app, *a, **k)
+            if app["id"] == self.aid and self.go:
+                v = dict(v, pending=None, can_receive=False)
+            return v
+        self.hub.view = after
+
+    def labels(self):
+        return [str(w.cget("text")) for w in self.gui._descendants(self.card) if w.winfo_class() == "Label" and w.winfo_ismapped()]
+
+    def test_nothing_moves_when_it_finishes(self):
+        """v0.58.0：收完寫在原本「待收」的位置，下面的卡片不動；過一會兒才收掉。"""
+        self.gone_after_receive()
+        self.card.say("上一次的訊息")
+        before = self.spots()
+        self.win.start_receive(self.card)
+        self.assertTrue(until(self.root, lambda: self.got))
+        self.go = True
+        self.assertTrue(until(self.root, lambda: self.aid in self.win.recv_done and not self.card.busy))
+        self.assertEqual(self.spots(), before)
+        self.assertTrue(any("收更新完成" in t for t in self.labels()))
+        self.assertFalse(any("待收" in t for t in self.labels()))
+        d = self.win.recv_done[self.aid]
+        with mock.patch.object(self.win, "_pointer_inside", return_value=(5, 5)):       # 滑鼠剛動過：先不收掉
+            self.win._finished_tick(self.aid, d, (1, 1))
+            self.assertIsNotNone(self.card.finished())
+            d["t"] -= self.win.FINISHED_MAX_S + 1                                       # 一直在動也不會永遠留著
+            self.win._finished_tick(self.aid, d, (1, 1))
+        self.assertIsNone(self.card.finished())
+        self.spots()
+        self.assertFalse(any("收更新完成" in t for t in self.labels()))
+        self.assertFalse(self.card.msg.winfo_ismapped())                                # 撐高度的空白行也收掉
+
+    def test_finished_in_list_and_when_a_newer_one_waits(self):
+        self.gone_after_receive()
+        self.win.set_view_mode("list")
+        self.card = self.win.cards[self.aid]
+        before = self.spots()
+        self.win.start_receive(self.card)
+        self.assertTrue(until(self.root, lambda: self.got))
+        self.go = True
+        self.assertTrue(until(self.root, lambda: self.aid in self.win.recv_done and not self.card.busy))
+        self.assertEqual(self.spots(), before)
+        self.assertTrue(any("收更新完成" in t for t in self.labels()))
+        self.go = None                                                                 # 又有一版在等，版本不一樣：直接看新的
+        self.win.recv_done[self.aid]["version"] = "0.0.1"
+        self.card.refresh(self.hub.view(self.card.app))
+        self.assertIsNone(self.card.finished())
 
     def test_a_message_does_not_change_the_card_next_to_it(self):
         """對齊一列高度時不算下面那行訊息：不然訊息一出現或一消失，隔壁那張就跟著拉長、縮短。"""

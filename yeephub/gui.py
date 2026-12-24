@@ -120,6 +120,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.on_quit = None                        # 真的結束時（main 停掉「只開一個」的伺服器）
         self.tray = None                           # 右下角的小圖示（v0.11.0，Windows；main 放上去）
         self._last_note = None                     # 最近一個通知說的是哪個軟體（點了通知就跳過去，v0.13.0）
+        self.recv_done = {}                       # 剛收完的：寫在「待收」的位置，一分鐘後收掉（v0.58.0）
         self.progress_dlgs = []                    # 背景收更新的「看進度」（v0.13.0）
         self._bg_job = None                        # 藏在背景時看收更新紀錄（v0.11.0）
         self._auto_job = self._close_job = None    # 自動檢查更新、關掉時自動更新（v0.12.0）
@@ -1785,7 +1786,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         return (data, self.list_mode, self.compact, self.theme, aid in self.pins, card.busy and not card.opening, card.stage,
                 card.bg_receiving, self.hub.present, self.focus_active(), json.dumps(card.app, sort_keys=True, default=str),
                 int(time.time() // 600), self.hub.last_offline, self.hub.owner_mode, card.notes_open, card.owner_notes_open,
-                repr(card.fail), aid in self.hub.install_on_close(),
+                repr(card.fail), repr(self.recv_done.get(aid)), aid in self.hub.install_on_close(),
                 json.dumps(self.hub.actions(card.app), sort_keys=True, default=str))
 
     def refresh_cards(self, changed_only=False):

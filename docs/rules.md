@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（97 條，照主題分節）
+# Yeep Hub 的規則：完整版（98 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -382,7 +382,7 @@
     `test_status`、`test_health`、`test_portable`、`test_shortcut_targets`、`test_cards_order`（自訂順序／{名字}／每週回顧）、`test_receive_flow`（體檢、互相提醒、一個一個收；紀錄檔本身在 `test_receive`）、`test_mac_bundle`。
 
 94. **會涉及使用者隱私的改動先問**（v0.54.0，使用者 2026-12-24）：完整的寫在 `CLAUDE.md`「會涉及使用者隱私的改動」那一節，每個 Yeep 軟體的 repo 都有同一份。
-    要改內容只改 Yeep Hub 的 `CLAUDE.md`，再對每個 repo 跑 `python tools/privacy_rule.py <資料夾> --write`；加新軟體時 `tools/add_app.py` 會檢查，沒有就列在「還要做」第一項。
+    某個軟體自己多寫的行會留著、只提醒（第 98 條）。要改內容只改 Yeep Hub 的 `CLAUDE.md`，再對每個 repo 跑 `python tools/privacy_rule.py <資料夾> --write`；加新軟體時 `tools/add_app.py` 會檢查，沒有就列在「還要做」第一項。
     Yeep Hub 自己最容易碰到的：卡片的即時數據（例如金額）、AI 連線回的內容、截圖和展示模式、錯誤回報、共用資料夾、網站。
 7. 不放個人資料（公開 repo）：`owner_profile.json`、`credentials.json`、`token.json`、`.db`、備份永遠不進 repo（測試會檢查）。
 10. 測試不能連網（`YEEPHUB_TEST_NO_NETWORK`），不能碰使用者真的軟體或正在跑的程式。
@@ -400,6 +400,11 @@
     - `receivelog.pc_busy`：沒過的**全部**是量速度的項目，而且軟體自己印了「電腦這次比平常慢 N 倍」（N ≥ 1.5）才算電腦忙；其他照舊當成測試沒過。`pc_busy` 不能放進 `FAIL_BLOCKS`。
       別的軟體要用得到，收更新沒過時照這個寫法印：`✗ 1 / 6 項沒有通過：介面流暢度` 和 `電腦這次比平常慢 5.4 倍`。
     - 隱私規則：雲端測試跑 `tools/privacy_rule.py --github`（公開的），`tools/prepush.py` 最後跑 `--private`（tallomi-dev、yeep-core），`check_receive.py` 也會說。只提醒、不擋發佈；看到就去補。
+98. **收完也不變高、別的軟體多寫的隱私規則不蓋掉**（v0.58.0，使用者 2026-12-25）：
+    - 收完寫在原本「待收」那一塊（`HubWindow.recv_done`、`Card.draw_finished`），撐成一樣高（`pend_h`，重畫前先量）；列表排法寫成標籤。
+      約一分鐘後收掉（`_finished_tick`），滑鼠正在視窗裡動就先等，最多 5 分鐘；已經有更新的一版在等就直接顯示那一版。沒收成的照舊寫原因。
+    - `tools/privacy_rule.py`：和共用規則很像的行＝舊寫法（換掉，會先印出來）；不像的＝那個軟體自己多寫的，`--write` 也留著，提醒「共用的規則沒有這幾行」。
+      看到這種提醒先看是不是使用者說的，每個軟體都該有的就加進 Yeep Hub 的 `CLAUDE.md` 再放到每個 repo。
 97. **收更新開始時不變高、電腦在跑別的測試先提醒**（v0.57.0，使用者 2026-12-24）：
     - 收更新中的字寫在「待收」那一行（`Card.receiving_text`，放不下就少寫一點、不換行）、按鈕、上緣那條（`recv_pct`，照這台電腦平常要多久）；**不要用 `card.say` 寫進度**，會多一行把下面的卡片往下推。
       `Card.show_receiving` 只換字。同一列對齊高度時不算下面那行訊息（`Card.own_height`）；換行寬度「畫出來前」和「畫出來後」算的要一樣（`Card._left_of`）。精簡、列表排法的上緣那條疊在卡片上，不佔高度。「第幾步」每一行都看（`recv_step`），併在一起畫時才不會漏掉。

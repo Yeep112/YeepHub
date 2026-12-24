@@ -489,6 +489,7 @@ class Card(RoundFrame):
     def _refresh(self, v):
         self.v, self.unfilled = v, False
         app = self.app
+        self.measure_pend()
         for w in self.body.winfo_children():
             w.destroy()
         self.chips.clear()
@@ -539,7 +540,10 @@ class Card(RoundFrame):
         elif v.get("just_published"):              # v0.20.0：剛發佈，網站（GitHub）幾分鐘後才看得到
             tone, text = "info", "剛發佈・網站更新中"
         self.chip(text, tone)
-        if has_pending(v):
+        finished = self.finished()                  # 剛收完的那一分鐘（v0.58.0）
+        if finished and lst:
+            self.chip(self.finished_text(finished), "good")
+        elif has_pending(v) and not finished:
             quiet = v.get("rules_only")
             self.chip(f"待收 v{v['pending']['version']}" + ("・可以晚點收" if quiet else ""), "muted" if quiet else "owner")
         if v.get("new_app"):
@@ -748,8 +752,12 @@ class Card(RoundFrame):
         self.ask_btn = self.pend_lbl = None
         if v.get("owner"):
             pend = v.get("pending")
-            if has_pending(v):
-                p = self.panel(r, "owner")
+            self.pend_panel = None
+            if finished:
+                self.draw_finished(r, finished)
+                r += 1
+            elif has_pending(v):
+                p = self.pend_panel = self.panel(r, "owner")
                 r += 1
                 ci = {"success": "✓", "failure": "✗", "running": "…", "none": "？", "no_cloud": "!"}.get(
                     pend.get("ci_state"), "？")
@@ -1009,6 +1017,49 @@ class Card(RoundFrame):
             if self.f.bold.measure(text) <= room:
                 return text
         return base
+
+    # ---- 剛收完（v0.58.0，使用者 2026-12-25）：寫在原本「待收」的位置、一樣高，一分鐘後才收掉 ----
+    pend_panel = None
+    pend_h = 0
+
+    def measure_pend(self):
+        """記著「待收」那一塊畫在畫面上時多高：重畫之後量到的是 1，收完時就不知道原本多高。"""
+        try:
+            h = self.pend_panel.winfo_height() if self.pend_panel is not None else 0
+        except tk.TclError:
+            return self.pend_h
+        if h > 1:
+            self.pend_h = h
+        return self.pend_h
+
+    def finished(self):
+        """剛收完、還沒收掉的那一筆（HubWindow.recv_done）；已經有更新的一版在等 → None，直接讓你看新的那一版。"""
+        d = getattr(self.win, "recv_done", {}).get(self.app["id"])
+        pend = (self.v or {}).get("pending") or {}
+        if not d or self.busy or (has_pending(self.v or {}) and pend.get("version") != d["version"]):
+            return None
+        return d
+
+    def finished_text(self, d):
+        """放得下就寫花了多久，放不下只寫收完了，不要變兩行。"""
+        base = f"✓ v{d['version']} 收更新完成"
+        text = f"{base}　花了 {estimate.fmt_seconds(d['secs'])}"
+        room = self.win.card_width() - 2 * PAD - px(self.win, 40)
+        return text if not self.win.list_mode and self.f.bold.measure(text) <= room else base
+
+    def draw_finished(self, row, d):
+        p = self.panel(row, "owner")
+        self.label(p, self.finished_text(d), "owner", font=self.f.bold).grid(row=0, column=0, sticky="ew")
+        if d.get("window"):
+            self.label(p, "收更新視窗還開著，看完可以關掉", "muted").grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        fl = Flow(p, p.cget("bg"))
+        fl.grid(row=2, column=0, sticky="new", pady=(8, 0))
+        fl.add(self.flow_link(fl, "知道了", lambda: self.win.clear_finished(self.app["id"])))
+        if self.win.hub.receive_tail(self.app["id"]):
+            fl.add(self.flow_link(fl, "看紀錄", self.on_receive_log))
+        # 撐成和剛剛那一塊一樣高：下面的卡片不會動
+        tk.Frame(p, bg=p.cget("bg"), width=1, height=max(1, d.get("h", 0) - 22)).grid(row=0, column=1, rowspan=3)
+        p.rowconfigure(2, weight=1)
 
     def show_receiving(self):
         """只換字和上緣那條，卡片不重做、不變高。"""

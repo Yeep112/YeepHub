@@ -200,14 +200,15 @@ class GuiV0120Test(unittest.TestCase):
         with mock.patch.object(self.gui.messagebox, "askokcancel", side_effect=lambda *a, **k: asked.append(a[1]) or True):
             win.start_receive(card)
             end = time.time() + 6
-            while time.time() < end and not any("收更新完成" in t for t in texts):
+            while time.time() < end and card.app["id"] not in win.recv_done:
                 self.gui._pump(self.root, 1)
                 time.sleep(0.02)
         self.assertIn("在背景收", asked[0])
         self.assertEqual(calls, [True])
         self.assertFalse(any("背景收更新" in t for t in texts))                # v0.57.0：不在卡片上多一行，寫在按鈕和「待收」那一行
         self.assertEqual(card._step, (3, 4))
-        self.assertIn("收更新完成", card.msg.cget("text"))
+        self.assertIsNotNone(card.finished())                                  # v0.58.0：寫在「待收」的位置，不多一行
+        self.assertFalse(any("收更新完成" in t for t in texts))
 
     def test_window_when_receive_asks(self):
         win, hub = self.win, self.hub

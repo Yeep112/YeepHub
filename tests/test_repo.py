@@ -82,7 +82,7 @@ class RepoTest(unittest.TestCase):
         ci_only = {os.path.join("tools", "capture_shots.py"): {"playwright"},
                    os.path.join("tools", "shot_inspectr.py"): {"numpy", "qcodes", "plottr"}}
         stdlib = set(sys.builtin_module_names) | {
-            "__future__", "argparse", "ast", "atexit", "contextlib", "copy", "ctypes", "glob", "hashlib", "io", "json", "os",
+            "__future__", "argparse", "ast", "atexit", "contextlib", "copy", "ctypes", "difflib", "glob", "hashlib", "io", "json", "os",
             "pathlib", "queue", "re", "shutil", "signal", "subprocess", "sys", "tempfile", "threading", "time",
             "tkinter", "typing", "unittest", "urllib", "webbrowser", "zipfile", "collections", "functools",
             "itertools", "math", "string", "struct", "datetime", "platform", "socket", "ssl", "errno", "stat",

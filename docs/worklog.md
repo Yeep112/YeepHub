@@ -10,6 +10,15 @@
 
 ---
 
+## v0.58.0（2026-12-25）— 收完也不多一行、隱私規則加「規則和詢問不算保障」｜狀態：已推 pending
+
+使用者 00:53 貼回清單 1、2。
+1. 收完寫在原本「待收」的位置：`Card.finished`／`finished_text`／`draw_finished`／`measure_pend`，`HubWindow.recv_done`／`show_finished`／`_finished_tick`／`clear_finished`。沒有輪詢，只有收完後排一次。
+2. 共用的隱私規則（`CLAUDE.md` 那一節）加上 Daybook 的四行，一字不差，Daybook 不用改；用 `--write` 放到其他 repo。
+   `tools/privacy_rule.py`：以前整節換掉，會把別的軟體多寫的刪掉。現在分「舊寫法」和「多寫的」（`_diff`、`merge`、`extras`），多寫的留著、只提醒。`check_github`／`check_private` 回傳多一格「怎麼做」。
+- 測試：`tests/test_busy_pc.py`、`tests/test_privacy_rule.py`，資料都是編的。
+- 還沒做完：各軟體自己的 `docs/隱私.md`（擋得住的／擋不住的）只有 Daybook 有；Tallomi 卡片「這個月記了幾筆」還在等使用者確認（涉及隱私，沒有做）。
+
 ## v0.57.0（2026-12-24）— 收更新開始時卡片不變高、電腦在跑別的測試先提醒、說明改白話｜狀態：已推 pending
 
 使用者 23:24 貼回清單 4 項。

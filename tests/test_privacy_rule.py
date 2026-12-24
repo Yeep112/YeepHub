@@ -42,6 +42,44 @@ class PrivacyRuleTest(unittest.TestCase):
             self.assertEqual(P.main([d, "--write"], out=said.append), 0)        # 舊的內容換成最新的
             self.assertEqual(read(d, "CLAUDE.md"), text)
 
+    MORE = ("- **這個軟體自己多寫的一條**：照片放回去之前先確認是不是同一張。\n"
+            "  - 底下再細講一點：檔名一樣、大小不一樣也要問。\n")
+
+    def test_what_one_app_adds_is_kept_and_reported(self):
+        """v0.58.0：Daybook 那邊使用者說的「規則和詢問不算保障」差點被 --write 蓋掉。"""
+        rule = P.block()
+        lines = rule.split("\n")
+        at = next(i for i, x in enumerate(lines) if x.startswith("- 建議清單裡"))
+        mine = "\n".join(lines[:at]) + "\n" + self.MORE + "\n".join(lines[at:])
+        with tempdir() as d:
+            path, said = os.path.join(d, "CLAUDE.md"), []
+            write(path, "# 工具\n\n" + mine + "\n## 別的\n- 乙\n")
+            self.assertEqual(P.main([d], out=said.append), 0)                   # 多寫的不算「不是最新的」
+            self.assertIn("多寫了 2 行", said[0])
+            self.assertIn("這個軟體自己多寫的一條", said[0])
+            write(path, read(path).replace("再三確認", "問一下"))                 # 多寫＋有一條是舊的：只換舊的
+            said.clear()
+            self.assertEqual(P.main([d], out=said.append), 1)
+            self.assertTrue(any("會換成最新寫法的" in x and "問一下" in x for x in said))
+            self.assertEqual(P.main([d, "--write"], out=said.append), 0)
+            self.assertEqual(read(path), "# 工具\n\n" + mine + "\n## 別的\n- 乙\n")     # 多寫的還在原本的位置
+        from tests.helpers import FakeNet
+        net = FakeNet(refs={"Y/甲": {"main": "m"}}, raw={("Y/甲", "m", "CLAUDE.md"): mine.encode()})
+        got = P.check_github([{"name": "甲", "repo": "Y/甲"}], net, rule, said.append)
+        self.assertEqual([(n, fix) for n, _w, fix in got], [("甲", P.KEEP)])
+        said.clear()
+        P.remind(got, said.append)
+        self.assertIn("不要刪掉", said[0])
+        self.assertNotIn("--write", said[0])                                    # 不會叫人蓋掉
+
+    def test_new_line_added_to_shared_rule(self):
+        """共用的規則多了一條：每個軟體放進去，不會把別的當成多寫的。"""
+        rule = P.block()
+        old = "\n".join(x for x in rule.split("\n") if "規則和詢問" not in x and "技術上" not in x and "別的對話一定會" not in x)
+        self.assertNotEqual(old, rule)
+        self.assertEqual(P.put("# x\n\n" + old, rule), "# x\n\n" + rule)
+        self.assertEqual(P.extras({"CLAUDE.md": old}.get, rule), [])
+
     def test_new_app_is_told_first(self):
         with tempdir() as d:
             root, folder, said = fake_root(d), new_tool(d), []
@@ -63,11 +101,11 @@ class PrivacyRuleTest(unittest.TestCase):
                            ("Y/甲", "m", "AGENTS.md"): ("- 重點\n" + P.SHORT + "\n").encode(),
                            ("Y/乙", "m", "CLAUDE.md"): good.encode(), ("Y/乙", "p", "CLAUDE.md"): old.encode(),
                            ("Y/丙", "m", "CLAUDE.md"): "# 沒有".encode()})
-        found = dict(P.check_github(apps, net, rule, lambda s: None))
+        found = {n: w for n, w, _fix in P.check_github(apps, net, rule, lambda s: None)}
         self.assertEqual(set(found), {"乙", "丙", "丁"})               # 甲是最新的；Tallomi 是私人的，這裡不看
         self.assertIn("被改過", found["乙"])                            # 有待收的就看待收的
         self.assertIn("沒有隱私規則", found["丙"])
-        self.assertEqual([n for n, _w in P.check_github(apps, FakeNet(offline=True), rule, lambda s: None)], ["GitHub"])   # 沒網路：說沒檢查到，不亂說誰漏了
+        self.assertEqual([x[0] for x in P.check_github(apps, FakeNet(offline=True), rule, lambda s: None)], ["GitHub"])   # 沒網路：說沒檢查到，不亂說誰漏了
         said = []
         self.assertEqual(P.main(["--github"], out=said.append, net=FakeNet()), 0)       # 全部漏了也不擋
         self.assertTrue(any("提醒" in x or "::warning" in x for x in said))
@@ -91,7 +129,7 @@ class PrivacyRuleTest(unittest.TestCase):
             git("add", "."), git("commit", "-qm", "x"), git("update-ref", "refs/remotes/origin/main", "HEAD")
             write(os.path.join(folder, "CLAUDE.md"), P.block())                 # 只改了這裡、還沒推：不算
             said = []
-            self.assertEqual([n for n, _w in P.check_private(d, P.block(), said.append, fetch=False)], ["yeep-core"])
+            self.assertEqual([x[0] for x in P.check_private(d, P.block(), said.append, fetch=False)], ["yeep-core"])
             self.assertTrue(any("沒有 tallomi-dev 資料夾" in x for x in said))
             git("commit", "-qam", "y"), git("update-ref", "refs/remotes/origin/main", "HEAD")
             self.assertEqual(P.check_private(d, P.block(), said.append, fetch=False), [])
