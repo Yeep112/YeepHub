@@ -67,10 +67,16 @@ class PrivacyRuleTest(unittest.TestCase):
         self.assertEqual(set(found), {"乙", "丙", "丁"})               # 甲是最新的；Tallomi 是私人的，這裡不看
         self.assertIn("被改過", found["乙"])                            # 有待收的就看待收的
         self.assertIn("沒有隱私規則", found["丙"])
-        self.assertEqual(P.check_github(apps, FakeNet(offline=True), rule, lambda s: None), [])     # 沒網路：不亂說
+        self.assertEqual([n for n, _w in P.check_github(apps, FakeNet(offline=True), rule, lambda s: None)], ["GitHub"])   # 沒網路：說沒檢查到，不亂說誰漏了
         said = []
         self.assertEqual(P.main(["--github"], out=said.append, net=FakeNet()), 0)       # 全部漏了也不擋
         self.assertTrue(any("提醒" in x or "::warning" in x for x in said))
+
+    def test_cloud_step_really_goes_online(self):
+        """v0.55.0：整個雲端工作設成不連網，那一步沒有另外打開的話，每個都「讀不到」、看起來卻是通過。"""
+        with open(os.path.join(P.ROOT, ".github", "workflows", "test.yml"), encoding="utf-8") as f:
+            step = f.read().split("tools/privacy_rule.py --github")[0].rsplit("- name:", 1)[1]
+        self.assertIn('YEEPHUB_TEST_NO_NETWORK: ""', step)
 
     def test_private_reads_github_branch(self):
         import subprocess

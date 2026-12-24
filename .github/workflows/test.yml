@@ -79,6 +79,8 @@ jobs:
 
       - name: 每個公開 repo 的隱私規則是不是最新的（只提醒，不擋發佈，v0.55.0）
         if: runner.os == 'Linux'
+        env:
+          YEEPHUB_TEST_NO_NETWORK: ""          # 上面整個工作設成不連網；這一步要真的去讀各個 repo
         run: python tools/privacy_rule.py --github
 
       - name: 視窗自我測試（雙擊 YeepHub.pyw --selftest 一樣的檢查）

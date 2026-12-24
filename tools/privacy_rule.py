@@ -88,7 +88,7 @@ def _problem(read, rule):
 def check_github(apps, net, rule, out=print):
     """每個公開 repo：有待收的看 pending，沒有就看 main。→ 要提醒的 [(名字, 說明)]；讀不到的只說讀不到。"""
     from yeephub.net import NetError
-    found, private = [], {name for _d, name in PRIVATE}
+    found, private, read_ok = [], {name for _d, name in PRIVATE}, 0
     for app in apps:
         if not app.get("repo") or app["name"] in private:
             continue
@@ -107,9 +107,12 @@ def check_github(apps, net, rule, out=print):
         except NetError as e:
             out(f"… {app['name']}：讀不到 GitHub（{e}），這次不比")
             continue
+        read_ok += 1
         out(f"{'⚠' if why else '✓'} {app['name']}（{branch}）：{why or '隱私規則是最新的'}")
         if why:
             found.append((app["name"], why))
+    if not read_ok:                        # 一個都沒讀到＝等於沒檢查，不能看起來像通過
+        found.append(("GitHub", "一個 repo 都讀不到，這次等於沒有檢查"))
     return found
 
 
@@ -138,7 +141,7 @@ def check_private(parent, rule, out=print, fetch=True):
 
 def remind(found, out=print):
     for name, why in found:
-        text = f"{name}：{why}。{FIX}"
+        text = f"{name}：{why}" + ("" if name == "GitHub" else f"。{FIX}")
         out(f"::warning title=隱私規則::{text}" if os.environ.get("GITHUB_ACTIONS") else f"⚠ 提醒：{text}")
 
 
