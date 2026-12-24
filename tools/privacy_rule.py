@@ -13,7 +13,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TITLE = "## 會涉及使用者隱私的改動"
-SHORT = "- **會涉及使用者隱私的改動**：先在對話寫「這樣做會涉及我的隱私」，再三確認（至少兩次）；沒有明確同意就略過不做（詳見 CLAUDE.md 那一節）。"
+SHORT = "- **會涉及使用者隱私的改動**：先在對話寫「這樣做會涉及我的隱私」，再三確認（至少兩次）；沒有明確同意就略過不做；修改時用自己編的測試檔測、用完刪掉（詳見 CLAUDE.md 那一節）。"
 SECTION = re.compile(r"^" + re.escape(TITLE) + r".*?(?=^## |\Z)", re.S | re.M)
 
 
