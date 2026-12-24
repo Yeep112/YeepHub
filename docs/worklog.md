@@ -23,7 +23,7 @@
    主要是三件事：啟動磚不再做兩次（重建前的寬度先記著）、同一個軟體的資料一次只算一遍（38 個軟體時原本算 387 次）、看不到的卡片接著畫。
 7. 20 個 `test_v0xxx.py` 搬進 14 個依功能命名的檔（腳本搬的，內容沒改）：`test_autostart`、`test_auto_check`、`test_receive_progress`、`test_receive_status`、`test_errors`、`test_view`、`test_settings`、
    `test_ai_peers`、`test_backups`、`test_app_messages`、`test_activity`、`test_palette`、`test_present`、`test_yeep_json`。搬之前 614 項，搬完 614 項，另外新加 9 項。
-- 還沒做完：`docs/找人試用.md` 還沒有人試過；Yeep Hub 自己的截圖還是舊的介紹文字。
+- 還沒做完：`docs/找人試用.md` 還沒有人試過。
 
 ## v0.52.0（2026-12-24）— 給沒有技術背景的人用、收更新只跑輕量測試、上一輪 9 項｜狀態：已推 pending（接在還沒收的 v0.51.0 後面）
 
