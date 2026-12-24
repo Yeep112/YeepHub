@@ -18,6 +18,7 @@ Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程�
   "id": "sample-tool",
   "name": "樣品工具",
   "tagline": "一句話說明",
+  "plain": "白話的一句話：沒學過這行的人也看得懂（可以不寫；有寫的話，卡片上顯示這句）",
   "icon": "icon.png",
   "color": "#7c5cff",
   "group": "lab",

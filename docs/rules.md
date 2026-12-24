@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（91 條，照主題分節）
+# Yeep Hub 的規則：完整版（92 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -242,7 +242,7 @@
 65. **背景工作的進度不能一筆一筆畫**（v0.19.0，使用者 2026-12-15 影片「捲動頁面卡頓」：收更新跑測試一秒印好幾百行，每行都改卡片的字、重畫動態島、改右下角提示，
     `_poll` 又一次把佇列清光 → 視窗來不及捲動）：`_poll` 裡 `recvline` 只記在 `_recv_pending`（每個軟體最後一行），`_flush_recv` 最多 `RECV_UI_MS`（0.4 秒）更新一次、
     字一樣就不動；`progress`（下載／安裝）每一輪每個軟體只畫最後一筆（`_apply_progress`），某個軟體的結果（done）之前先把它的進度畫完、丟掉還沒畫的那一行。
-    以後新增「背景執行緒一直丟東西給畫面」的功能，一樣要併在一起畫（`tests/test_v0190.py` 有 3000 行的測試）。
+    以後新增「背景執行緒一直丟東西給畫面」的功能，一樣要併在一起畫（`tests/test_receive_progress.py` 有 3000 行的測試）。
 70. **主視窗的滾輪只管主視窗**（v0.23.1，使用者 2026-12-17 影片：在「上次收更新的紀錄」裡滾，後面主視窗也一起捲）：`ScrollFrame` 的 `bind_all` 一律先過 `_mine(e)`
     （事件的元件 `winfo_toplevel()` 是主視窗才捲；元件名字是字串的先 `nametowidget`；找不到就不捲）。小視窗、選單、浮出說明自己處理滾輪。
     **測試碰收更新紀錄**：`tests/__init__.py` 把 receivemark 的 `path`／`_hub_mark_path` 包起來，暫存資料夾以外的一律 AssertionError（雲端也抓得到）；
@@ -316,6 +316,12 @@
     - 釘在「常用」的不再出現在「今天」。大磚（`ui.big_tiles`）的數據走 `view()["data"]`，所以展示模式、關掉即時數據時自動沒有；新的顯示數據的地方也要走這條。
     - 提醒那一條（`set_notice`）一次只有一個：`check_outdated`（重新打開）不蓋掉別的。收更新還在跑時不叫人重開（檔案可能會換回去）。
     - 網站最上面是 `hub.start`（這是什麼、三步、下載）；手機上不給 Windows 的下載。Magpie 不放「我想…」（v0.45.0 決定的）。
+92. **白話的一句、打開中、問一次自動更新、先畫看得到的**（v0.53.0）：
+    - 卡片上的那一句走 `localapps.one_line(app)`：有 `plain` 就用它，沒有才用 `tagline`。`plain` 不放專有名詞（`test_yeep_json.py` 會擋）；各軟體的 `yeep.json` 想自己寫就加 `plain`，寫了以它為準（同第 1 條的共用欄位）。
+    - 「打開中…」是 `card.opening`，叫起來之後固定 `OPENING_MS` 就放開，不輪詢、不去找對方的視窗。這段時間從哪裡再打開都只說一聲（`open_app` 開頭擋）。
+    - `offer_auto_update` 一輩子只問一次（`ui.auto_offered`），答「好」＝按設定裡同一個開關；開發資料夾不算（擁有者用收更新）。AI 不能代為回答。
+    - 整個畫面重建（`build`）包在 `hub.same_moment()` 裡：同一個軟體的 `view` 只算一次。只能包「純粹畫畫面」的一小段，裡面不要改資料再讀。
+    - 換外觀用 `build(first_screen=True)`：沒畫到的卡片 `card.unfilled` 是真的，`_fill_tick` 接著畫；新的程式要用卡片裡的元件時，先看它畫了沒（`refresh` 一次就好）。
 
 ### Windows、工作列、背景執行、設定
 
@@ -359,8 +365,7 @@
 ### 測試、隱私
 
 82. **測試檔依功能命名**（v0.37.0）：新的測試寫進依功能命名的檔（`tests/test_dock.py`、`tests/test_welcome.py`…，沒有合適的就開一個），
-    **不再開新的 `test_v0xxx.py`**（`tests/test_repo.py` 的 `OLD_VERSION_TESTS` 是現有的清單，多一個就不過）。
-    舊的 `test_v0xxx.py` 碰到要改時順手把那幾個測試搬到功能檔、整個搬空就刪掉並從清單拿掉；不要為了搬而搬。
+    **不再開新的 `test_v0xxx.py`**（`tests/test_repo.py` 會擋；v0.53.0 舊的 20 個全部搬完了）。
     v0.39.0 拆了最舊的三個（照類別搬、內容沒改）：`test_housekeep`、`test_customize`（改名字／啟動參數／專注／設定備份）、`test_localapps`（yeep.json／外掛／迷你列）、
     `test_status`、`test_health`、`test_portable`、`test_shortcut_targets`、`test_cards_order`（自訂順序／{名字}／每週回顧）、`test_receive_flow`（體檢、互相提醒、一個一個收；紀錄檔本身在 `test_receive`）、`test_mac_bundle`。
 

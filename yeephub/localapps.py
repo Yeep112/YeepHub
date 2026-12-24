@@ -6,7 +6,7 @@
     "yeep": 1,
     "id": "sample-tool",                 小寫英文、數字、- ，2～40 個字
     "name": "樣品工具",
-    "tagline": "一句話說明",  "description": "長一點的說明",
+    "tagline": "一句話說明",  "plain": "給完全不懂的人看的一句話（可以不寫）",  "description": "長一點的說明",
     "icon": "icon.png",                  資料夾裡的 PNG／GIF（相對路徑）
     "color": "#7c5cff",  "group": "lab",
     "launch": ["run.bat", "run.command"],    第一個存在的檔案用來打開（跟 apps.json 一樣）
@@ -115,7 +115,7 @@ def validate(man):
     if not isinstance(launch, list) or not launch or not all(_rel_ok(x) for x in launch):
         raise ManifestError("yeep.json 的 launch 要是資料夾裡的檔案（例如 [\"run.bat\"]）")
     out = {"yeep": FORMAT, "id": aid, "name": man["name"].strip()[:60], "launch": launch[:4]}
-    for k, n in (("tagline", 120), ("description", 600)):
+    for k, n in (("tagline", 120), ("plain", 80), ("description", 600)):
         if isinstance(man.get(k), str):
             out[k] = man[k].strip()[:n]
     if _rel_ok(man.get("icon")):
@@ -167,7 +167,7 @@ def to_app(man, folder):
         for k in ("icon", "status"):
             if man.get(k):
                 man[k] = bundle + "/" + man[k]
-    app = {"id": man["id"], "name": man["name"], "tagline": man.get("tagline", ""),
+    app = {"id": man["id"], "name": man["name"], "tagline": man.get("tagline", ""), "plain": man.get("plain", ""),
            "description": man.get("description", ""), "repo": man.get("repo", ""),
            "published": {"kind": "local"}, "local": True, "local_folder": folder,
            "install": {"folder_name": os.path.basename(folder), "default_dirs": [folder],
@@ -189,10 +189,15 @@ def to_app(man, folder):
     return app
 
 
+def one_line(app):
+    """卡片上的那一句（v0.53.0）：有 plain（白話，沒學過這行的人也看得懂）就用它，沒有才用 tagline（給內行人看的）。"""
+    return app.get("plain") or app.get("tagline") or ""
+
+
 def example(app):
     """把 apps.json 裡的一個軟體寫成 yeep.json 的樣子（tools/make_yeep_json.py 用：各軟體的 repo 放一份）。"""
     out = {"yeep": FORMAT, "id": app["id"], "name": app["name"]}
-    for k in ("tagline", "color", "group", "repo", "accepts"):
+    for k in ("tagline", "plain", "color", "group", "repo", "accepts"):
         if app.get(k):
             out[k] = app[k]
     out["launch"] = list(app["install"].get("launch", []))
@@ -203,7 +208,7 @@ def example(app):
 
 
 # apps.json 和各軟體自己的 yeep.json 都有的欄位（v0.26.0）：以 yeep.json 為準，apps.json 跟著改
-SHARED = ("name", "tagline", "color", "group", "repo", "accepts", "launch", "version")
+SHARED = ("name", "tagline", "plain", "color", "group", "repo", "accepts", "launch", "version")
 
 
 def compare(app, man):

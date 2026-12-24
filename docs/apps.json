@@ -67,6 +67,7 @@
    "role": "hub",
    "name": "Yeep Hub",
    "tagline": "桌面版：在一個視窗裡打開所有軟體、各自更新、一鍵還原",
+   "plain": "在同一個視窗裡安裝、打開、更新所有軟體",
    "description": "把這裡的軟體都放在同一個視窗：從這裡裝、從這裡打開、有新版從這裡更新，更新完不喜歡可以一鍵還原。有新版會通知你，要不要更新你決定。沒有網路也能打開所有軟體。",
    "repo": "Yeep112/YeepHub",
    "icon": "icons/yeephub.png",
@@ -136,6 +137,7 @@
    "id": "tallomi",
    "name": "Tallomi",
    "tagline": "個人帳本：電腦和手機一起用",
+   "plain": "記帳、看預算：電腦和手機一起用，帳本只在你自己手上",
    "description": "記帳、預算、報表，手機加到主畫面就能用（帳本存在自己的手機或電腦上）。下載和安裝在 Tallomi 自己的網站；沒有共用帳號，每個人用自己的帳本。",
    "repo": "Yeep112/tallomi",
    "icon": "icons/tallomi.png",
@@ -188,6 +190,7 @@
     "sample"
    ],
    "tagline": "Raman、蝕刻率、PPMS、SQUID 分析與作圖，樣品紀錄和研究日誌",
+   "plain": "把實驗量到的數據畫成圖、算出結果，也記下每片樣品做過什麼",
    "description": "實驗室常用的分析工具：Raman、Etching rate、PPMS、SQUID，樣品頁、蝕刻紀錄（寫進共用的 Google Sheet）和研究日誌。量測電腦（Python 3.9）也能用。",
    "repo": "Yeep112/MagicTool",
    "icon": "icons/magictool.png",
@@ -263,6 +266,7 @@
    ],
    "name": "LowTempAnalysis",
    "tagline": "低溫量測（qcodes .db）的 1D／2D 分析",
+   "plain": "打開低溫實驗的量測檔，點一筆就畫好圖、算好數值",
    "description": "讀 qcodes 的 .db，1D、2D 分析、批次作圖、資料總表。每一版都有發佈者的簽章，Yeep Hub 會先驗證簽章再安裝。",
    "repo": "Yeep112/LowTempAnalysis",
    "icon": "icons/lowtempanalysis.png",
@@ -343,6 +347,7 @@
    "id": "magpie",
    "name": "Magpie",
    "tagline": "從 Instagram、Facebook、Threads、YouTube 等存照片和影片",
+   "plain": "把社群上看到的照片和影片存到自己的手機或電腦",
    "description": "iPhone 用分享選單（捷徑 + a-Shell）存照片和影片，也有電腦版。",
    "repo": "Yeep112/Magpie",
    "icon": "icons/magpie.png",
@@ -411,6 +416,7 @@
     "db"
    ],
    "tagline": "plottr-inspectr 的桌面啟動器（非官方）",
+   "plain": "快速翻看量測資料：點一筆就看到圖",
    "description": "把 plottr 的 plottr-inspectr 變成一般的桌面程式：雙擊打開、自己的圖示、拖 .db 進來就開。",
    "repo": "Yeep112/inspectr-launcher",
    "icon": "icons/inspectr.png",
@@ -478,6 +484,7 @@
     "sample"
    ],
    "tagline": "Jupyter Notebook 的桌面啟動器（非官方）",
+   "plain": "雙擊就打開寫程式、做計算的筆記本（Jupyter），不用打指令",
    "description": "雙擊就打開 Jupyter Notebook，自動找到裝了 Jupyter 的 Python／conda 環境。",
    "repo": "Yeep112/notebook-launcher",
    "icon": "icons/notebook.png",
@@ -547,6 +554,7 @@
     "view"
    ],
    "tagline": "每天的待辦、實驗日誌和記事本；手機也能用，資料只留在自己的裝置",
+   "plain": "今天要做的事和日記放在同一頁；手機也能用，內容只留在你的裝置",
    "description": "今天要做的事和今天的日誌在同一頁；待辦可以重複，日誌有 #標籤 和搜尋，記事本邊打邊存。電腦上是自己的視窗，手機從網站加到主畫面，沒有網路也能用。沒有帳號、沒有伺服器：內容只存在你自己的裝置上，每個人的 Daybook 各自獨立。",
    "repo": "Yeep112/Daybook",
    "icon": "icons/daybook.png",

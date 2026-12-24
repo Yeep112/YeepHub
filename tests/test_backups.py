@@ -1,6 +1,6 @@
-"""v0.16.0：留好幾版備份可以選要還原到哪一版、下載斷線自動再試一次並接著下載、更新前看跳過的每一版改了什麼、
-收更新用最近 5 次估時間（大約還要多久）、排時間提醒收更新、打開速度進體檢、Ctrl+K 找更新說明和動態、
-一鍵打開一組軟體、動態匯出、網站顯示待收（tests/site.test.js）。"""
+"""留好幾版備份、還原到哪一版、下載斷線接著下載。
+
+從 test_v0160 搬來（v0.53.0：測試檔依功能命名，內容沒改）。"""
 import hashlib
 import io
 import os
@@ -8,8 +8,7 @@ import time
 import unittest
 
 from tests.helpers import app_cfg, make_zip, tempdir, write
-from yeephub import demo, estimate, housekeep, installer, sources
-from yeephub import net as netmod
+from yeephub import demo, housekeep, installer, net as netmod
 from yeephub.installer import InstallError, Installer
 
 try:
@@ -24,6 +23,19 @@ except Exception:  # noqa: BLE001
 def files(version):
     return {"run_magic.bat": "echo run\r\n", "release.json": '{"version": "%s"}' % version,
             "magic/core.py": "print('v%s')\n" % version, "magic/only_%s.py" % version.replace(".", "_"): "x\n"}
+
+
+class Resp(io.BytesIO):
+    def __init__(self, data, status=200, fail_after=None):
+        super().__init__(data)
+        self.status, self.fail_after, self.headers = status, fail_after, {"Content-Length": str(len(data))}
+
+    def read(self, n=-1):
+        if self.fail_after is not None and self.tell() >= self.fail_after:
+            raise ConnectionResetError("網路斷了")
+        if self.fail_after is not None and n and n > 0:
+            n = min(n, self.fail_after - self.tell()) or 1
+        return super().read(n)
 
 
 class BackupsTest(unittest.TestCase):
@@ -123,19 +135,6 @@ class BackupsTest(unittest.TestCase):
             demo.cleanup(dd)
 
 
-class Resp(io.BytesIO):
-    def __init__(self, data, status=200, fail_after=None):
-        super().__init__(data)
-        self.status, self.fail_after, self.headers = status, fail_after, {"Content-Length": str(len(data))}
-
-    def read(self, n=-1):
-        if self.fail_after is not None and self.tell() >= self.fail_after:
-            raise ConnectionResetError("網路斷了")
-        if self.fail_after is not None and n and n > 0:
-            n = min(n, self.fail_after - self.tell()) or 1
-        return super().read(n)
-
-
 class DownloadRetryTest(unittest.TestCase):
     DATA = bytes(range(256)) * 4000                    # 1 MB
 
@@ -212,76 +211,8 @@ class DownloadRetryTest(unittest.TestCase):
             demo.cleanup(dd)
 
 
-class NotesAndEstimateTest(unittest.TestCase):
-    def test_notes_between(self):
-        pub = {"version": "1.3.0", "date": "d3", "notes": ["c"],
-               "history": [["1.2.0", "d2", ["b1", "b2"]], ["1.1.0", "d1", ["a"]], ["1.0.0", "d0", ["old"]]]}
-        self.assertEqual([v for v, _d, _n in sources.notes_between(pub, "1.0.0")], ["1.3.0", "1.2.0", "1.1.0"])
-        self.assertEqual([v for v, _d, _n in sources.notes_between(pub, "1.2.0")], ["1.3.0"])
-        self.assertEqual([v for v, _d, _n in sources.notes_between(pub, None)], ["1.3.0"])
-        self.assertEqual(sources.notes_between({"version": "1"}, "0.9")[0], ("1", "", []))
-
-    def test_receive_estimate_uses_recent_five(self):
-        hist = [1000, 1000, 1000, 60, 70, 80, 90, 100]
-        lo, hi, basis = estimate.receive_range(hist, None)
-        self.assertEqual((lo, round(hi)), (60, 120))
-        self.assertIn("最近 5 次", basis)
-        self.assertEqual(estimate.expected(hist), 80)
-        self.assertEqual(estimate.expected([], 300), 300)
-        self.assertEqual(estimate.expected([10, 20]), 15)
-        self.assertEqual(estimate.remaining_text(600, 360), "大約還要 4 分鐘")
-        self.assertEqual(estimate.remaining_text(600, 590), "快好了")
-        self.assertEqual(estimate.remaining_text(600, 800), "比平常久一點")
-        self.assertEqual(estimate.remaining_text(None, 10), "")
-
-
-class HubV0160Test(unittest.TestCase):
-    def setUp(self):
-        self.hub, self.d = demo.make(owner_mode=True)
-
-    def tearDown(self):
-        demo.cleanup(self.d)
-
-    def test_app_sets(self):
-        hub = self.hub
-        self.assertEqual(hub.app_sets(), [])
-        hub.add_to_set("量測", "lowtempanalysis")
-        hub.add_to_set("量測", "inspectr")
-        hub.add_to_set("量測", "inspectr")                                    # 不會重複
-        self.assertEqual(hub.app_sets(), [{"name": "量測", "apps": ["lowtempanalysis", "inspectr"]}])
-        self.assertEqual(hub.sets_of("inspectr"), ["量測"])
-        with self.assertRaises(KeyError):
-            hub.add_to_set("量測", "nope")
-        hub.remove_from_set("量測", "inspectr")
-        hub.remove_from_set("量測", "lowtempanalysis")                        # 空了：整個組合不見
-        self.assertEqual(hub.app_sets(), [])
-
-    def test_report_text(self):
-        hub = self.hub
-        hub.log_event("open", "magictool", "打開 Magic Tool")
-        hub.write_error("ValueError: 測試")
-        text = hub.report_text()
-        for part in ("== 各軟體", "== 體檢", "== 動態", "打開 Magic Tool", "Magic Tool："):
-            self.assertIn(part, text)
-        self.assertNotIn("token", text.lower())
-
-    def test_startup_stats_and_health(self):
-        hub = self.hub
-        self.assertIsNone(hub.startup_stats())
-        for s_ in (0.8, 0.9, 1.0):
-            hub.note_startup(s_)
-        hub.note_startup(30, background=True)                                  # 開機那次不算進一般的
-        self.assertEqual(hub.startup_stats(), (1.0, 0.9, 3))
-        self.assertTrue(any(x["name"] == "打開速度" and x["all"] for x in hub.health_ok()))
-        self.assertFalse([i for i in hub.health() if i["fix"] == "housekeep"])
-        hub.note_startup(5.0)
-        slow = [i for i in hub.health() if i["fix"] == "housekeep"]
-        self.assertEqual(len(slow), 1)
-        self.assertIn("5.0 秒", slow[0]["text"])
-
-
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")
-class GuiV0160Test(unittest.TestCase):
+class ChooseVersionTest(unittest.TestCase):
     def setUp(self):
         from yeephub import gui
         self.gui = gui
@@ -299,89 +230,6 @@ class GuiV0160Test(unittest.TestCase):
         except tk.TclError:
             pass
         demo.cleanup(self.d)
-
-    def test_next_time(self):
-        nt = self.gui.next_time
-        t = time.mktime((2026, 12, 14, 22, 0, 0, 0, 0, -1))
-        self.assertEqual(time.localtime(nt("23:00", t))[2:4], (14, 23))
-        self.assertEqual(time.localtime(nt("21:00", t))[2:4], (15, 21))       # 過了：明天
-
-    def test_receive_reminder_only_reminds(self):
-        win = self.win
-        self.assertIsNone(win.ask_receive_remind(answer="亂打"))
-        at = win.ask_receive_remind(answer="23:00")
-        self.assertEqual(win.receive_remind_at(), at)
-        self.assertIsNotNone(win._remind_job)
-        win.hub.ui_set("receive_remind_at", time.time() - 3600)               # 錯過了（那時沒開）：12 小時內還會提醒
-        self.assertEqual(win.schedule_receive_remind(), 0)
-        win.hub.ui_set("receive_remind_at", time.time() - 13 * 3600)          # 太久：算了
-        self.assertIsNone(win.schedule_receive_remind())
-        self.assertIsNone(win.receive_remind_at())
-        receives = []
-        win.start_batch = lambda *a, **k: receives.append(a)
-        self.assertTrue(win.receive_remind())
-        self.assertEqual(receives, [])                                         # 只提醒，不會自己收
-        self.assertIn("等你收", win.notice_state["text"])
-        self.assertEqual([b[0] for b in win.notice_state["buttons"]], ["開始收…", "晚 1 小時", "不用"])
-        win.notice_state["buttons"][1][1]()                                    # 晚 1 小時
-        self.assertAlmostEqual(win.receive_remind_at(), time.time() + 3600, delta=5)
-        win.set_receive_remind(None)
-        self.assertIsNone(win.receive_remind_at())
-
-    def test_receive_dialog_has_schedule(self):
-        win, g = self.win, self.gui
-        dlg = win.open_receive_batch()
-        labels = [b.cget("text") for b in dlg.foot.items if isinstance(b, g.Btn)]
-        self.assertIn("排時間提醒…", labels)
-        self.assertIsNotNone(dlg.schedule(answer="7:30"))
-        self.assertIsNone(win.receive_dlg)
-        dlg = win.open_receive_batch()
-        labels = [b.cget("text") for b in dlg.foot.items if isinstance(b, g.Btn)]
-        self.assertIn("取消 07:30 的提醒", labels)
-        dlg.close()
-
-    def test_receive_left(self):
-        card = next(c for c in self.win.receive_cards())
-        self.assertEqual(card.receive_left(), "")
-        for s_ in (600, 600, 600):
-            self.hub.store.add_timing(card.app["id"], "receive_s", s_)
-        card.recv_t0 = time.time() - 360
-        self.assertEqual(card.receive_left(), "大約還要 4 分鐘")
-        card.recv_t0 = None
-
-    def test_open_app_set_one_by_one(self):
-        win = self.win
-        ids = [aid for aid, c in win.cards.items() if c.open_btn is not None and not c.open_btn.instate(["disabled"])][:2]
-        self.assertEqual(len(ids), 2)
-        win.ask_add_to_set(ids[0], answer="量測")
-        win.ask_add_to_set(ids[1], answer="量測")
-        self.assertIn("量測", win.set_btns)
-        later, opened = [], []
-        win.open_app = lambda card: opened.append(card.app["id"])
-        got = win.open_app_set("量測", later=lambda ms, fn: later.append((ms, fn)))
-        self.assertEqual(got, ids)
-        self.assertEqual([ms for ms, _f in later], [0, win.SET_GAP_MS])          # 一個一個，不同時搶
-        for _ms, fn in later:
-            fn()
-        self.assertEqual(opened, ids)
-        self.assertTrue(any(it["text"] == "打開組合：量測" for it in win.palette_items()))
-        items = [it[0] for it in win.cards[ids[0]].more_items() if it]
-        self.assertIn("從組合「量測」拿掉", items)
-
-    def test_palette_finds_notes_and_activity(self):
-        win = self.win
-        self.hub.log_event("receive", "magictool", "收更新 v9.9.9：已發佈（測試用的字）")
-        pal = self.gui.Palette(win)
-        try:
-            hits = pal.matches("測試用的字")
-            self.assertTrue(any(h.get("hint") == "動態" for h in hits))
-            notes = [it for it in win.palette_deep_items() if it["hint"] == "更新說明"]
-            self.assertTrue(notes)
-            word = notes[0]["text"].split("：", 1)[1][:4]
-            self.assertTrue(any(h["hint"] == "更新說明" for h in pal.matches(word)))
-            self.assertEqual(pal.matches("x"), [h for h in pal.matches("x") if h.get("hint") not in ("動態", "更新說明")])
-        finally:
-            pal.close()
 
     def test_rollback_choose_version(self):
         win, g = self.win, self.gui
@@ -404,21 +252,6 @@ class GuiV0160Test(unittest.TestCase):
             time.sleep(0.05)
             g._pump(self.root, 2)
         self.assertEqual(calls, [2])
-
-    def test_settings_keep_versions_and_export(self):
-        win, g = self.win, self.gui
-        dlg = win.open_settings()
-        self.assertIn("還沒有備份", dlg.backup_lbl.cget("text"))
-        win.set_rollback_keep(3)
-        self.assertEqual(self.hub.ui_get("rollback_keep"), 3)
-        dlg.close()
-        act = win.open_activity()
-        with tempdir() as d:
-            p = act.export(path=os.path.join(d, "紀錄.txt"))
-            with open(p, encoding="utf-8") as f:
-                self.assertIn("== 各軟體", f.read())
-        self.assertIn("== 體檢", act.copy())
-        act.close()
 
 
 if __name__ == "__main__":

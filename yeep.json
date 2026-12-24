@@ -3,6 +3,7 @@
   "id": "yeephub",
   "name": "Yeep Hub",
   "tagline": "桌面版：在一個視窗裡打開所有軟體、各自更新、一鍵還原",
+  "plain": "在同一個視窗裡安裝、打開、更新所有軟體",
   "color": "#4f6bed",
   "group": "yeep",
   "repo": "Yeep112/YeepHub",

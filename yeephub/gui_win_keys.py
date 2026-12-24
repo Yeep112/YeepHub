@@ -159,7 +159,7 @@ class KeysMixin:
             aid, name = a["id"], a["name"]
             v = self.hub.view(a)
             st = card_status(v)
-            keys = f"{aid} {a.get('orig_name', '')} {a.get('tagline', '')} open 開"
+            keys = f"{aid} {a.get('orig_name', '')} {a.get('tagline', '')} {a.get('plain', '')} open 開"
             if v["is_installed"] and not v["website_only"] or a.get("role") == "hub":
                 pin = self.pins.index(aid) + 1 if aid in self.pins and self.pins.index(aid) < 9 else None
                 items.append({"text": f"打開 {name}", "keys": keys,

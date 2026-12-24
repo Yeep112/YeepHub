@@ -203,7 +203,7 @@
       : '<div class="icon" aria-hidden="true">' + esc(app.name.charAt(0)) + "</div>"));
     h.push("<div><h2>" + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") +
       (isNewApp(app, opts.now) ? '<span class="badge new">新加入</span>' : "") + "</h2>");
-    h.push('<p class="note">' + esc(app.tagline || "") + "</p></div></div>");
+    h.push('<p class="note">' + esc(app.plain || app.tagline || "") + "</p></div></div>");
     var shot = assetUrl(app.screenshot);
     if (shot) h.push('<img class="shot" src="' + esc(shot) + '"' + shotSrcset(shot, app.screenshot_hd) + ' alt="' +
       esc(app.name) + ' 的畫面" loading="lazy" onerror="this.remove()">');
@@ -339,7 +339,7 @@
   function matches(app, q) {
     q = String(q || "").trim().toLowerCase();
     if (!q) return true;
-    return [app.name, app.id, app.tagline, app.description].join(" ").toLowerCase().indexOf(q) >= 0;
+    return [app.name, app.id, app.plain, app.tagline, app.description].join(" ").toLowerCase().indexOf(q) >= 0;
   }
 
   function groupsOf(cfg) {
@@ -432,7 +432,7 @@
   // 跟 Python 的 localapps.example() 一樣：apps.json 的一個軟體 → yeep.json 的樣子
   function yeepJsonExample(app) {
     var out = { yeep: 1, id: app.id, name: app.name };
-    ["tagline", "color", "group", "repo"].forEach(function (k) { if (app[k]) out[k] = app[k]; });
+    ["tagline", "plain", "color", "group", "repo"].forEach(function (k) { if (app[k]) out[k] = app[k]; });
     out.launch = ((app.install || {}).launch || []).slice();
     var probes = (app.install || {}).version_probe || [];
     if (probes.length) {

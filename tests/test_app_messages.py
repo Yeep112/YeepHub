@@ -1,15 +1,13 @@
-"""v0.17.0：軟體之間（yeep-core yeepmsg）——帶資料打開別的軟體、收完更新跟開著的軟體說、動態「軟體間」、
-訊息格式對不上時體檢說要先更新哪個、一個 AI 連線也看得到 LowTempAnalysis（只轉只能看的工具）。"""
+"""軟體之間：帶資料打開、收完更新跟對方說、訊息過期、外觀跟著 Yeep Hub。
+
+從 test_v0170、test_v0180 搬來（v0.53.0：測試檔依功能命名，內容沒改）。"""
 import json
 import os
-import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from tests.helpers import tempdir, write
-from yeephub import config, demo
-from yeephub.ai import mcp_server as MS
+from tests.helpers import write
+from yeephub import config, demo, prefs
 from yeephub.yeep_core import yeepmsg
 
 try:
@@ -27,6 +25,12 @@ def write_status(hub, app_id, context=None):
     if context:
         data["context"] = context
     write(os.path.join(d, f"{app_id}.json"), json.dumps(data, ensure_ascii=False))
+
+
+def write_status_now(hub, app_id, context):
+    data = {"updated": time.strftime("%Y-%m-%dT%H:%M:%S"), "items": [{"label": "a", "value": "b"}], "line": "x",
+            "context": context}
+    write(os.path.join(hub.status.base, f"{app_id}.json"), json.dumps(data, ensure_ascii=False))
 
 
 class MessagesTest(unittest.TestCase):
@@ -98,77 +102,8 @@ class MessagesTest(unittest.TestCase):
             config.validate(bad)
 
 
-class FakePeer:
-    """假的 LowTempAnalysis AI 連線（只聽 127.0.0.1、要金鑰），測 Yeep Hub 只轉只能看的工具。"""
-
-    def __init__(self, token="t0k"):
-        self.calls = []
-        peer = self
-
-        class H(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def do_POST(self):
-                n = int(self.headers.get("Content-Length") or 0)
-                req = json.loads(self.rfile.read(n).decode("utf-8"))
-                if self.headers.get("X-LTA-Token") != token:
-                    out = {"ok": False, "error": "金鑰不對"}
-                elif req["op"] == "list":
-                    out = {"ok": True, "tools": [
-                        {"name": "get_state", "description": "看畫面", "inputSchema": {"type": "object"},
-                         "annotations": {"readOnlyHint": True}},
-                        {"name": "select_runs", "description": "選 run", "inputSchema": {"type": "object"},
-                         "annotations": {"readOnlyHint": False}},
-                        {"name": "old_tool", "description": "沒標的", "inputSchema": {"type": "object"}}]}
-                else:
-                    peer.calls.append(req)
-                    out = {"ok": True, "content": [{"type": "text", "text": "LTA 畫面"}]}
-                data = json.dumps(out).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        write(os.environ["YEEP_PEER_LTA_INFO"], json.dumps({"port": self.httpd.server_address[1], "token": token}))
-
-    def stop(self):
-        self.httpd.shutdown()
-        self.httpd.server_close()
-        os.remove(os.environ["YEEP_PEER_LTA_INFO"])
-
-
-class AiProxyTest(unittest.TestCase):
-    def test_only_read_only_tools_are_forwarded(self):
-        peer = MS.PEERS[0]
-        self.assertEqual(MS.peer_tools(peer), [])                              # 沒開：什麼都不列
-        fp = FakePeer()
-        try:
-            names = [t["name"] for t in MS.peer_tools(peer)]
-            self.assertEqual(names, ["lta__get_state"])
-            self.assertIn("lta__get_state", [t["name"] for t in MS._tools_list()])
-            res = MS._call("lta__get_state", {})
-            self.assertEqual((res["isError"], res["content"][0]["text"]), (False, "LTA 畫面"))
-            for bad in ("lta__select_runs", "lta__old_tool", "lta__nope"):
-                res = MS._call(bad, {"run_ids": [1]})
-                self.assertTrue(res["isError"], bad)
-                self.assertIn("只轉只能看的", res["content"][0]["text"])
-            self.assertEqual([c["tool"] for c in fp.calls], ["get_state"])     # 修改的從來沒送過去
-        finally:
-            fp.stop()
-        self.assertTrue(MS._call("lta__get_state", {})["isError"])            # 關了：說明
-
-    def test_peer_path(self):
-        p = MS.peer_info_path(MS.PEERS[0], env={"LOCALAPPDATA": "C:\\U\\AppData\\Local"}, platform="win32")
-        self.assertTrue(p.endswith(os.path.join("LowTempAnalysis", "ai_bridge.json")))
-        self.assertIn(os.path.join("Library", "Application Support"),
-                      MS.peer_info_path(MS.PEERS[0], env={}, platform="darwin", home="/Users/x"))
-
-
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")
-class GuiV0170Test(unittest.TestCase):
+class HandoffGuiTest(unittest.TestCase):
     def setUp(self):
         from yeephub import gui
         self.gui = gui
@@ -212,3 +147,122 @@ class GuiV0170Test(unittest.TestCase):
         self.assertEqual(n, before + 1)
         self.assertIn("軟體間", [b.cget("text") for b in dlg.chips.items])
         dlg.close()
+
+
+class ExpiredMessagesTest(unittest.TestCase):
+    def setUp(self):
+        self.hub, self.d = demo.make(owner_mode=True)
+
+    def tearDown(self):
+        for a in ("lowtempanalysis", "magictool", "inspectr", "notebook"):
+            yeepmsg.take(a)
+        yeepmsg.forget_taken()
+        yeepmsg.clear_prefs()
+        demo.cleanup(self.d)
+
+    def test_expired_and_forget_taken(self):
+        hub = self.hub
+        mid = hub.send_msg("inspectr", "note", {}, "v0.18.0 測試 a")
+        hub.send_msg("notebook", "note", {}, "v0.18.0 測試 b")
+        row = next(r for r in hub.msg_log() if r["id"] == mid)
+        self.assertFalse(row["expired"])
+        later = time.time() + yeepmsg.EXPIRE_S + 60
+        self.assertTrue(next(r for r in hub.msg_log(now=later) if r["id"] == mid)["expired"])
+        yeepmsg.take("inspectr")
+        self.assertFalse(next(r for r in hub.msg_log(now=later) if r["id"] == mid)["expired"])  # 拿走了就不算過期
+        self.assertGreaterEqual(hub.forget_taken_msgs(), 1)
+        texts = [r["text"] for r in hub.msg_log()]
+        self.assertNotIn("v0.18.0 測試 a", texts)
+        self.assertIn("v0.18.0 測試 b", texts)                                   # 還沒人拿的留著
+        self.assertTrue(any("已拿走" in e.get("text", "") for e in hub.events()))
+
+    def test_new_accepts(self):
+        cfg = config.load()
+        self.assertEqual(config.find(cfg, "inspectr")["accepts"], ["db"])
+        self.assertEqual(config.find(cfg, "notebook")["accepts"], ["notebook", "sample"])
+        write_status_now(self.hub, "inspectr", {"db": "P038_RT"})
+        self.assertIn(("lowtempanalysis", "LowTempAnalysis", {"db": "P038_RT"}), self.hub.handoffs("inspectr"))
+        write_status_now(self.hub, "notebook", {"notebook": "P038_fit"})
+        self.assertEqual(self.hub.handoffs("notebook"), [])                     # 沒有別的軟體認得 notebook
+
+
+class ShareLookTest(unittest.TestCase):
+    def setUp(self):
+        self.hub, self.d = demo.make(owner_mode=False)
+        yeepmsg.clear_prefs()
+
+    def tearDown(self):
+        yeepmsg.clear_prefs()
+        demo.cleanup(self.d)
+
+    def test_share_on_off_and_font(self):
+        hub = self.hub
+        self.assertFalse(hub.push_look(True))                                   # 沒開：不寫
+        self.assertEqual(yeepmsg.read_prefs(), {})
+        hub.set_share_look(True, dark=True)
+        self.assertEqual((yeepmsg.read_prefs()["theme"], yeepmsg.read_prefs()["font_scale"]), ("dark", 1.0))
+        self.assertFalse(hub.push_look(True))                                   # 一樣：不寫（各軟體不用重畫）
+        self.assertTrue(hub.push_look(False))
+        self.assertEqual(yeepmsg.read_prefs()["theme"], "light")
+        self.assertTrue(hub.set_share_font(1.15))
+        self.assertEqual(yeepmsg.read_prefs()["font_scale"], 1.15)
+        self.assertFalse(hub.set_share_font(3))
+        self.assertEqual(hub.share_font(), 1.15)
+        hub.set_share_look(False)
+        self.assertEqual(yeepmsg.read_prefs(), {})                              # 關掉：各軟體回到自己的設定
+        self.assertIn("share_look", prefs.UI_KEYS)
+        self.assertIn("share_font", prefs.UI_KEYS)
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 tkinter")
+class MessagesTabTest(unittest.TestCase):
+    def setUp(self):
+        from yeephub import gui
+        self.gui = gui
+        self.hub, self.d = demo.make(owner_mode=True)
+        self.root = tk.Tk()
+        self.win = gui.HubWindow(self.root, self.hub)
+
+    def tearDown(self):
+        try:
+            self.win.close()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+        for a in ("lowtempanalysis", "inspectr"):
+            yeepmsg.take(a)
+        yeepmsg.forget_taken()
+        yeepmsg.clear_prefs()
+        demo.cleanup(self.d)
+
+    def test_messages_tab_clear_and_grey(self):
+        win, hub = self.win, self.hub
+        hub.send_msg("inspectr", "note", {}, "等著")
+        hub.send_msg("lowtempanalysis", "note", {}, "拿走了")
+        yeepmsg.take("lowtempanalysis")
+        dlg = win.open_activity()
+        dlg.show_msgs()
+        self.assertIn("清掉已拿走的", dlg.clear_btn.cget("text"))
+        dlg.forget_taken()
+        self.assertIn("（0）", dlg.clear_btn.cget("text"))
+        self.assertTrue(dlg.clear_btn.instate(["disabled"]) if hasattr(dlg.clear_btn, "instate") else True)
+        dlg.close()
+
+    def test_share_look_switch(self):
+        win = self.win
+        keys = [r[0] for r in win.switch_rows()]
+        self.assertIn("share_look", keys)
+        row = next(r for r in win.switch_rows() if r[0] == "share_look")
+        row[4](True)
+        self.assertEqual(yeepmsg.read_prefs().get("theme"), "dark" if win.theme == "dark" else "light")
+        win.set_theme("dark")                                                    # 換外觀：共用設定跟著
+        self.assertEqual(yeepmsg.read_prefs().get("theme"), "dark")
+        win.toggle_share_look()
+        self.assertEqual(yeepmsg.read_prefs(), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

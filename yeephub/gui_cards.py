@@ -10,7 +10,7 @@ import time
 import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
-from . import ROOT, __version__, config, estimate, procs, sources, textfix
+from . import ROOT, __version__, config, estimate, localapps, procs, sources, textfix
 from . import jumplist, looks, media, paint, shortcuts
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
@@ -45,6 +45,7 @@ class Card(RoundFrame):
         self._fit_used = None      # (欄寬, 上次照多寬換行)
         self._top_key = None       # 上緣的圖是照什麼做的；一樣就不重做（v0.50.0）
         self._anim = None          # 卡片圖片是會動的 GIF 時
+        self.opening = False       # 按了「開啟」、視窗還沒出現的那幾秒（v0.53.0）
         self.activity = None       # 正在做什麼（動態島顯示用）：打開中、收更新中…
         self.columnconfigure(0, weight=1)
         S = self.t["surface"]
@@ -93,9 +94,12 @@ class Card(RoundFrame):
         self.side.grid(row=0, column=4, sticky="e")
         self.chips = Flow(head, S, hgap=5, vgap=4)
         self.chips.grid(row=1, column=0, columnspan=5, sticky="ew", pady=(8, 0))      # 整張卡片寬（v0.50.0）：少換行
-        self.tag_lbl = Para(self, text=app.get("tagline", ""), font=self.f.body, bg=S, fg=self.t["sub"],
+        self.tag_lbl = Para(self, text=localapps.one_line(app), font=self.f.body, bg=S, fg=self.t["sub"],
                             anchor="nw", justify="left")
         self.tag_lbl.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(8, 0))
+        if app.get("plain") and app.get("tagline"):          # 內行人要看的那句（支援哪些儀器、檔案）：滑鼠停著時說
+            self.tag_lbl.bind("<Enter>", lambda e: win.show_tip(self.tag_lbl, app["tagline"]))
+            self.tag_lbl.bind("<Leave>", lambda e: win.hide_tip(self.tag_lbl))
         # 按鈕固定在說明的正下方（v0.50.0）：「開啟」是這個軟體最重要的動作，每張卡片都在同一個位置，不用捲到底找
         self.actions = Flow(self, S, hgap=8, vgap=8)
         self.actions.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(12, 0))
@@ -311,7 +315,7 @@ class Card(RoundFrame):
         except tk.TclError:
             return
         width = self.winfo_width()
-        if width <= 1:
+        if width <= 1 or self.unfilled:          # 還沒輪到畫內容：畫的時候再算（v0.53.0）
             return
         want = self.win.card_width()
         # 剛換欄數、改寬度，卡片還沒排到位：直接照新的欄寬算，等一下就是這個寬度
@@ -394,8 +398,10 @@ class Card(RoundFrame):
         f.columnconfigure(0, weight=1)
         return f
 
+    unfilled = False             # 換外觀時還沒輪到畫內容（v0.53.0，HubWindow._fill_tick）
+
     def refresh(self, v):
-        self.v = v
+        self.v, self.unfilled = v, False
         app = self.app
         for w in self.body.winfo_children():
             w.destroy()
@@ -771,6 +777,9 @@ class Card(RoundFrame):
                                     kind="primary" if solid else "secondary", color=DockTile.tone_color(self.t, app) if solid else None))
             if self.open_btn is None:
                 pass
+            elif self.opening:                 # v0.53.0：視窗要幾秒才出現；按鈕上直接寫，不會以為沒按到又按一次
+                self.open_btn.configure(text="打開中…")
+                self.open_btn.off("正在打開，視窗幾秒內會出現")
             elif self.busy:
                 self.open_btn.off("正在忙：等這個動作做完")
             elif not v["is_installed"]:

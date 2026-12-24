@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -825,7 +826,30 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         return errors
 
     # ---- 每張卡片要顯示的東西 ----
+    _views = None
+
+    @contextlib.contextmanager
+    def same_moment(self):
+        """這一段裡同一個軟體的 view 只算一次（v0.53.0）：整個畫面重畫時，標題列、啟動磚、篩選、卡片各問一次，
+        38 個軟體要算 387 次（每次讀磁碟）。只包住「純粹畫畫面」的一小段，出來就丟掉，不會看到舊的。"""
+        if self._views is not None:
+            yield
+            return
+        self._views = {}
+        try:
+            yield
+        finally:
+            self._views = None
+
     def view(self, app):
+        seen = self._views
+        if seen is None:
+            return self._view(app)
+        if app["id"] not in seen:
+            seen[app["id"]] = self._view(app)
+        return seen[app["id"]]
+
+    def _view(self, app):
         aid = app["id"]
         folder = self.folder(app)
         pub, pub_at = self.store.get_cache(aid, "published")

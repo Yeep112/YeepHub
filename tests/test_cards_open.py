@@ -225,5 +225,67 @@ class CardTest(unittest.TestCase):
         self.assertEqual(set(str(b.grid_info()["sticky"])), set("nsew"))
 
 
+@unittest.skipUnless(HAVE_TK, "沒有 tkinter")
+class OpeningTest(unittest.TestCase):
+    """按了「開啟」：按鈕直接寫「打開中…」，視窗還沒出現的那幾秒不會開兩次（v0.53.0）。"""
+
+    def setUp(self):
+        from yeephub import gui
+        self.gui = gui
+        self.hub, self.d = demo.make(owner_mode=False)
+        self.root = tk.Tk()
+        self.win = gui.HubWindow(self.root, self.hub)
+        gui._pump(self.root, 3)
+        self.opened = []
+        self.hub.apply_staged = lambda aid, progress=None: None
+        self.hub.open = lambda aid, **k: (self.opened.append(aid), {"proc": None, "log": None})[1]
+        self.jobs = []
+        self.win.run_bg = lambda card, fn, done, text="": (card.set_busy(True, text), self.jobs.append((card, fn, done)))
+
+    def tearDown(self):
+        self.win.close()
+        self.root.destroy()
+        demo.cleanup(self.d)
+
+    def finish(self, err=None):
+        card, fn, done = self.jobs.pop()
+        res = None if err else fn()
+        card.set_busy(False)
+        done(card, res, err)
+
+    def test_button_says_opening_and_second_click_does_nothing(self):
+        win = self.win
+        card = win.cards["magpie"]
+        card.open_btn.invoke()
+        self.assertEqual(card.open_btn.cget("text"), "打開中…")
+        self.assertTrue(card.open_btn.instate(["disabled"]))
+        self.finish()
+        self.assertEqual(self.opened, ["magpie"])
+        self.assertEqual(card.open_btn.cget("text"), "打開中…")          # 叫起來了、視窗還沒出現：還是寫著
+        card.on_open()
+        win.dock_open("magpie")
+        win.open_app(card)
+        self.assertEqual((self.opened, self.jobs), (["magpie"], []))
+        win._opened("magpie")
+        self.assertIn("開啟", card.open_btn.cget("text"))
+        self.assertFalse(card.open_btn.instate(["disabled"]))
+        self.assertLessEqual(win.OPENING_MS, 10000)
+
+    def test_failure_gives_the_button_back(self):
+        card = self.win.cards["magpie"]
+        card.open_btn.invoke()
+        self.finish(err=OSError("找不到檔案"))
+        self.assertFalse(card.opening)
+        self.assertFalse(card.open_btn.instate(["disabled"]))
+        self.assertIn("打不開", card.msg.cget("text"))
+
+    def test_look_changed_while_opening(self):
+        self.win.cards["magpie"].open_btn.invoke()
+        self.finish()
+        self.win.set_theme("dark")
+        self.win._opened("magpie")                                       # 卡片是新的：不出錯、可以再按
+        self.assertFalse(self.win.cards["magpie"].opening)
+
+
 if __name__ == "__main__":
     unittest.main()

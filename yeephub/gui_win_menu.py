@@ -433,7 +433,7 @@ class MenuMixin:
         self.theme = self.resolve_theme()
         self.hub.ui_set("theme", key)
         self.img = Images()
-        self.build()
+        self.build(first_screen=True)
 
     def toggle_group(self, gid):
         closed = list(self.hub.ui_get("groups_closed", []) or [])

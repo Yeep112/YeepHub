@@ -21,10 +21,8 @@ def files(exts):
                 yield os.path.join(base, n)
 
 
-# v0.37.0：測試檔依功能命名。這是還沒併進功能檔的舊檔；不能再多（搬空一個就從這裡拿掉）。
-OLD_VERSION_TESTS = set("""test_v0130 test_v0140 test_v0150 test_v0160 test_v0170 test_v0180
-test_v0190 test_v0200 test_v0210 test_v0220 test_v0230 test_v0240 test_v0250 test_v0260 test_v0290 test_v0300 test_v0310
-test_v0320 test_v0340 test_v0350""".split())
+# v0.37.0：測試檔依功能命名，v0.53.0 舊的 test_v0xxx.py 全部搬完：一個都不能再有。
+OLD_VERSION_TESTS = set()
 
 
 class RepoTest(unittest.TestCase):

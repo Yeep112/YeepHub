@@ -10,7 +10,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
-from . import ROOT, __version__, bundled, config, estimate, procs, sources, textfix
+from . import ROOT, __version__, bundled, config, estimate, localapps, procs, sources, textfix
 from .gui_base import *  # noqa: F401,F403
 
 __all__ = [
@@ -1007,7 +1007,7 @@ class WelcomeDialog(_Dialog):
             self.app_icon(fr, card.app)
             Para(fr, text=card.app["name"], font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
                 row=0, column=1, sticky="w")
-            Para(fr, text=card.app.get("tagline", ""), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
+            Para(fr, text=localapps.one_line(card.app), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
                      justify="left", wraplength=int(340 * win.ui_scale())).grid(row=1, column=1, sticky="w")
             if installed:
                 Para(fr, text="✓ 裝好了", font=f.bold, fg=t["good"], bg=t["surface2"]).grid(

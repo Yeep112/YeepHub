@@ -4,7 +4,7 @@ v0.37.0 從 gui.py 的 HubWindow 拆出來（mixin）。只 import gui_base、gu
 from __future__ import annotations
 
 import tkinter as tk
-from . import jumplist, looks, media, paint, shortcuts
+from . import jumplist, localapps, looks, media, paint, shortcuts
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 from .gui_cards import *  # noqa: F401,F403
@@ -16,6 +16,7 @@ class LayoutMixin:
     """主視窗裡和排版有關的方法：上面的「今天」「常用」「組合」幾列、卡片怎麼排（欄數、分組、篩選、自訂順序、拖曳）。
     HubWindow 會繼承這個類別；這裡的方法照舊用 self.hub、self.cards…（v0.37.0 從 gui.py 搬出來，內容沒改）。"""
 
+    _fill_job = False
     _tile_mark = None            # 拖啟動磚時畫的那條「放在這裡」的線
 
     def shelf_apps(self):
@@ -102,7 +103,7 @@ class LayoutMixin:
         except tk.TclError:
             return
         t = self.t
-        self._dock_w = self.scroll.canvas.winfo_width()
+        self._dock_w = self.view_width(exact=True)
         avail = (self._dock_w if self._dock_w > 1 else self.root.winfo_width() - 20) - 2 * PAD
         name_px = max(60, min(self.f.h3.measure("字" * 9), avail - 120))
         self.dock_tiles = None
@@ -133,6 +134,9 @@ class LayoutMixin:
                 more_w = self.f.chip.measure("＋99 個") + px(self, 44)
                 tiles, used = [], 0
                 for i, (app, sub, kind) in enumerate(items):      # 一個一個做，放不下就停（以前先做全部再丟掉，v0.50.0）
+                    card = self.cards.get(app["id"])
+                    if card is not None and card.opening:
+                        sub = "打開中…"
                     tile = DockTile(fl, self, app, name_px, sub=sub, shelf=kind,
                                     note=self.update_highlight(app) if kind == "updates" else "",
                                     resume=None if kind == "updates" else self.hub.resume_of(app["id"]))
@@ -296,6 +300,9 @@ class LayoutMixin:
             card = self.cards.get(aid)
         if card is None:
             return
+        if card.opening:
+            self.open_app(card)               # 正在打開：只說一聲，不會開第二個（v0.53.0）
+            return
         can_open = card.open_btn is not None and not card.open_btn.instate(["disabled"])
         if resume and (can_open or (card.v or {}).get("running")):
             self.handoff(None, aid, dict(resume))
@@ -396,9 +403,7 @@ class LayoutMixin:
 
     def _head_wrap(self):
         """分組標題、空白狀態最多可以多寬（視窗還沒排好時用視窗的寬度估）。"""
-        width = self.scroll.canvas.winfo_width()
-        if width <= 1:
-            width = self.root.winfo_width() - 20
+        width = self.view_width()
         return max(160, width - 2 * PAD - 12)
 
     def _relayout_cols(self):
@@ -469,10 +474,18 @@ class LayoutMixin:
                 changed = True
         return changed
 
-    def columns(self):
+    _known_w = 0
+
+    def view_width(self, exact=False):
+        """捲動區多寬。整個畫面剛重建、還沒排版時量到的是 1：用重建前的寬度（v0.53.0；以前先照猜的排一次，知道寬度後
+        啟動磚和卡片又重做一次）。exact：連重建前的都沒有就回 1，讓呼叫的人知道是猜的。"""
         width = self.scroll.canvas.winfo_width()
         if width <= 1:
-            width = self.root.winfo_width() - 20
+            width = self._known_w or (width if exact else self.root.winfo_width() - 20)
+        return width
+
+    def columns(self):
+        width = self.view_width()
         avail = width - 2 * PAD
         if self.list_mode:
             return 1
@@ -493,16 +506,14 @@ class LayoutMixin:
         """卡片的說明要留幾行（v0.50.0）：這個寬度下最長的那個要幾行（最多 2），同一列的按鈕才會對齊；都只要一行就不留空。"""
         key = (width, len(self.cards), self.f.body.metrics("linespace"))
         if getattr(self, "_tag_lines", (None, 1))[0] != key:
-            n = max((paint.break_text(self.f.body.measure, c.app.get("tagline", ""), max(100, width)).count("\n") + 1
+            n = max((paint.break_text(self.f.body.measure, localapps.one_line(c.app), max(100, width)).count("\n") + 1
                      for c in self.cards.values()), default=1)
             self._tag_lines = (key, min(2, n))
         return self._tag_lines[1]
 
     def card_width(self):
         """現在一張卡片該有多寬（照視窗寬度和欄數算）。"""
-        width = self.scroll.canvas.winfo_width()
-        if width <= 1:
-            width = self.root.winfo_width() - 20
+        width = self.view_width()
         if width < 100:
             # 視窗還沒排好（寬度是 1）：不能算成 120，字會換行成一條很高的字（v0.18.0；150% 時捲動區超過 32767，Linux BadAlloc）
             return int((MIN_ROW if self.compact else MIN_CARD) * self.ui_scale())
@@ -519,7 +530,7 @@ class LayoutMixin:
             if not ok:
                 return False
         elif q:
-            hay = " ".join([app["name"], app.get("tagline", ""), app["id"]]).lower()
+            hay = " ".join([app["name"], app.get("tagline", ""), app.get("plain", ""), app["id"]]).lower()
             if q not in hay:
                 return False
         st = card_status(v)
@@ -619,7 +630,33 @@ class LayoutMixin:
         label = dict(names, **{GROUP_OTHER: GROUP_OTHER})
         return [(k, label[k], out[k]) for k in keys if k in out], views
 
-    def layout(self):
+    ROW_PX = {"list": 56, "compact": 130, "cards": 330}      # 一列大約多高（100%）：算第一個畫面看得到幾張
+    FILL_N, FILL_MS = 3, 8
+
+    def _first_screen(self, cols):
+        """不用捲就看得到的卡片大約幾張（多算一列）。"""
+        kind = "list" if self.list_mode else "compact" if self.compact else "cards"
+        h = max(self.root.winfo_height(), 400)
+        return cols * (1 + -(-h // px(self, self.ROW_PX[kind])))
+
+    def _fill_tick(self):
+        """接著畫還沒畫的卡片（v0.53.0）：一次幾張，中間讓滑鼠、鍵盤先做；已經被別的動作畫過的跳過。"""
+        self._fill_job = False
+        todo = [c for c in self.cards.values() if c.unfilled]
+        with self.hub.same_moment():
+            for card in todo[:self.FILL_N]:
+                card.refresh(self.hub.view(card.app))
+        if len(todo) > self.FILL_N:
+            self._fill_job = True
+            self._later(self.FILL_MS, self._fill_tick)
+        elif todo:
+            self.queue_even_rows()
+
+    def layout(self, first_screen=False):
+        with self.hub.same_moment():
+            return self._layout(first_screen)
+
+    def _layout(self, first_screen):
         try:
             if not self.inner.winfo_exists():
                 return
@@ -634,6 +671,7 @@ class LayoutMixin:
         visible = set()
         closed = set(self.hub.ui_get("groups_closed", []) or [])
         was_shown = getattr(self, "_shown", None)
+        room = self._first_screen(cols) if first_screen else None
         r = 4                   # 0 是標題列、1 是提醒、2 是常用、3 是篩選
         for gid, label, apps in groups:
             sec = self.sections.get(gid)
@@ -668,7 +706,12 @@ class LayoutMixin:
                     if card is not None:
                         card.destroy()
                     card = self.cards[app["id"]] = Card(grid, self, app)
-                    card.refresh(views[app["id"]])
+                    if room is None or (room > 0 and not shut):
+                        card.refresh(views[app["id"]])
+                    else:                       # 要捲才看得到的：等一下再畫（v0.53.0）
+                        card.v, card.unfilled = views[app["id"]], True
+                    if room is not None and not shut:
+                        room -= 1
                 c = i % cols
                 card.grid(row=i // cols, column=c, sticky="nsew",
                           padx=(0 if c == 0 else GAP // 2, 0 if c == cols - 1 else GAP // 2), pady=(0, GAP))
@@ -679,6 +722,9 @@ class LayoutMixin:
             if aid not in visible:
                 card.grid_remove()
         self._shown = {aid for g, _l, apps in groups if g not in closed for aid in (a["id"] for a in apps)}
+        if not self._fill_job and any(c.unfilled for c in self.cards.values()):
+            self._fill_job = True
+            self._later(self.FILL_MS, self._fill_tick)
         self.queue_even_rows()
         if groups:
             self.empty.grid_remove()

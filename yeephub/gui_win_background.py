@@ -256,6 +256,37 @@ class BackgroundMixin:
             self.tell_news_pending_updates()
         return on
 
+    OFFER_AT = 3
+
+    def waiting_updates(self):
+        """要自己按「更新」的有幾個（開發資料夾、暫停的、先不要的、已經設自動的不算）。"""
+        return [aid for aid, c in self.cards.items()
+                if c.v and c.v.get("update") and not c.v.get("hidden") and not c.v.get("dev_folder")
+                and not c.v.get("website_only") and self.hub.auto_update_mode(aid) == "follow"]
+
+    def offer_auto_update(self):
+        """好幾個軟體等更新時，在最上面問一次「以後自動更新？」（v0.53.0）：以前要一個一個按，自動更新的開關藏在設定裡。
+        只問一次，選哪個都不再問；開關隨時在「⋯」→「更新和通知」。不蓋掉別的提醒，專注、展示模式、第一次的引導開著時不問。"""
+        hub = self.hub
+        if (self._closed or hub.auto_update_on() or hub.ui_get("auto_offered", False) or self.notice_state
+                or self.focus_active() or hub.present or getattr(self, "welcome_dlg", None) is not None):
+            return False
+        n = len(self.waiting_updates())
+        if n < self.OFFER_AT:
+            return False
+        self.set_notice(f"有 {n} 個軟體有新版。以後要讓它們自己更新嗎？正在用的會等你關掉才裝，裝了不喜歡可以一鍵還原。",
+                        [("好，自動更新", lambda: self.answer_auto_offer(True), "primary"),
+                         ("不用，我自己按", lambda: self.answer_auto_offer(False), "ghost")])
+        return True
+
+    def answer_auto_offer(self, yes):
+        self.hub.ui_set("auto_offered", True)
+        self.set_notice(None)
+        if yes and not self.hub.auto_update_on():
+            self.toggle_auto_update()          # 和設定裡同一個開關：現在有新版的也一起開始
+        elif not yes:
+            self.show_flash("好，有新版會通知你。想改的話在「⋯」→「更新和通知」", force=True)
+
     def tell_news_pending_updates(self):
         """剛打開「自動更新」：現在就有新版的那幾個也一起自動更新。"""
         n = 0

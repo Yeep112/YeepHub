@@ -154,7 +154,12 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     DIALOGS = ("palette", "versions_dlg", "settings_dlg", "looks_dlg", "welcome_dlg", "rollback_dlg", "plugins_dlg", "activity_dlg",
                "health_dlg", "receive_dlg", "check_dlg", "summary_dlg")
 
-    def build(self):
+    def build(self, first_screen=False):
+        """整個畫面重建。first_screen（v0.53.0，換外觀、換排法用）：先畫看得到的卡片，其他的一次幾張接著畫，不用等全部好。"""
+        with self.hub.same_moment():
+            self._build(first_screen)
+
+    def _build(self, first_screen):
         self.t = t = THEMES[self.theme]
         try:                                     # v0.18.0：開著「其他軟體跟著 Yeep Hub 的外觀」→ 換外觀時一起寫共用設定（一樣就不寫）
             self.hub.push_look(self.theme == "dark")
@@ -171,6 +176,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             if dlg is not None:
                 dlg.close()
                 setattr(self, name, None)
+        try:                                        # 重建前捲動區多寬（v0.53.0）：新的還沒排版時先照這個排，不用做兩次
+            w = self.scroll.canvas.winfo_width() if getattr(self, "scroll", None) is not None else 0
+            self._known_w = w if w > 1 else 0
+        except tk.TclError:
+            self._known_w = 0
         for w in self.root.winfo_children():
             w.destroy()
         self.cards, self.sections = {}, {}
@@ -180,6 +190,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.scroll = ScrollFrame(self.root, self)
         self.scroll.grid(row=0, column=0, sticky="nsew")
         self.scroll.on_view = self._lazy_shots_soon
+        if self._known_w:
+            self.scroll.canvas.itemconfigure(self.scroll._win, width=self._known_w)
         self.inner = self.scroll.inner
         self.inner.columnconfigure(0, weight=1)
         # 漸層標題列
@@ -284,7 +296,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._cols = None
         self.draw_notice()
         self.draw_dock()
-        self.layout()
+        self.layout(first_screen=first_screen)
         self.show_status(self.errors)
         self._draw_header()
 
@@ -465,7 +477,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             return False
         self.theme = want
         self.img = Images()
-        self.build()
+        self.build(first_screen=True)
         return True
 
     def _view_text(self):
@@ -1730,6 +1742,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                     _, card, code, log = item
                     self.hub.mark_open_failed(card.app["id"], code)
                     if card.winfo_exists():
+                        card.opening = False
                         card.fail = {"code": code, "log": log, "tail": procs.tail(log) if log else ""}
                         card.say(f"{card.app['name']} 沒有開起來", error=True)
                         card.refresh(self.hub.view(card.app))
@@ -1823,12 +1836,27 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             if not err and not (res or {}).get("*"):
                 self.check_queue()         # 連上網路了：離線時排的收更新提醒你
                 self.tell_news()           # 新出現的版本：藏在背景時跳通知（v0.12.0）
+                self.offer_auto_update()   # 好幾個在等更新：問一次要不要自動（v0.53.0）
 
         self.run_bg(None, lambda: self.hub.refresh(auto=auto), done)
 
+    OPENING_MS = 6000            # 叫起來之後，按鈕再寫幾秒「打開中…」（不輪詢；開得更慢的軟體，過了這幾秒才能再按一次）
+
+    def _opened(self, aid):
+        """「打開中…」結束：用 id 找卡片（中間換過外觀的話，卡片是新的）。"""
+        card = self.cards.get(aid)
+        if card is not None and card.opening:
+            card.opening = False
+            card.refresh(self.hub.view(card.app))
+            self.draw_dock()
+
     def open_app(self, card):
         aid = card.app["id"]
+        if card.opening:                       # 連按兩次只開一次（v0.53.0）
+            self.show_flash(f"{card.app['name']} 正在打開，視窗幾秒內會出現")
+            return
         card.fail = None
+        card.opening = True
 
         def go():
             staged = self.hub.apply_staged(aid, progress=lambda d, total: self.q.put(("progress", card, "install",
@@ -1839,8 +1867,10 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
         def done(card, res, err):
             if err:
+                card.opening = False
                 card.say(f"打不開：{err}", error=True)
             else:
+                self._later(self.OPENING_MS, lambda: self._opened(aid))
                 staged, info = res
                 card.say((f"已先更新到 v{staged}，" if staged else "") + "已在背景打開，視窗幾秒內會出現")
                 self.show_flash(f"{card.app['name']} 已在背景打開，視窗幾秒內會出現")
@@ -1850,6 +1880,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self.after_change(card)
 
         self.run_bg(card, go, done)
+        self.draw_dock()                       # 啟動磚上也寫「打開中…」
 
     def watch_open(self, card, info):
         """打開後看 20 秒：如果它一開就結束而且回報錯誤，卡片上會說，並可以看紀錄或用一般視窗開。"""
