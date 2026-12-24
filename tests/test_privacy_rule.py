@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from tests.helpers import tempdir, write
+from tests.helpers import tempdir
 from tools import add_app, privacy_rule as P
 from tests.test_add_app import new_tool, fake_root
 
@@ -10,6 +10,11 @@ from tests.test_add_app import new_tool, fake_root
 def read(*p):
     with open(os.path.join(*p), encoding="utf-8", newline="") as f:
         return f.read()
+
+
+def write(path, text):                    # 換行照寫的（Windows 的文字模式會把 \n 換成 \r\n，就測不到了）
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
 
 
 class PrivacyRuleTest(unittest.TestCase):
