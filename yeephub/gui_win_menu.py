@@ -108,59 +108,76 @@ class MenuMixin:
         return url
 
     def settings_items(self):
-        """標題列「⋯」的項目：[(文字, 動作)]，None 是分隔線；("sub", 文字, [項目]) 是子選單。"""
+        """「⋯」的全部項目攤成一層（[(文字, 動作)]，None 是分隔線；("sub", 文字, [項目]) 是子選單）。
+        畫面上的選單是 menu_items()：同樣的項目，只是分好類。"""
+        out = []
+        for it in self.menu_items():
+            if it and it[0] == "sub" and it[1] in self.MENU_GROUPS:
+                out += [None] + list(it[2])
+            else:
+                out.append(it)
+        return out
+
+    MENU_GROUPS = ("更新和通知", "開機和背景", "搬家、備份、整理空間", "進階")
+
+    def menu_items(self):
+        """標題列「⋯」：第一層只放常用的 9 項，其他收進四個子選單（v0.52.0；以前一長串 25 項，要從頭讀到尾才找得到）。"""
+        hub = self.hub
+
+        def tick(on, text):
+            return ("✓ " if on else "　") + text
         focus = [(f"專注 {name}" if h else "專注（到我關掉為止）", lambda h=h: self.focus_on(h))
                  for h, name in self.FOCUS_CHOICES]
         if self.focus_active():
             focus = [("結束專注", self.focus_off), None] + focus
-        data_on = bool(self.hub.ui_get("card_data", True))
+        data_on = bool(hub.ui_get("card_data", True))
         from . import portable
         move = [("改回放在這台電腦…", self.on_leave_portable)] if portable.is_portable() else \
             [("把資料放進 Yeep Hub 資料夾（整個資料夾帶著走）…", self.on_make_portable)]
-        move += [None, ("匯出設定…（換電腦用）", self.on_export), ("匯入設定…", self.on_import)]
-        return [("sub", "專注模式" + ("（" + self.focus_text() + "）" if self.focus_active() else ""), focus),
+        updates = [
+            ("sub", "自動檢查更新（" + self.check_label(self.check_every()) + "）",
+             [(("● " if self.check_every() == k else "○ ") + self.check_label(k), lambda k=k: self.set_check_every(k))
+              for k, _text in self.CHECK_CHOICES]
+             + [None, (f"改每天檢查的時間（現在 {self.check_time()}）…", self.ask_check_time)]),
+            ("sub", "有新版馬上通知（" + self.quick_label() + "）",
+             [(("● " if hub.quick_on() and hub.quick_every() == k else "○ ") + text, lambda k=k: self.set_quick_every(k))
+              for k, text in hub.QUICK_CHOICES]
+             + [(("● " if not hub.quick_on() else "○ ") + "不要（照「自動檢查更新」的時間查）", lambda: self.set_quick_every("off")),
+                None, ("　用電池時自動放慢（2 倍、至少 5 分鐘）", None)]),
+            (tick(hub.auto_update_on(), "有新版就自動更新（不用按；開著的等你關掉才裝）"), self.toggle_auto_update)]
+        if hub.owner_mode:
+            updates += [(tick(hub.ui_get("receive_bg", True), "收更新在背景跑（不開視窗；要按 Y 的照舊開）"),
+                         lambda: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗"))]
+        back = [
+            (tick(_autostart_on(), "開機時在背景開 Yeep Hub" + _autostart_note(hub)), self.toggle_autostart),
+            (tick(hub.ui_get("autostart_delay", True), "開機後等 1 分半再開（不跟其他開機程式搶）"), self.toggle_autostart_delay),
+            ("sub", "按 ✕ 的時候", [(("● " if self.close_mode() == k else "○ ") + text.replace("按 ✕：", ""),
+                                   lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES
+                                  if k != "tray" or self.tray_ok()])]
+        care = [("整理空間（清掉更新用完的暫存）", self.do_housekeep), None,
+                ("匯出設定…（換電腦用）", self.on_export), ("匯入設定…", self.on_import)] + move
+        adv = [("AI 連線（讓 Claude 看這裡的軟體狀態）…", self.on_ai),
+               (tick(hub.ui_get("ai_auto", False), "AI 連線跟著 Yeep Hub 一起開"), self.toggle_ai_auto), None,
+               ("加入既有資料夾…（yeep.json）", self.on_add_folder), ("外掛…", self.open_plugins),
+               ("說明：yeep.json、即時數據、外掛", self.open_dev_help),
+               ("打開 Yeep Hub 的資料夾", lambda: open_path(hub.data_dir)), None,
+               ("隱藏卡片上的即時數據" if data_on else "顯示卡片上的即時數據", self.toggle_all_card_data),
+               (tick(hub.present, "展示模式（投影、給別人看：藏起路徑、即時數據、擁有者按鈕）"), self.toggle_present),
+               (tick(hub.ui_get("reduce_motion", False), "減少動畫"), self.toggle_motion)]
+        return [("設定…", self.open_settings),
+                ("外觀…", self.on_looks),
                 ("迷你列（貼在螢幕邊緣）", self.open_minibar),
+                ("sub", "專注模式" + ("（" + self.focus_text() + "）" if self.focus_active() else ""), focus),
                 None,
-                ("加入既有資料夾…（yeep.json）", self.on_add_folder),
-                ("外掛…", self.open_plugins),
-                ("隱藏卡片上的即時數據" if data_on else "顯示卡片上的即時數據", self.toggle_all_card_data),
-                (("✓ " if self.hub.present else "　") + "展示模式（投影、給別人看：藏起路徑、即時數據、擁有者按鈕）",
-                 self.toggle_present),
+                ("最近做過的事（這週打開、更新了什麼）", self.open_activity),
+                ("版本紀錄（每個軟體改了什麼）", self.open_versions),
+                ("體檢（哪裡有問題、怎麼修）", self.open_health),
+                ] + ([("收更新前檢查（GitHub ＋ 這台電腦）", self.open_receive_check)] if hub.show_owner else []) + [
                 None,
-                ("這週小結（收了哪些版本、打開了哪些軟體）", self.open_activity),
-                ("動態（所有軟體發生過的事）", self.open_activity),
-                ("體檢", self.open_health),
-            ] + ([("收更新前檢查（GitHub ＋ 這台電腦）", self.open_receive_check)] if self.hub.show_owner else []) + [
-                ("整理空間（清掉更新用完的暫存）", self.do_housekeep),
+                ("sub", "更新和通知", updates), ("sub", "開機和背景", back), ("sub", "搬家、備份、整理空間", care), ("sub", "進階", adv),
                 None,
-                ("sub", "整包搬家、設定備份", move),
-                ("版本紀錄", self.open_versions),
-                ("打開 Yeep Hub 的資料夾", lambda: open_path(self.hub.data_dir)),
-                ("說明：yeep.json、即時數據、外掛", self.open_dev_help),
+                ("第一次使用的引導", self.open_welcome),
                 ("回報問題、提建議…（開 GitHub，送出前看得到全部內容）", self.send_feedback),
-                None,
-                ("sub", "按 ✕ 的時候", [(("● " if self.close_mode() == k else "○ ") + text.replace("按 ✕：", ""),
-                                       lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES
-                                      if k != "tray" or self.tray_ok()]),
-                (("✓ " if _autostart_on() else "　") + "開機時在背景開 Yeep Hub" + _autostart_note(self.hub),
-                 self.toggle_autostart),
-                (("✓ " if self.hub.ui_get("autostart_delay", True) else "　") + "　開機後等 1 分半再開（不跟其他開機程式搶）",
-                 self.toggle_autostart_delay),
-                ("sub", "自動檢查更新（" + self.check_label(self.check_every()) + "）",
-                 [(("● " if self.check_every() == k else "○ ") + self.check_label(k), lambda k=k: self.set_check_every(k))
-                  for k, _text in self.CHECK_CHOICES]
-                 + [None, (f"改每天檢查的時間（現在 {self.check_time()}）…", self.ask_check_time)]),
-                ("sub", "新版一發佈就通知（" + self.quick_label() + "）",
-                 [(("● " if self.hub.quick_on() and self.hub.quick_every() == k else "○ ") + text, lambda k=k: self.set_quick_every(k))
-                  for k, text in self.hub.QUICK_CHOICES]
-                 + [(("● " if not self.hub.quick_on() else "○ ") + "不要（照「自動檢查更新」的時間查）", lambda: self.set_quick_every("off")),
-                    None, ("　用電池時自動放慢（2 倍、至少 5 分鐘）", None)]),
-                (("✓ " if self.hub.auto_update_on() else "　") + "發佈後自動更新（不用按；開著的等你關掉時裝）", self.toggle_auto_update),
-                (("✓ " if self.hub.ui_get("receive_bg", True) else "　") + "收更新在背景跑（不開視窗；要按 Y 的照舊開）",
-                 lambda: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
-                (("✓ " if self.hub.ui_get("ai_auto", False) else "　") + "AI 連線跟著 Yeep Hub 一起開", self.toggle_ai_auto),
-                (("✓ " if self.hub.ui_get("reduce_motion", False) else "　") + "減少動畫", self.toggle_motion),
-                ("設定…（用開關看全部）", self.open_settings),
                 ("結束 Yeep Hub", self.quit_app)]
 
     def toggle_card_data(self, aid, show):
@@ -215,21 +232,21 @@ class MenuMixin:
              lambda on: (self.toggle_autostart(), _autostart_on())[1]),
             ("autostart_delay", "開機後等 1 分半再開", "不跟其他開機程式搶。", bool(hub.ui_get("autostart_delay", True)),
              lambda on: self.toggle_autostart_delay()),
-            ("quick_check", "新版一發佈就通知", "開著（包括藏在背景）時每 1／2／5 分鐘看一下 GitHub 有沒有新的發佈（間隔在「⋯」選，用電池時自動放慢），"
-             "有就馬上檢查、通知你（只讀分支清單，很省）。", hub.quick_on(), lambda on: self.toggle_quick()),
-            ("auto_update", "發佈後自動更新", "有新版就自己下載、驗證、裝好（不用按「更新」）；開著的軟體等你關掉時才裝，不會替你關掉。",
+            ("quick_check", "有新版馬上通知", "Yeep Hub 開著（藏在右下角也算）時，出新版幾分鐘內就跳通知。很省網路，用電池時會自動放慢；"
+             "多久看一次在「⋯」→「更新和通知」選。", hub.quick_on(), lambda on: self.toggle_quick()),
+            ("auto_update", "有新版就自動更新", "自己下載、檢查、裝好，你不用按。正在用的軟體等你關掉才裝，不會打斷你；裝了不喜歡可以一鍵還原。",
              hub.auto_update_on(), lambda on: self.toggle_auto_update()),
-            ("receive_bg", "收更新在背景跑", "不開視窗；要你按 Y 的照舊開視窗。", bool(hub.ui_get("receive_bg", True)),
-             lambda on: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗")),
-            ("ai_auto", "AI 連線跟著 Yeep Hub 一起開", "只連這台電腦。", bool(hub.ui_get("ai_auto", False)),
+        ] + ([("receive_bg", "收更新在背景跑", "不開視窗；要你按 Y 的照舊開視窗。", bool(hub.ui_get("receive_bg", True)),
+               lambda on: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗"))] if hub.owner_mode else []) + [
+            ("ai_auto", "AI 連線跟著 Yeep Hub 一起開", "讓 Claude 看得到這裡的軟體狀態。只連這台電腦；沒在用 Claude 就不用開。", bool(hub.ui_get("ai_auto", False)),
              lambda on: (self.toggle_ai_auto(), bool(hub.ui_get("ai_auto", False)))[1]),
             ("share_look", "其他軟體跟著 Yeep Hub 的外觀", "LowTempAnalysis、Magic Tool 的深色／淺色、字大小跟這裡一樣（字大小在「外觀」選）。",
              self.hub.share_look_on(), lambda on: self.toggle_share_look()),
             ("reduce_motion", "減少動畫", "會動的圖片、卡片淡入都先停；舊電腦比較不卡。",
              bool(hub.ui_get("reduce_motion", False)), lambda on: self.toggle_motion()),
-            ("shelf_updates", "上面顯示「有新版」列", "", bool(hub.ui_get("shelf_updates", True)),
+            ("shelf_updates", "上面顯示「有新版」的軟體", "", bool(hub.ui_get("shelf_updates", True)),
              lambda on: (self.toggle_shelf("shelf_updates"), bool(hub.ui_get("shelf_updates", True)))[1]),
-            ("shelf_recent", "上面顯示「最近開過」列", "", bool(hub.ui_get("shelf_recent", True)),
+            ("shelf_recent", "上面顯示「最近開過」的軟體", "", bool(hub.ui_get("shelf_recent", True)),
              lambda on: (self.toggle_shelf("shelf_recent"), bool(hub.ui_get("shelf_recent", True)))[1]),
         ]
 

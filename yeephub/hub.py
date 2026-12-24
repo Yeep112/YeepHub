@@ -1081,6 +1081,28 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         self.store.save()
         return pins
 
+    def place_pin(self, app_id, before_id=None):
+        """常用列用拖的換位置（v0.52.0）：放到 before_id 前面；None＝放到最後。"""
+        ui = self.store.section("ui")
+        pins = list(ui.get("pins", []))
+        if app_id not in pins or app_id == before_id:
+            return pins
+        pins.remove(app_id)
+        pins.insert(pins.index(before_id) if before_id in pins else len(pins), app_id)
+        ui["pins"] = pins
+        self.store.save()
+        return pins
+
+    def big_tiles(self):
+        """常用列裡放大的啟動磚（v0.52.0）：直接看得到即時數據。"""
+        return [a for a in self.store.section("ui").get("big_tiles", []) or []]
+
+    def toggle_big_tile(self, app_id):
+        big = self.big_tiles()
+        big.remove(app_id) if app_id in big else big.append(app_id)
+        self.ui_set("big_tiles", big)
+        return app_id in big
+
     def ui_get(self, key, default=None):
         return self.store.section("ui").get(key, default)
 

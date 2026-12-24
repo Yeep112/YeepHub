@@ -41,7 +41,7 @@
 
 ## Yeep Hub 自己的規則：30 條原則
 
-**完整的 90 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
+**完整的 91 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
 括號裡是那邊的編號。這裡只留「違反了會出事」的；新規則寫進 `docs/rules.md`（接著編號），夠重要才加到這裡，**這裡不超過 30 條**（v0.40.0 起，測試會數）。
 
 ### 更新、還原、連網
@@ -131,5 +131,5 @@
 ## 發佈流程
 
 Claude 推之前先跑 `python tools/prepush.py`（v0.9.1：版本號要比 main 新、要接在最新的 pending 後面；✗ 就不要推）→ 推到 `pending` → 雲端測試（`.github/workflows/test.yml`：Windows Python 3.9、Windows、Mac、Linux＋網站）→
-使用者在電腦雙擊 `D:\YeepHub\收更新.bat`（再測一次）→ 發佈到 main → 網站和大家的 Yeep Hub 看到新版。詳見 `發佈與更新.md`。
+使用者在電腦雙擊 `D:\YeepHub\收更新.bat`（只跑輕量測試，`tests/light.py`）→ 發佈到 main → 網站和大家的 Yeep Hub 看到新版。詳見 `發佈與更新.md`。
 測試：`python -m unittest discover -s tests -t .`（Linux 要 `xvfb-run`）；網站：`node --test tests/site.test.js`。

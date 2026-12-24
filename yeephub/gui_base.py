@@ -62,6 +62,8 @@ __all__ = [
     "_call",
     "chip_colors",
     "letter_icon",
+    "letter_image",
+    "app_badge",
     "parse_geometry",
     "fit_geometry",
     "Tip",
@@ -283,15 +285,15 @@ def _disk_version(root=None):
         return None
 
 
-def _spawn_background():
-    """開一個新的 Yeep Hub（藏在背景），不跳黑色視窗、不跟著這個結束。"""
+def _spawn_background(hidden=True):
+    """開一個新的 Yeep Hub（hidden＝藏在背景），不跳黑色視窗、不跟著這個結束。"""
     import subprocess as sp
     exe = sys.executable
     cand = os.path.join(os.path.dirname(exe), "pythonw.exe")
     if sys.platform.startswith("win") and os.path.isfile(cand):
         exe = cand
     flags = 0x00000008 | 0x00000200 if sys.platform.startswith("win") else 0     # DETACHED_PROCESS | NEW_PROCESS_GROUP
-    sp.Popen([exe, os.path.join(ROOT, "YeepHub.pyw"), "--background"], cwd=ROOT, creationflags=flags,
+    sp.Popen([exe, os.path.join(ROOT, "YeepHub.pyw")] + (["--background"] if hidden else []), cwd=ROOT, creationflags=flags,
              stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, close_fds=True)
 
 
@@ -604,6 +606,32 @@ def letter_icon(master, text, color, size, bg):
     c.wrap = False
     c.letter = (str(text).strip()[:1] or "?").upper()
     return c
+
+
+def letter_image(win, app, size):
+    """沒有圖示的軟體：名字第一個字、它的顏色的圓角方塊，做成圖（可以再疊狀態點；v0.52.0）。"""
+    p = painter(win)
+    key = ("letter", app["id"], app["name"][:1], size, app.get("color"))
+    img = p.cache.get(key)
+    if img is None:
+        color = app.get("color") or win.t["accent"]
+        img = tk.PhotoImage(master=win.root, width=size, height=size)
+        img.tk.call(img, "copy", p.rounded(size, size, size // 4, color, win.t["surface"]))
+        k = int(size * 0.62)                         # 畫不了字（PhotoImage 不能寫字）：用星芒代替，名字在旁邊浮出來
+        img.tk.call(img, "copy", p.icon("spark", k, paint.on_color(color)[1], color), "-to", (size - k) // 2, (size - k) // 2)
+        p._keep(key, img)
+    return img
+
+
+def app_badge(master, win, app, size=32):
+    """標題、清單前面的軟體圖示（沒有圖示就是第一個字的色塊）。size 是 100% 的像素。"""
+    icon = win.img.fit(icon_of(app), px(win, size))
+    bg = str(master.cget("bg"))
+    if icon is None:
+        return letter_icon(master, app["name"], app.get("color") or win.t["accent"], px(win, size), bg)
+    w = tk.Label(master, image=icon, bg=bg, bd=0)
+    w.image, w.wrap = icon, False
+    return w
 
 
 def parse_geometry(geo):
@@ -1498,6 +1526,8 @@ class DockTile(RoundFrame):
     **點一下就打開**（以前「有新版」的格子點了是跳到卡片，跟旁邊的不一樣）；右鍵有跳到卡片、排順序、取消釘選。"""
 
     ICON = 30
+    CELLS = 3                # 大磚最多放幾個數據
+    _from, _dragging = None, False
 
     def __init__(self, master, win, app, name_px=200, sub="", shelf="pins", note="", resume=None):
         t = win.t
@@ -1546,13 +1576,30 @@ class DockTile(RoundFrame):
         self.dot.image = img
         self.dot.grid(row=0, column=2, rowspan=2, padx=(0, px(win, 12)))
         self.icon_w = ic
+        # 大磚（v0.52.0）：名字右邊直接看得到即時數據。展示模式、關掉即時數據時 view 不給 data → 自動變回一般大小
+        self.big = shelf == "pins" and app["id"] in win.hub.big_tiles()
+        self.has_data = bool((v.get("data") or {}).get("items"))
+        self.cells = []
+        if self.big and self.has_data:
+            for i, (label, value, _tone) in enumerate(v["data"]["items"][:self.CELLS]):
+                col = 3 + i
+                left = (px(win, 2) if i == 0 else px(win, 10), px(win, 14))
+                la = tk.Label(self, text=looks.clip_text(win.f.small, label, px(win, 90)), font=win.f.small, fg=soft, bg=self.color,
+                              anchor="w", bd=0, pady=0)
+                va = tk.Label(self, text=looks.clip_text(win.f.h3, value, px(win, 130)), font=win.f.h3, fg=ink, bg=self.color,
+                              anchor="w", bd=0, pady=0)
+                la.grid(row=0, column=col, sticky="sw", padx=left)
+                va.grid(row=1, column=col, sticky="nw", padx=left)
+                self.cells += [la, va]
         self.tip = {"update": "有新版", "missing": "還沒裝"}.get(st, "")
         self.rowconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
         self.lift_corners()
         for w in [self] + self.winfo_children():
             w.wrap = False
-            w.bind("<ButtonRelease-1>", lambda e: self.on_click())
+            w.bind("<ButtonPress-1>", self.on_press)
+            w.bind("<B1-Motion>", self.on_drag)
+            w.bind("<ButtonRelease-1>", self.on_release)
             w.bind("<Button-3>", self.on_menu)
             w.bind("<Button-2>", self.on_menu)        # Mac 的右鍵
             w.bind("<Enter>", self.on_enter)
@@ -1610,7 +1657,39 @@ class DockTile(RoundFrame):
         以前用 update_idletasks 等整個視窗排完才量，最大化一下要 0.2 秒。"""
         text = max(self.name_lbl.winfo_reqwidth(), self.sub_lbl.winfo_reqwidth() if self.sub_lbl else 0)
         g = px(self.win, 10)
-        return 2 * g + self.icon_w.winfo_reqwidth() + text + px(self.win, 8) + self.dot.winfo_reqwidth() + px(self.win, 12)
+        cells = sum(max(a.winfo_reqwidth(), b.winfo_reqwidth()) + px(self.win, 24) for a, b in zip(self.cells[::2], self.cells[1::2]))
+        cells -= px(self.win, 8) if cells else 0            # 第一個左邊的間距比較小
+        return 2 * g + self.icon_w.winfo_reqwidth() + text + px(self.win, 8) + self.dot.winfo_reqwidth() + px(self.win, 12) + cells
+
+    # ---- 拖著換位置（v0.52.0）：只有常用列；移動超過幾個像素才算拖，不然就是點一下 ----
+    def on_press(self, e):
+        self._from = (e.x_root, e.y_root)
+        self._dragging = False
+
+    def on_drag(self, e):
+        if self.shelf != "pins" or self._from is None or len(self.win.pins) < 2:
+            return
+        if not self._dragging:
+            if abs(e.x_root - self._from[0]) + abs(e.y_root - self._from[1]) < px(self.win, 8):
+                return
+            self._dragging = True
+            self.win.hide_tip(self)
+        self.win.tile_drag(self, e.x_root, e.y_root)
+
+    def on_release(self, e=None):
+        moved, self._dragging, self._from = self._dragging, False, None
+        if moved:
+            self.win.tile_drop(self, e.x_root, e.y_root)
+        elif e is None or self._inside(e):
+            self.on_click()
+
+    def _inside(self, e):
+        """放開時還在這塊磚上才算點了它（按下去才發現按錯，移開再放就不會打開）。"""
+        try:
+            x, y = e.x_root - self.winfo_rootx(), e.y_root - self.winfo_rooty()
+            return 0 <= x < max(1, self.winfo_width()) and 0 <= y < max(1, self.winfo_height())
+        except tk.TclError:
+            return False
 
     def on_click(self):
         self.win.dock_open(self.app["id"], resume=self.resume)       # 打不開的（沒裝）會捲到它的卡片
@@ -1625,7 +1704,9 @@ class DockTile(RoundFrame):
         m.add_command(label="跳到卡片", command=lambda: self.win.jump_to(aid))
         m.add_separator()
         if self.shelf == "pins":
-            m.add_command(label="往前移", command=lambda: self.win.move_pin(aid, -1))
+            if self.big or self.has_data:
+                m.add_command(label="變回一般大小" if self.big else "放大：直接顯示數據", command=lambda: self.win.toggle_big_tile(aid))
+            m.add_command(label="往前移（也可以直接拖）", command=lambda: self.win.move_pin(aid, -1))
             m.add_command(label="往後移", command=lambda: self.win.move_pin(aid, 1))
             m.add_command(label="取消釘選", command=lambda: self.win.unpin(aid))
         elif aid in self.win.pins:

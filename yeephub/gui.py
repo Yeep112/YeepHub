@@ -79,6 +79,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.dark_probe = system_dark             # 測試可以換掉
         self._tip = None
         self.settings_dlg = None
+        self.looks_dlg = None
         self.rollback_dlg = None
         self._shown = None
         self._load_view_prefs()
@@ -150,6 +151,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._after = root.after(100, self._poll)
 
     # ---- 建畫面（換主題時整個重建） ----
+    DIALOGS = ("palette", "versions_dlg", "settings_dlg", "looks_dlg", "welcome_dlg", "rollback_dlg", "plugins_dlg", "activity_dlg",
+               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg")
+
     def build(self):
         self.t = t = THEMES[self.theme]
         try:                                     # v0.18.0：開著「其他軟體跟著 Yeep Hub 的外觀」→ 換外觀時一起寫共用設定（一樣就不寫）
@@ -162,6 +166,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._stop_header_anim()
         if self.island is not None:
             self.island.stop()
+        for name in self.DIALOGS:                  # 開著的小視窗會跟著被拆掉：先好好關掉，不然下次按「設定」是空的（v0.52.0）
+            dlg = getattr(self, name, None)
+            if dlg is not None:
+                dlg.close()
+                setattr(self, name, None)
         for w in self.root.winfo_children():
             w.destroy()
         self.cards, self.sections = {}, {}
@@ -194,6 +203,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.ai_btn = Btn(self.header, self, self._ai_btn_text(), command=self.on_ai, kind="glass")
         self.more_btn = Btn(self.header, self, "⋯", command=self.on_settings, kind="glass", tip="設定和其他功能")
         self.hdr_btns = [self.check_btn, self.view_btn, self.looks_btn, self.ai_btn, self.more_btn]
+        if not self.hub.owner_mode and self.ai is None and not self.hub.ui_get("ai_auto", False):
+            self.hdr_btns.remove(self.ai_btn)          # 一般使用者沒在用 AI 連線就不放上面（v0.52.0）；在「⋯」→「進階」
+            self.ai_btn.place_forget()
         # 收更新的地方（v0.15.0，使用者：「除了幫各個軟體更新外，也要有地方可以收更新」）：擁有者的電腦上，標題列第一顆
         self.recv_btn = None
         if self.hub.show_owner:
@@ -809,6 +821,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def _ai_refresh_ui(self):
         try:
             self.ai_btn.configure(text=self._ai_btn_text())
+            if self.ai is not None and self.ai_btn not in self.hdr_btns:      # 連上了就一直看得到（一般使用者平常不放）
+                self.hdr_btns.insert(len(self.hdr_btns) - 1, self.ai_btn)
+                self._queue_header()
         except (AttributeError, tk.TclError):
             pass
         if self.ai_dlg is not None:
@@ -845,36 +860,12 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     # ---- 外觀：風格、自己的圖片 ----
     def on_looks(self):
-        m = tk.Menu(self.root, tearoff=0)
-        self._look_var = tk.StringVar(self.root, value=self.theme_pref)
-        for key, name in [("auto", "跟著系統（深色／淺色）")] + THEME_ORDER:
-            m.add_radiobutton(label=name, value=key, variable=self._look_var,
-                              command=lambda k=key: self.set_theme(k))
-        m.add_separator()
-        m.add_command(label="標題列換成自己的圖片…（PNG、GIF，會動的也可以）", command=self.on_choose_header)
-        if self.hub.ui_get("header_pic"):
-            m.add_command(label="拿掉標題列的圖片", command=lambda: self.set_header_picture(None))
-        m.add_command(label="卡片的圖片：在卡片的「⋯ 更多」裡換", state="disabled")
-        m.add_separator()
-        self._shelf_vars = {}
-        for key, label in (("shelf_updates", "上面顯示「有新版」列"), ("shelf_recent", "上面顯示「最近開過」列")):
-            var = self._shelf_vars[key] = tk.BooleanVar(self.root, value=bool(self.hub.ui_get(key, True)))
-            m.add_checkbutton(label=label, variable=var, command=lambda k=key: self.toggle_shelf(k))
-        # v0.18.0：其他軟體（LowTempAnalysis、Magic Tool）跟著 Yeep Hub 的深色／淺色、字大小
-        m.add_separator()
-        self._share_var = tk.BooleanVar(self.root, value=self.hub.share_look_on())
-        m.add_checkbutton(label="其他軟體跟著 Yeep Hub 的深色／淺色", variable=self._share_var,
-                          command=self.toggle_share_look)
-        sub = tk.Menu(m, tearoff=0)
-        self._font_var = tk.DoubleVar(self.root, value=self.hub.share_font())
-        for val, name in self.hub.FONT_CHOICES:
-            sub.add_radiobutton(label=name, value=val, variable=self._font_var,
-                                command=lambda v=val: self.set_share_font(v))
-        m.add_cascade(label="其他軟體的字大小", menu=sub, state="normal" if self.hub.share_look_on() else "disabled")
-        try:
-            m.tk_popup(self.looks_btn.winfo_rootx(), self.looks_btn.winfo_rooty() + self.looks_btn.winfo_height())
-        finally:
-            m.grab_release()
+        """外觀：有預覽圖的小視窗（v0.52.0；以前是一張只有字的選單）。"""
+        if self.looks_dlg is not None:
+            self.looks_dlg.top.lift()
+            return self.looks_dlg
+        self.looks_dlg = LooksDialog(self)
+        return self.looks_dlg
 
     def rebuild(self):
         """改名、換圖示之後整個畫面重畫（卡片、常用列、指令面板都用新的名字）。"""
@@ -1137,6 +1128,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self._idle_job = None
         if self.sleeping:
             self.wake()
+        self.check_outdated()                    # 在資料夾雙擊收了 Yeep Hub 的新版（v0.52.0）
         if self.follow_system_theme():           # 外觀「跟著系統」：Windows 換了深淺色（v0.15.0）
             return
         # 一直在背景開著（v0.10.0）：叫出來時離上次檢查更新很久了就再查一次（不是輪詢：你叫它出來才查）
@@ -1189,6 +1181,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                     changed += 1
             except tk.TclError:
                 pass
+        if changed and self.hub.big_tiles():
+            self.draw_dock()                       # 大磚上的數據也跟著換（v0.52.0）
         if news:
             self.show_flash("　".join(t for _a, t in news), secs=8, force=True)
             ids = {a for a, _t in news}
@@ -1201,7 +1195,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def on_settings(self):
         m = tk.Menu(self.root, tearoff=0)
-        self._fill_menu(m, self.settings_items())
+        self._fill_menu(m, self.menu_items())
         try:
             m.tk_popup(self.more_btn.winfo_rootx(), self.more_btn.winfo_rooty() + self.more_btn.winfo_height())
         finally:
@@ -1386,8 +1380,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             n.grid_remove()
             return
         t = self.t
-        lbl = tk.Label(n, text=st["text"], font=self.f.body, fg=t["text"], bg=t["warn_bg"], anchor="w",
-                       justify="left", padx=14, pady=10, wraplength=600)
+        lbl = Para(n, text=st["text"], font=self.f.body, fg=t["text"], bg=t["warn_bg"], anchor="w",
+                   justify="left", padx=14, pady=10, wraplength=600)
         lbl.grid(row=0, column=0, sticky="ew")
         n.bind("<Configure>", lambda e: _wrap(lbl, e.width - 40))
         if st["buttons"]:
@@ -1601,6 +1595,10 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.draw_dock()                # 有新版、最近開過、常用三列都可能變
         self.island_changed()
         self._queue_header()
+        dlg = getattr(self, "welcome_dlg", None)
+        if dlg is not None:
+            dlg.refresh_installed()     # 引導裡按了安裝：裝好了那一列變成「✓ 裝好了」（v0.52.0）
+        self.check_outdated()           # 剛收完／更新完 Yeep Hub 自己（v0.52.0）
 
     def close(self):
         self._closed = True
@@ -1618,7 +1616,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             if card._anim is not None:
                 card._anim.stop()
         self.hide_tip()
-        for dlg in list(self.log_dlgs) + [self.settings_dlg, self.rollback_dlg, self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
+        for dlg in list(self.log_dlgs) + [self.settings_dlg, self.looks_dlg, self.rollback_dlg, self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
                                            self.receive_dlg, self.check_dlg, self.summary_dlg]:
             if dlg is not None:
                 dlg.close()
@@ -1930,7 +1928,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                     # 裝好第一個軟體（v0.37.0）：說一次可以釘選
                     self.hub.ui_set("pin_hinted", True)
                     extra += "　按這張卡片右上角的 ☆，它會排到最上面的「常用」，點一下就打開"
-                card.say(f"已更新到 v{res['version']}（{res['files']} 個檔案）；上一版留著，可以一鍵還原{extra}")
+                if new and card.app.get("role") != "hub":      # 第一次裝（v0.52.0）：說接下來做什麼，不說幾個檔案
+                    card.say(f"裝好了！按「開啟」就能用{'。' + extra.strip() if extra else ''}")
+                    self.show_flash(f"{card.app['name']} 裝好了，按「開啟」就能用", force=True)
+                else:
+                    card.say(f"已更新到 v{res['version']}（{res['files']} 個檔案）；上一版留著，可以一鍵還原{extra}")
             self.after_change(card)
 
         self.run_bg(card, lambda: self.hub.preflight(card.app, folder), after_check, "檢查空間和是不是開著…")

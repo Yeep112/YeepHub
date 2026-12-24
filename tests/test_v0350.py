@@ -38,9 +38,10 @@ class GuiTest(unittest.TestCase):
         for key, _label, _words in dlg.TABS:
             counts[key] = dlg.set_tab(key)
         self.assertEqual(counts[""], total)
-        for key in ("update", "receive", "look", "bg", "ai"):
+        for key in ("update", "look", "bg", "ai"):
             self.assertTrue(0 < counts[key] < total, (key, counts))
-        self.assertEqual(len(dlg.tabs.winfo_children()), len(dlg.TABS))
+        self.assertEqual(counts["receive"], 0)                 # v0.52.0：不收更新的人，沒有「收更新」的設定和分頁
+        self.assertEqual(len(dlg.tabs.winfo_children()), len(dlg.TABS) - 1)
         dlg.set_tab("ai")
         dlg.query.set("排法")                       # 有打字：不管分頁，全部找
         self.assertEqual(dlg.apply_query(), 1)
@@ -65,7 +66,7 @@ class GuiTest(unittest.TestCase):
             c.v = dict(c.v, is_installed=False)
         dlg = win.maybe_welcome()
         self.assertIsNotNone(dlg)
-        self.assertTrue(dlg.install_btns)                       # 每個沒裝的都有「安裝到…」
+        self.assertTrue(dlg.install_btns)                       # 每個沒裝的都有「安裝」
         self.assertIn("auto_update", dlg.switches)
         names = {c.app["id"] for c, _i in dlg.apps()}
         self.assertNotIn("yeephub", names)

@@ -35,6 +35,12 @@ class FakeNet:
         return self.rel
 
 
+class DeniedNet(FakeNet):
+    """v0.52.0：讀不到測試結果（這個帳號沒有權限）。"""
+    def check_runs(self, repo, sha):
+        raise NetError("GitHub 回應 403（https://api.github.com/repos/x/y/check-runs）", status=403)
+
+
 class HeadNet(FakeNet):
     """v0.27.0：會回答預設分支的假 Net。"""
     def __init__(self, head="main", **kw):
@@ -48,6 +54,18 @@ class HeadNet(FakeNet):
 
 
 class CheckReceiveTest(unittest.TestCase):
+    def test_unreadable_is_unknown_not_bad(self):
+        """v0.52.0：GitHub 不給讀（Daybook 403）→「查不到」，不要說不能收；也不能當成可以收。"""
+        st, why = check_receive.check(self.app(), DeniedNet())
+        self.assertEqual(st, "unknown")
+        self.assertNotIn("https://", why)
+        lines = []
+        self.assertEqual(check_receive.main(["magictool"], net=DeniedNet(), out=lines.append), 3)
+        self.assertIn("？ 查不到", lines[0])
+        st, why = check_receive.with_pc((st, why), self.app(), {"magictool": {"version": "9.9.9", "can": True, "why": "", "failed": False}})
+        self.assertEqual(st, "unknown")
+        self.assertIn("你電腦上的 Yeep Hub 查到 v9.9.9：可以收", why)
+
     def app(self, aid="magictool"):
         return config.find(config.load(), aid)
 

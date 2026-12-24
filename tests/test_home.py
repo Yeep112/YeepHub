@@ -314,10 +314,17 @@ class HomeWindowTest(unittest.TestCase):
                     pass
                 walk(c)
         walk(card)
-        menu = [t for t, _fn in card.update_menu_items()]      # v0.24.0：收進「更新」旁邊的 ▾
+        menu = [t for t, _fn in card.update_menu_items()]
         self.assertIn("先不要這一版", menu)
         self.assertIn("暫停更新 1 週", menu)
-        self.assertIn("▾", texts)
+        self.assertNotIn("▾", texts)                           # v0.52.0：卡片上只剩「▾ N 條說明」一個箭頭
+        self.assertNotIn("稍後", texts)
+        card.toggle_notes()                                    # 「稍後」那幾個在展開的說明下面
+        texts.clear()
+        walk(card)
+        for want in ("稍後", "先不要這一版", "暫停更新 1 週"):
+            self.assertIn(want, texts)
+        card.toggle_notes()
         card.on_pause()
         self.gui._pump(self.root, 3)
         self.assertEqual(self.gui.card_status(self.hub.view(self.hub.app("magpie"))), "paused")

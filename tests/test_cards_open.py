@@ -145,7 +145,7 @@ class CardTest(unittest.TestCase):
         texts = [w.cget("text") for w in self.gui._descendants(card.actions) if isinstance(w, self.gui.Btn)]
         self.assertIn("安裝發佈版", texts)
         self.assertNotIn("安裝到…", texts)                           # 要選別的位置：在「⋯ 更多」
-        self.assertIn("安裝發佈版到別的資料夾…", [i[0] for i in card.more_items() if i])
+        self.assertIn("安裝發佈版到別的資料夾…", [t for t, _fn in card.all_more_items()])
         opened = []
         self.win.open_app = lambda c: opened.append(c)
         card.on_open()

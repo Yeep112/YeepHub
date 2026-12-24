@@ -214,13 +214,22 @@ class WindowTest(unittest.TestCase):
 
     def test_owner_worklog_on_card(self):
         card = self.win.cards["magictool"]
-        texts = " ".join(w.cget("text") for w in self.gui._descendants(card) if w.winfo_class() == "Label")
-        self.assertIn("卡片加上漸層和進度條", texts)
-        self.assertIn("示範：卡片換新樣子", texts)
+
+        def texts():
+            return " ".join(w.cget("text") for w in self.gui._descendants(card) if w.winfo_class() == "Label")
+        # v0.52.0：平常只有版本、雲端結果和按鈕；這一版改了什麼、時間按了才展開
+        self.assertIn("待收 v1.1.2　雲端 … 還在跑（2/3）", texts())
+        self.assertNotIn("卡片加上漸層和進度條", texts())
+        self.assertNotIn("時間：", texts().split("待收 v1.1.2　雲端")[1])
+        card.toggle_owner_notes()
+        self.assertIn("卡片加上漸層和進度條", texts())
+        self.assertIn("示範：卡片換新樣子", texts())
+        self.assertIn("時間：", texts())
+        card.toggle_owner_notes()
 
     def test_rename_from_menu(self):
         card = self.win.cards["magictool"]
-        labels = [it[0] for it in card.more_items() if it]
+        labels = [t for t, _fn in card.all_more_items()]
         for want in ("改名字…", "換圖示…（PNG、GIF）", "看完整的開啟紀錄"):
             self.assertIn(want, labels)
         self.assertTrue(any(x.startswith("啟動參數") for x in labels))

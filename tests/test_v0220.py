@@ -125,7 +125,7 @@ class GuiTest(unittest.TestCase):
 
     def test_menu_interval_and_toggle(self):
         win, hub = self.win, self.hub
-        sub = next(it for it in win.settings_items() if it and it[0] == "sub" and "新版一發佈就通知" in it[1])
+        sub = next(it for it in win.settings_items() if it and it[0] == "sub" and "有新版馬上通知" in it[1])
         self.assertEqual(len([it for it in sub[2] if it and it[0][0] in "●○"]), 4)   # 1／2／5 分鐘、不要
         win.set_quick_every("300")
         self.assertEqual((hub.quick_every(), hub.quick_on()), ("300", True))
@@ -142,7 +142,7 @@ class GuiTest(unittest.TestCase):
         finally:
             power.on_battery = orig
         self.assertIn("auto_update", [r[0] for r in win.switch_rows()])
-        self.assertTrue(any("發佈後自動更新" in (it[0] if it[0] != "sub" else it[1]) for it in win.settings_items() if it))
+        self.assertTrue(any("有新版就自動更新" in (it[0] if it[0] != "sub" else it[1]) for it in win.settings_items() if it))
         m = tk.Menu(self.root, tearoff=0)
         win._fill_menu(m, win.settings_items())                                 # 說明那一行（沒有動作）不會出錯
         m.destroy()

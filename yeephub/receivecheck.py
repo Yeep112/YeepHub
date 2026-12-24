@@ -26,18 +26,19 @@ from . import config, owner, sources
 from .net import NetError
 from .yeep_core import receivemark as RM
 
-MARK = {"ready": "✓ 可以收", "wait": "… 等雲端", "none": "－ 不用收", "bad": "✗ 不能收"}
+MARK = {"ready": "✓ 可以收", "wait": "… 等雲端", "none": "－ 不用收", "bad": "✗ 不能收", "unknown": "？ 查不到"}
 
 
 def check(app, net):
-    """GitHub 的部分 → (狀態, 說明)。狀態：ready（可以收）/ wait（雲端還在跑，等一下）/ none（沒有待收）/ bad（不能收）。"""
+    """GitHub 的部分 → (狀態, 說明)。狀態：ready（可以收）/ wait（雲端還在跑，等一下）/ none（沒有待收）/ bad（不能收）
+    / unknown（v0.52.0：GitHub 沒回答，例如 403、沒網路 → 不知道能不能收；以前寫成「不能收」，其實那一版沒問題）。"""
     bad_head = default_branch_problem(app, net)
     if bad_head:
         return "bad", bad_head
     try:
         pend = sources.pending(app, net)
     except NetError as e:
-        return "bad", f"讀不到 GitHub：{e}"
+        return "unknown", _unread(e)
     if not pend:
         return "none", "沒有待收的版本"
     ver = pend.get("version") or "?"
@@ -52,14 +53,16 @@ def check(app, net):
         try:
             rel = net.compare(repo, "main", pend["sha"])
         except NetError as e:
-            return "bad", f"v{ver}：問不到 pending 和 main 的關係（{e}）"
+            return "unknown", f"v{ver}：pending 有沒有接在 main 後面查不到——{_unread(e)}"
         if rel not in ("ahead", "identical"):
             return "bad", f"v{ver}：pending 沒有接在 main 後面（{rel}），收更新會停下來；要先接到最新的 main"
         bat = (app.get("owner") or {}).get("receive")
         if bat:
             try:
                 net.raw(repo, pend["sha"], bat)
-            except NetError:
+            except NetError as e:
+                if e.status not in (None, 404) or e.offline:
+                    return "unknown", f"v{ver}：pending 上有沒有 {bat} 查不到——{_unread(e)}"
                 return "bad", f"v{ver}：pending 上找不到 {bat}"
     state = pend.get("ci_state")
     text = pend.get("ci_text") or ""
@@ -68,6 +71,13 @@ def check(app, net):
     if state == "no_cloud":
         return "ready", f"v{ver}：{text}"
     return "wait", f"v{ver}：{text or why}"
+
+
+def _unread(e):
+    """GitHub 沒回答的白話原因（不放整條網址）。"""
+    if getattr(e, "status", None) in (401, 403):
+        return f"這裡沒有權限讀這個 repo 的測試結果（GitHub 回應 {e.status}）"
+    return re.sub(r"（https?://[^）]*）", "", str(e))
 
 
 def default_branch_problem(app, net):
@@ -111,7 +121,7 @@ def local_reason(app, exists=os.path.exists, marks=True):
 def combine(remote, reason):
     """GitHub 和這台電腦合起來 → (狀態, 說明)。GitHub 說可以收、這台電腦卻收不了 → bad。"""
     state, text = remote
-    if reason and state in ("ready", "wait"):
+    if reason and state in ("ready", "wait", "unknown"):
         return "bad", f"{text}\n但是這台電腦：{reason}"
     return state, text
 
@@ -155,6 +165,11 @@ def with_pc(remote, app, rows, version=None):
     那台電腦還沒看到這一版（舊的狀態、還沒檢查）→ 不改結果，只註明。"""
     state, text = remote
     row = rows.get(app["id"]) or rows.get(app["name"])
+    if state == "unknown":                     # v0.52.0：這裡讀不到，改說那台電腦查到什麼（它用同一套判斷）；還是算「查不到」，要自己再確認
+        if row and row["version"]:
+            return state, f"{text}\n你電腦上的 Yeep Hub 查到 v{row['version']}：" + (
+                "可以收" if row["can"] else f"不能收{'，' + row['why'] if row['why'] else ''}")
+        return state, text
     if state not in ("ready", "wait"):
         return state, text
     if row is None:

@@ -12,7 +12,8 @@
   4. pending 上有收更新的 bat（Yeep Hub 按收更新就是跑這個）
   0. （v0.27.0）repo 的預設分支是 main（不是的話網頁、下載 ZIP 會拿到還沒簽章的 pending）
 Tallomi 的 pending 是更新包（update.json），只看 1、2。
-結果：每個軟體一行；有任何一個「不能收」→ 結束碼 1。只讀 GitHub，不改任何東西。
+結果：每個軟體一行；有任何一個「不能收」→ 結束碼 1；沒有不能收、但有「查不到」→ 結束碼 3（v0.52.0：GitHub 沒回答，
+不等於不能收，也不等於可以收）。只讀 GitHub，不改任何東西。
 只看 GitHub 看不出「這一版在使用者電腦上收過、測試沒過」（2026-12-23 Magic Tool v0.96.0：這裡說可以收，卡片說不能收）。
 有連到使用者電腦的 Yeep Hub（AI 連線）時：先叫 `get_state` 或 `get_pending_summary`，把輸出存成檔案，用 --state 一起看，再叫使用者收。
 沒給 --state 時最後會提醒一行。沒有自己去連使用者的電腦。
@@ -61,6 +62,8 @@ def main(argv=None, net=None, out=print):
         out(f"{MARK[state]}　{app['name']}：{why}")
         if state == "bad":
             worst = 1
+        elif state == "unknown" and not worst:
+            worst = 3
     if ready and pc is None:
         out("（只看了 GitHub。連得到使用者電腦的 Yeep Hub 時，加 --state 確認這一版沒有在那台電腦收失敗過）")
     return worst

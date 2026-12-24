@@ -20,7 +20,29 @@
     "name": "Yeep"
    }
   ],
+  "start": {
+   "title": "一個地方，打開你要用的軟體",
+   "text": "先裝 Yeep Hub，其他軟體大多從裡面按一下就裝好；有新版會通知你，不喜歡可以一鍵還原。免費，不用註冊帳號。",
+   "steps": [
+    "按「下載」，把下載好的檔案解壓縮",
+    "雙擊資料夾裡的 YeepHub.bat（Windows 問要不要執行時，按「其他資訊」→「仍要執行」）",
+    "選你要用的軟體，按「安裝」就能打開"
+   ],
+   "phone": "手機不用裝 Yeep Hub，這兩個直接在手機上就能用；其他軟體請用電腦打開這一頁。",
+   "phone_apps": [
+    "tallomi",
+    "daybook"
+   ]
+  },
   "wants": [
+   {
+    "text": "記帳，電腦和手機一起用",
+    "app": "tallomi"
+   },
+   {
+    "text": "寫下今天要做的事、記日誌",
+    "app": "daybook"
+   },
    {
     "text": "分析低溫量測的數據（qcodes .db）",
     "app": "lowtempanalysis"
@@ -34,16 +56,8 @@
     "app": "magictool"
    },
    {
-    "text": "寫實驗日誌、排今天要做的事",
-    "app": "daybook"
-   },
-   {
     "text": "打開 qcodes 資料庫看圖",
     "app": "inspectr"
-   },
-   {
-    "text": "記帳，電腦和手機一起用",
-    "app": "tallomi"
    }
   ]
  },
@@ -53,7 +67,7 @@
    "role": "hub",
    "name": "Yeep Hub",
    "tagline": "桌面版：在一個視窗裡打開所有軟體、各自更新、一鍵還原",
-   "description": "Windows 桌面程式，可以釘選到工作列。開啟時檢查一次更新（不在背景跑），每個軟體自己決定要不要更新，更新前會說要下載多少、要花多久、需要多少空間。沒有網路也能打開所有軟體。",
+   "description": "把這裡的軟體都放在同一個視窗：從這裡裝、從這裡打開、有新版從這裡更新，更新完不喜歡可以一鍵還原。有新版會通知你，要不要更新你決定。沒有網路也能打開所有軟體。",
    "repo": "Yeep112/YeepHub",
    "icon": "icons/yeephub.png",
    "platforms": [

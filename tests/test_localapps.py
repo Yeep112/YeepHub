@@ -251,7 +251,7 @@ class WindowTest(unittest.TestCase):
         self.assertTrue(any("Yeep Hub 網站" in b.cget("text") for b in win.cards["magictool"].actions.items))
         p.close()
         labels = [it[1] if it and it[0] == "sub" else (it[0] if it else None) for it in win.settings_items()]
-        for want in ("加入既有資料夾…（yeep.json）", "外掛…", "體檢", "迷你列（貼在螢幕邊緣）"):
+        for want in ("加入既有資料夾…（yeep.json）", "外掛…", "體檢（哪裡有問題、怎麼修）", "迷你列（貼在螢幕邊緣）"):
             self.assertIn(want, labels)
 
     def test_minibar(self):

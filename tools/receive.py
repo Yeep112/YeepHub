@@ -3,7 +3,7 @@
 
 1. 抓 GitHub 上 Claude 準備好的 pending 分支
 2. 確認雲端測試（GitHub Actions：Windows Python 3.9、Windows 3.12、Linux）全部通過；還在跑就每 30 秒查一次，最多等 15 分鐘
-3. 套用到你的資料夾，在你的電腦上再跑一次全部測試
+3. 套用到你的資料夾，在你的電腦上再跑一次輕量測試（v0.52.0：不開視窗的全部跑，開視窗的只跑幾個；全部的在雲端跑，見 tests/light.py）
 4. 都通過 → 推到 main（發佈）。網站（GitHub Pages）和大家電腦上的 Yeep Hub 都看 main
 任何一步沒過：不發佈，資料夾恢復原狀。
 """
@@ -133,6 +133,7 @@ class Git:
 
 def run_tests(root):
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", YEEPHUB_TEST_NO_NETWORK="1")
+    env.setdefault("YEEPHUB_TEST_LIGHT", "1")            # 走到這裡雲端一定全部通過了；要在這台電腦跑全部：先設成 0
     p = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."], cwd=root, env=env)
     return p.returncode == 0
 

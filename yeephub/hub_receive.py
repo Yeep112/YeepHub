@@ -129,7 +129,7 @@ class ReceiveOps:
         return self.send_msg(app_id, "updated", {"version": version}, f"新版 v{version} 已發佈")
 
     def receive_check(self, online=None):
-        """收更新前檢查（v0.9.1）：每個有收更新的軟體 → [{id, name, state, text}]，state 是 ready／wait／none／bad／offline。
+        """收更新前檢查（v0.9.1）：每個有收更新的軟體 → [{id, name, state, text}]，state 是 ready／wait／none／bad／offline／unknown（GitHub 沒回答）。
         GitHub 的部分和 tools/check_receive.py 同一套（receivecheck.check），再加這台電腦的部分（卡片上有沒有收更新、
         另一邊是不是正在收）。沒有網路就只看這台電腦。只讀，不改任何東西；會連網，要在背景執行緒呼叫。"""
         net_ok = self.online() if online is None else online

@@ -16,6 +16,8 @@ class LayoutMixin:
     """主視窗裡和排版有關的方法：上面的「今天」「常用」「組合」幾列、卡片怎麼排（欄數、分組、篩選、自訂順序、拖曳）。
     HubWindow 會繼承這個類別；這裡的方法照舊用 self.hub、self.cards…（v0.37.0 從 gui.py 搬出來，內容沒改）。"""
 
+    _tile_mark = None            # 拖啟動磚時畫的那條「放在這裡」的線
+
     def shelf_apps(self):
         """首頁上面的幾列：[(列的 id, 標題, [(軟體, 小字)])]。有新版（和等你收）的在最上面，再來最近開過，再來釘選。
         沒有東西的列不顯示（常用列例外：沒釘選時顯示怎麼釘選）。"""
@@ -28,7 +30,8 @@ class LayoutMixin:
             if has_pending(v) and self.hub.show_owner:
                 ups.append((a, f"待收 v{v['pending']['version']}"))
             elif st == "update":
-                ups.append((a, f"v{v['installed'] or '?'} → v{(v.get('published') or {}).get('version')}"))
+                ups.append((a, f"v{v['installed'] or '?'} → v{(v.get('published') or {}).get('version')}"
+                            if self.hub.owner_mode else "有新版"))
         if ups and self.hub.ui_get("shelf_updates", True) and not self.focus_active():
             out.append(("updates", ups))
         rec = [(apps[i], _ago(self.hub.last_opened(i))) for i in self.hub.recent(6) if i in apps]
@@ -54,12 +57,14 @@ class LayoutMixin:
 
     def dock_rows(self):
         """首頁上面實際畫的列（v0.24.0）：「有新版」和「最近開過」合成一列「今天」，有新版的排前面，
-        同一個軟體只出現一次；下面是「★ 常用」。每格 (軟體, 小字, 它原本是哪一列)。沒有東西的「今天」不顯示。"""
-        rows, seen, today = [], set(), []
-        pins = []
-        for key, _title, items in self.shelf_apps():
+        同一個軟體只出現一次——釘在「★ 常用」的也算（v0.52.0：以前兩列各一塊一樣的），有新版就寫在常用那塊。下面是「★ 常用」。每格 (軟體, 小字, 它原本是哪一列)。沒有東西的「今天」不顯示。"""
+        rows, today = [], []
+        shelves = self.shelf_apps()
+        news = {a["id"]: s for key, _t, items in shelves if key == "updates" for a, s in items}
+        pins = [(a, news.get(a["id"], ""), "pins") for key, _t, items in shelves if key == "pins" for a, _s in items]
+        seen = {a["id"] for a, _s, _k in pins}
+        for key, _title, items in shelves:
             if key == "pins":
-                pins = [(a, s, "pins") for a, s in items]
                 continue
             for a, sub in items:
                 if a["id"] in seen:
@@ -90,6 +95,7 @@ class LayoutMixin:
 
     def draw_dock(self):
         d = self.dock
+        self._tile_mark = None
         try:
             for w in d.winfo_children():
                 w.destroy()
@@ -313,6 +319,61 @@ class LayoutMixin:
         self.pins = self.hub.pins()
         self.draw_dock()
 
+    # ---- 常用列的磚：拖著換位置、放大（v0.52.0）----
+    def _tile_target(self, tile, x, y):
+        """拖到 (x, y) 放開會放在哪一塊前面：(那塊磚或 None＝最後, 線要畫在哪一塊的哪一邊)。離開常用列太遠 → 不動。"""
+        tiles = [w for w in (self.dock_tiles.items if self.dock_tiles else []) if isinstance(w, DockTile)]
+        if not tiles:
+            return None
+        fl = self.dock_tiles
+        far = px(self, 60)
+        if not (fl.winfo_rooty() - far <= y <= fl.winfo_rooty() + fl.winfo_height() + far):
+            return None
+        best = min(tiles, key=lambda w: (abs(w.winfo_rooty() + w.winfo_height() / 2 - y) * 4
+                                         + abs(w.winfo_rootx() + w.winfo_width() / 2 - x)))
+        after = x > best.winfo_rootx() + best.winfo_width() / 2
+        i = tiles.index(best) + (1 if after else 0)
+        return (tiles[i] if i < len(tiles) else None), best, after
+
+    def tile_drag(self, tile, x, y):
+        hit = self._tile_target(tile, x, y)
+        if self._tile_mark is None:
+            self._tile_mark = tk.Frame(self.dock_tiles, bg=self.t["accent"], width=px(self, 4))
+            self._tile_mark.wrap = False
+            tile._shade(paint.mix(tile.color, self.t["bg"], 0.45))
+            tile.configure(cursor="fleur")
+        if hit is None:
+            self._tile_mark.place_forget()
+            return None
+        _before, best, after = hit
+        w = px(self, 4)
+        gap = (self.dock_tiles.hgap + w) // 2
+        self._tile_mark.place(x=max(0, best.winfo_x() + (best.winfo_width() + gap - w if after else -gap)), y=best.winfo_y(),
+                              width=w, height=best.winfo_height())
+        self._tile_mark.lift()
+        return hit[0]
+
+    def tile_drop(self, tile, x, y):
+        hit = self._tile_target(tile, x, y)
+        if self._tile_mark is not None:
+            self._tile_mark.destroy()
+            self._tile_mark = None
+        aid = tile.app["id"]
+        old = list(self.pins)
+        if hit is not None and hit[0] is not tile:
+            self.pins = self.hub.place_pin(aid, hit[0].app["id"] if hit[0] is not None else None)
+        if self.pins == old:
+            tile._shade(tile.color)
+            tile.configure(cursor="hand2")
+            return False
+        self.draw_dock()
+        return True
+
+    def toggle_big_tile(self, aid):
+        big = self.hub.toggle_big_tile(aid)
+        self.draw_dock()
+        return big
+
     def unpin(self, aid):
         if aid in self.pins:
             self.hub.toggle_pin(aid)
@@ -327,7 +388,8 @@ class LayoutMixin:
         n_up = sum(1 for v in views if card_status(v) == "update")
         n_recv = sum(1 for v in views if has_pending(v))
         n_inst = sum(1 for v in views if v["is_installed"])
-        parts = [f"{len(views)} 個軟體", f"{n_inst} 個已安裝", f"{n_up} 個有新版" if n_up else "都是最新版"]
+        # v0.52.0：只說「現在要不要做什麼」；一共幾個、裝了幾個在下面的篩選就有
+        parts = [f"{n_up} 個有新版" if n_up else "都是最新版" if n_inst else f"{len(views)} 個軟體，挑一個開始"]
         if self.hub.show_owner:
             parts.append(f"{n_recv} 個等你收" if n_recv else "沒有等你收的")
         return "　·　".join(parts)
@@ -551,6 +613,9 @@ class LayoutMixin:
             gid = app.get("group") if app.get("group") in names else GROUP_OTHER
             out.setdefault(gid, []).append(app)
         keys = [g["id"] for g in gl] + [GROUP_OTHER]
+        first = self.hub.ui_get("use_for", "")              # 第一次打開時說主要用在哪（v0.52.0）：那一組排前面
+        if first in keys:
+            keys = [first] + [k for k in keys if k != first]
         label = dict(names, **{GROUP_OTHER: GROUP_OTHER})
         return [(k, label[k], out[k]) for k in keys if k in out], views
 
@@ -680,13 +745,15 @@ class LayoutMixin:
         self.filters.add(sep)
         self.filters.add(Btn(self.filters, self, "◷ 版本紀錄", kind="ghost", command=self.open_versions))
         issues = self.health_issues()
+        # 體檢沒事時只有擁有者看得到（v0.52.0）：一般使用者有要注意的才出現；「⋯」裡一直都有。
+        # 「指令 Ctrl+K」拿掉：搜尋框右邊本來就有同一顆
         self.health_btn = Btn(self.filters, self, ("♥ 體檢" if not issues else f"♥ 體檢：{len(issues)} 個要注意"),
                               kind="ghost" if not issues else "chip", command=self.open_health)
         if issues:
             self.health_btn.configure(fg=self.t["warn"])
             self.health_btn.fg_override = self.t["warn"]        # 滑鼠移過去也維持橘色
-        self.filters.add(self.health_btn)
-        self.filters.add(Btn(self.filters, self, "⌘ 指令　Ctrl+K", kind="ghost", command=self.open_palette))
+        if issues or self.hub.show_owner:
+            self.filters.add(self.health_btn)
 
     def set_filter(self, key):
         self.filter = key

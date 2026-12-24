@@ -96,6 +96,18 @@ footer { margin-top: 24px; font-size: .9rem; }
 .fit { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 20px; }
 .fit h3 { margin: 8px 0 0; font-size: 1rem; }
 
+/* 第一次來的人：這是什麼、三步、下載（v0.52.0） */
+.start { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px; margin: 4px 0 22px; padding: 18px 20px;
+         background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 3px rgba(20, 30, 60, .06); }
+.start > div:first-child { flex: 1 1 380px; min-width: 0; }
+.start h2 { font-size: 1.3rem; }
+.start p { margin: 6px 0 0; color: var(--muted); }
+.start ol { margin: 10px 0 0; padding-left: 1.3em; }
+.start li { margin: 3px 0; }
+.start .buttons { flex-direction: column; align-items: stretch; text-align: center; }
+.btn.big { padding: 14px 26px; font-size: 1.1rem; border-radius: 12px; }
+@media (max-width: 420px) { .start { padding: 14px; } .start .buttons { width: 100%; } }
+
 /* 「試兩週」（v0.46.0） */
 .try { max-width: 760px; }
 .try h1 { line-height: 1.35; }

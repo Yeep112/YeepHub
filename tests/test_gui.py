@@ -4,6 +4,8 @@ import sys
 import unittest
 from unittest import mock
 
+from tests.light import LIGHT
+
 try:
     import tkinter as tk
     from tkinter import ttk
@@ -21,7 +23,8 @@ class GuiTest(unittest.TestCase):
         shots = os.environ.get("YEEPHUB_SHOTS")
         # 使用者電腦（Windows、不是雲端）收更新時測少一點：全部的組合在他的電腦要 16 分鐘（使用者 2026-12-24 看過這個提案回「好 繼續」）。
         # 雲端一定測全部，沒全過就收不了；YEEPHUB_FULL_LAYOUT=1 或 python YeepHub.pyw --selftest 也測全部。
-        light = sys.platform.startswith("win") and not os.environ.get("CI") and not os.environ.get("YEEPHUB_FULL_LAYOUT")
+        light = LIGHT or sys.platform.startswith("win") and not os.environ.get("CI") and not os.environ.get("YEEPHUB_FULL_LAYOUT") \
+            and os.environ.get("YEEPHUB_TEST_LIGHT") != "0"
         problems = gui.selftest(shots, light=light)
         self.assertEqual(problems, [], "\n".join(problems))
 
@@ -108,8 +111,8 @@ class GuiTest(unittest.TestCase):
                 self.assertIn("先不要這一版", menu)
                 self.assertIn("暫停更新 1 週", menu)
                 self.assertIn("稍後", menu)
-                self.assertIn("前往 Tallomi 網站", joined)
-                self.assertIn("iPhone 捷徑", joined)
+                self.assertIn("打開它的網站", [t for t, _f in win.cards["tallomi"].all_more_items()])       # v0.52.0：裝好的收進「更多」
+                self.assertIn("iPhone 捷徑（網頁）", [t for t, _f in win.cards["magpie"].all_more_items()])
                 self.assertIn("著作權", joined)
                 self.assertIn("非官方", joined)
                 self.assertEqual("收更新" in texts, owner_mode)
@@ -218,7 +221,7 @@ class GuiTest(unittest.TestCase):
         gui._pump(root)
         self.assertIsNotNone(card._anim)
         self.assertTrue(str(card.thumb.cget("image")))
-        self.assertIn("用回軟體截圖", [it[0] for it in card.more_items() if it])
+        self.assertIn("用回軟體截圖", [t for t, _f in card.all_more_items()])
         video = os.path.join(d, "pics", "clip.mp4")
         open(video, "wb").close()
         self.assertIn("GIF", win.set_card_picture("magpie", video))
@@ -279,6 +282,11 @@ class GuiTest(unittest.TestCase):
         hub.folder_alias = demo.short_paths(hub)
         win.refresh_cards()
         gui._pump(root)
+        texts = [str(w.cget("text")) for w in _all(win.cards["magictool"]) if w.winfo_class() == "Label"]
+        self.assertFalse(any("yeephub-demo" in t for t in texts), texts)
+        self.assertFalse(any(":\\" in t for t in texts), texts)                    # v0.52.0：一般使用者的卡片不寫路徑
+        hub.owners["magictool"] = {"clone": hub.folder(hub.app("magictool"))}
+        win.refresh_cards()
         texts = [str(w.cget("text")) for w in _all(win.cards["magictool"]) if w.winfo_class() == "Label"]
         self.assertFalse(any("yeephub-demo" in t for t in texts), texts)
         self.assertTrue(any(t.startswith("D:") or t.startswith("C:") for t in texts), texts)

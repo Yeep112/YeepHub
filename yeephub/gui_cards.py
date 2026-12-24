@@ -104,12 +104,8 @@ class Card(RoundFrame):
         self.body = tk.Frame(self, bg=S)
         self.body.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(8, 0))
         self.body.columnconfigure(0, weight=1)
-        extra = []
-        if app.get("requires"):
-            extra.append("需要：" + app["requires"])
-        if app.get("disclaimer"):
-            extra.append(app["disclaimer"])
-        self.extra_lbl = Para(self, text="\n".join(extra), font=self.f.small, bg=S, fg=self.t["muted"],
+        extra = self.extra_text(False)
+        self.extra_lbl = Para(self, text=extra, font=self.f.small, bg=S, fg=self.t["muted"],
                               anchor="w", justify="left")
         if extra:
             self.extra_lbl.grid(row=6, column=0, sticky="ew", padx=PAD, pady=(6, 0))
@@ -121,6 +117,12 @@ class Card(RoundFrame):
         self.bind("<Configure>", self._on_resize)
         self.bind("<Enter>", lambda e: self.configure(highlightbackground=self.t["accent"]))
         self.bind("<Leave>", lambda e: self.configure(highlightbackground=self.edge()))
+
+    def extra_text(self, installed):
+        """卡片最下面的小字：免責聲明一直都在；「需要先裝什麼」裝好之後就不用再看（v0.52.0）。"""
+        app = self.app
+        return "\n".join(x for x in ("需要：" + app["requires"] if app.get("requires") and not installed else "",
+                                     app.get("disclaimer") or "") if x)
 
     def paint_corners(self):
         """上面兩個角蓋在截圖上：照截圖的像素畫（v0.50.0）。"""
@@ -153,10 +155,23 @@ class Card(RoundFrame):
             used, want = self._fit_used, self.win.card_width()
             # 已經照這個欄寬算過（v0.48.0）：Tk 會分好幾步把卡片改到最後的寬度，中間不用每步重算。
             # 差很多的一定是暫時的（卡片的寬度是欄寬決定的）：跟著它重算的話，字變窄 → 卡片跟著變窄 → 再重算…一張要算十次（v0.50.0）
-            if used and used[0] == want and (abs(e.width - want) > self.FIT_SLACK or used[1] <= e.width):
+            if used and used[0] == want:
                 self.paint_corners()       # 右上角蓋在截圖上：對到的像素跟著寬度走
+                if used[1] > e.width >= want - self.FIT_SLACK and not self._recheck:
+                    self._recheck = True   # 比算的窄一點：多半是還沒排完（v0.52.0）；停下來還是這樣才重算
+                    self.win._later(120, self._fit_if_narrow)
                 return
             self.queue_fit()
+
+    _recheck = False
+
+    def _fit_if_narrow(self):
+        self._recheck = False
+        try:
+            if self.winfo_exists() and self._fit_used and 1 < self.winfo_width() < self._fit_used[1] - 2:
+                self.queue_fit()
+        except tk.TclError:
+            pass
 
     def queue_fit(self):
         if self.win.defer(("fit", id(self)), self.queue_fit):   # 拖曳改大小中：停下來再換行、換截圖（v0.10.0）
@@ -276,6 +291,17 @@ class Card(RoundFrame):
         tk.Misc.lift(self.band)              # Canvas 自己的 lift 是抬高圖形，不是元件
         self.paint_corners()
 
+    def _final_width(self, want):
+        """排好之後這張卡片真的多寬（v0.52.0）：每欄一樣寬，扣掉這一欄左右的間距。
+        以前估得寬了幾個像素，排好以後又整張重算一次。"""
+        cols = max(1, self.win._cols or 1)
+        try:
+            pad = self.grid_info().get("padx", 0)
+            pad = sum(pad) if isinstance(pad, tuple) else 2 * int(pad)
+        except (tk.TclError, ValueError, TypeError):
+            pad = GAP
+        return int(want + (cols - 1) * GAP / cols - pad) - 1
+
     def fit(self):
         """截圖和文字寬度跟著卡片走：視窗變窄時換行，不會被切掉。"""
         self._fit_job = None
@@ -290,7 +316,7 @@ class Card(RoundFrame):
         want = self.win.card_width()
         # 剛換欄數、改寬度，卡片還沒排到位：直接照新的欄寬算，等一下就是這個寬度
         if abs(width - want) > self.FIT_SLACK:
-            width = max(100, want - GAP // 2)
+            width = max(100, self._final_width(want))
         width = min(width, want)
         self._fit_used = (want, width)
         self.fit_top(width, want)
@@ -395,10 +421,13 @@ class Card(RoundFrame):
         status = card_status(v)
         self.set_dot(dot_state(v, status))
         compact = self.win.compact          # 精簡排法：只留名字、狀態和按鈕（軟體很多時一眼看完）
-        if compact:
+        extra = self.extra_text(v["is_installed"] and v.get("can_open", True))
+        if extra != self.extra_lbl.cget("text"):
+            self.extra_lbl.configure(text=extra)
+        if compact or not extra:
             self.extra_lbl.grid_remove()
-        elif self.extra_lbl.cget("text"):
-            self.extra_lbl.grid()
+        else:
+            self.extra_lbl.grid(row=6, column=0, sticky="ew", padx=PAD, pady=(6, 0))
         # 小標籤
         # 在網站更新的（Tallomi）：Yeep Hub 讀的是這台電腦硬碟上的檔案；比網站上新 = 收更新套用了但還沒發佈（v0.9.1，
         # 使用者看到卡片 v1.81.24、Tallomi 裡 1.81.23、網站 1.81.23 以為互相矛盾）
@@ -407,7 +436,8 @@ class Card(RoundFrame):
                      and sources.newer(v["installed"], pub["version"])) and not v.get("just_published")
         if v["installed"]:
             self.chip(f"這台電腦 v{v['installed']}" if v["website_only"] else f"v{v['installed']}")
-        tone, text = {"update": ("warn", f"有新版 v{pub.get('version')}"), "latest": ("good", "最新"),
+        plain = not self.win.hub.owner_mode and not self.win.compact       # 一般使用者（v0.52.0）：版本號下面那塊有，標籤只寫「有新版」
+        tone, text = {"update": ("warn", "有新版" if plain else f"有新版 v{pub.get('version')}"), "latest": ("good", "最新"),
                       "missing": ("muted", "還沒裝"), "skipped": ("muted", f"已略過 v{pub.get('version')}"),
                       "paused": ("muted", f"暫停到 {_day(v.get('paused_until'))}"),
                       "dev": ("info", "開發資料夾"), "website": ("info", "在網站更新"),
@@ -453,9 +483,13 @@ class Card(RoundFrame):
         if self.fail:
             p = self.panel(r, "bad")
             r += 1
-            self.label(p, f"{app['name']} 一打開就結束了（代碼 {self.fail['code']}）", "bad",
+            plain = not self.win.hub.owner_mode           # 一般使用者看到一段英文只會嚇到（v0.52.0）：說接下來做什麼，原文在「看紀錄」
+            self.label(p, f"{app['name']} 一打開就關掉了" + ("" if plain else f"（代碼 {self.fail['code']}）"), "bad",
                        font=self.f.bold).grid(row=0, column=0, sticky="ew")
-            if self.fail.get("tail"):
+            if plain:
+                self.label(p, "再按一次「開啟」試試。還是不行：按「看紀錄」→「複製全部」，傳給作者就知道哪裡壞了。", "sub").grid(
+                    row=1, column=0, sticky="ew", pady=(4, 0))
+            elif self.fail.get("tail"):
                 self.label(p, self.fail["tail"][-400:], "muted").grid(row=1, column=0, sticky="ew", pady=(4, 0))
             fl = Flow(p, p.cget("bg"))
             fl.grid(row=2, column=0, sticky="ew", pady=(8, 0))
@@ -469,10 +503,11 @@ class Card(RoundFrame):
         # 開著的還是舊的（v0.9.1）：軟體在即時數據寫了正在跑的版本（pid 還活著）、又和硬碟上的檔案不一樣
         # Yeep Hub 自己：一直在背景開著（v0.10.0），收更新／更新後硬碟上的檔案比正在跑的新 → 要真的結束再打開
         if app.get("role") == "hub" and v["installed"] and sources.newer(v["installed"], __version__):
-            self.label(self.body, f"開著的 Yeep Hub 是 v{__version__}，這台電腦的檔案已經是 v{v['installed']}："
-                                  "「⋯」→「結束 Yeep Hub」再打開才是新版", "warn").grid(row=r, column=0, sticky="ew",
-                                                                               pady=(0, 4))
-            r += 1
+            self.label(self.body, f"開著的 Yeep Hub 是 v{__version__}，這台電腦的檔案已經是 v{v['installed']}：重新打開才是新版",
+                       "warn").grid(row=r, column=0, sticky="ew", pady=(0, 2))
+            if not self.busy and not v.get("receive_busy"):
+                self.link(self.body, "⟳ 重新打開", self.win.restart_now).grid(row=r + 1, column=0, sticky="w", pady=(0, 4))
+            r += 2
         if v.get("running_old") and not compact:
             self.label(self.body, f"{app['name']} 開著的是 v{v['running_old']}，這台電腦的檔案已經是 v{v['installed']}："
                                   f"關掉 {app['name']} 再打開才會用新的", "warn").grid(row=r, column=0, sticky="ew", pady=(0, 4))
@@ -482,6 +517,9 @@ class Card(RoundFrame):
         clone = (v.get("owner") or {}).get("clone")           # v0.42.0：擁有者的電腦上打開的那一份和收更新的資料夾不一樣時，兩個都寫
         if loc and clone and os.path.normcase(os.path.abspath(clone)) != os.path.normcase(os.path.abspath(v["folder"])):
             loc = f"打開用：{loc}\n收更新用：{self.win.hub.display_folder(clone)}"
+        # 資料夾路徑只給擁有者看（v0.52.0）：一般使用者看不懂也用不到，要打開它在「⋯ 更多」→「打開資料夾」
+        if not self.win.hub.owner_mode and v["is_installed"]:
+            loc = ""
         if compact:
             pass
         elif v["website_only"]:
@@ -498,15 +536,16 @@ class Card(RoundFrame):
                 self.label(self.body, loc, "muted").grid(row=r, column=0, sticky="ew")
                 r += 1
         elif v["is_installed"]:
-            self.label(self.body, loc + ("　·　開發資料夾" if v["dev_folder"] else ""), "muted").grid(
-                row=90, column=0, sticky="ew", pady=(8, 0))         # 路徑放最下面（v0.50.0）：平常用不到
-            r += 1
+            if loc:
+                self.label(self.body, loc + ("　·　開發資料夾" if v["dev_folder"] else ""), "muted").grid(
+                    row=90, column=0, sticky="ew", pady=(8, 0))         # 路徑放最下面（v0.50.0）：平常用不到
+                r += 1
             if ahead and not compact:
                 self.label(self.body, f"這台電腦有新版 v{v['installed']}，但還沒發佈（main 上還是 v{pub.get('version')}），"
                                       "同事拿不到。", "warn").grid(row=r, column=0, sticky="ew", pady=(2, 0))
                 r += 1
         else:
-            self.label(self.body, "這台電腦還沒安裝（裝在別的資料夾的話：按「⋯」選資料夾）", "muted").grid(
+            self.label(self.body, "這台電腦還沒有。按「安裝」就會放好，之後從這裡打開（已經裝過了：「⋯ 更多」→「已經裝了」）", "muted").grid(
                 row=r, column=0, sticky="ew")
             r += 1
         if v.get("update_offer") and v["is_installed"] and not compact:      # v0.42.0：自己加的軟體可以從 GitHub Release 更新，但要你先同意
@@ -583,8 +622,9 @@ class Card(RoundFrame):
                 fl.add(Btn(fl, self.win, "暫停更新 1 週", command=self.on_pause))
                 fl.add(self.flow_link(fl, "▴ 收起", self.toggle_notes))
             else:
-                self.later_btn = fl.add(Btn(fl, self.win, "▾", command=self.update_menu))
-                if not compact:
+                if compact:                  # 卡片排法不放（v0.52.0）：兩個一樣的向下箭頭分不出來；「稍後」那幾個在展開的說明下面
+                    self.later_btn = fl.add(Btn(fl, self.win, "▾", command=self.update_menu, tip="稍後、先不要這一版、暫停 1 週"))
+                else:
                     fl.add(self.flow_link(fl, f"▾ {n_items} 條說明" if n_items else "▾ 看大小和時間", self.toggle_notes))
         elif status in ("skipped", "paused"):
             row = tk.Frame(self.body, bg=self.t["surface"])
@@ -621,34 +661,32 @@ class Card(RoundFrame):
                 ci = {"success": "✓", "failure": "✗", "running": "…", "none": "？", "no_cloud": "!"}.get(
                     pend.get("ci_state"), "？")
                 stack = v.get("pending_stack") or []
-                many = f"（疊了 {len(stack)} 版：v{stack[0]} → v{stack[-1]}，收一次就好）" if len(stack) > 1 else ""
-                self.label(p, f"Claude 準備好 v{pend['version']}{many}　雲端測試 {ci} {pend.get('ci_text', '')}", "owner",
+                opened = self.owner_notes_open and not compact
+                # v0.52.0：平常只有兩行——哪一版、雲端結果、按鈕；時間、上次收更新、這一版改了什麼，按「▾ 重點」才展開
+                self.label(p, f"待收 v{pend['version']}　雲端 {ci} {pend.get('ci_text', '')}", "owner",
                            font=self.f.bold).grid(row=0, column=0, sticky="ew")
                 lo, hi, basis = v.get("receive_time") or (None, None, "")
-                note = v.get("receive_note") or ""
-                if lo is not None:
-                    note = (note + "　" if note else "") + f"時間：{estimate.fmt_range(lo, hi)}（{basis}）"
-                if v.get("receive_last") and not v.get("receive_busy"):
-                    note = (note + "\n" if note else "") + "上次收更新：" + v["receive_last"]
+                note = v.get("receive_note") or ""               # 收不了、要在視窗裡按 Y：這種一定寫出來
+                if opened:
+                    if len(stack) > 1:
+                        note += ("\n" if note else "") + f"疊了 {len(stack)} 版（v{stack[0]} → v{stack[-1]}），收一次就好"
+                    if lo is not None:
+                        note += ("\n" if note else "") + f"時間：{estimate.fmt_range(lo, hi)}（{basis}）"
+                    if v.get("receive_last") and not v.get("receive_busy"):
+                        note += ("\n" if note else "") + "上次收更新：" + v["receive_last"]
                 if note and not compact:
                     self.label(p, note, "muted").grid(row=1, column=0, sticky="ew", pady=(4, 0))
                 # 這一版改了什麼（worklog 那一段）：直接在卡片上看，不用另外開「版本紀錄」（v0.6.0）
                 wl = pend.get("worklog") or {}
-                pts = [] if compact else list(wl.get("points") or [])
+                pts = list(wl.get("points") or [])
                 rr = 2
-                if wl.get("title") and not compact:
+                if wl.get("title") and opened:
                     self.label(p, wl["title"], "body", font=self.f.bold).grid(row=rr, column=0, sticky="ew",
                                                                              pady=(6, 0))
                     rr += 1
-                if pts:
-                    shown = pts if self.owner_notes_open else pts[:3]
-                    self.label(p, "\n".join("・" + x for x in shown), "body").grid(row=rr, column=0, sticky="ew",
-                                                                                 pady=(2, 0))
+                if pts and opened:
+                    self.label(p, "\n".join("・" + x for x in pts), "body").grid(row=rr, column=0, sticky="ew", pady=(2, 0))
                     rr += 1
-                    if len(pts) > 3:
-                        self.link(p, "▴ 收起" if self.owner_notes_open else f"▾ 還有 {len(pts) - 3} 點",
-                                  self.toggle_owner_notes).grid(row=rr, column=0, sticky="w")
-                        rr += 1
                 q = v.get("queued")
                 if q:
                     qr = tk.Frame(p, bg=p.cget("bg"))
@@ -684,6 +722,9 @@ class Card(RoundFrame):
                     self.receive_log_btn = fl.add(Btn(fl, self.win, "看紀錄", command=self.on_receive_log))
                 if self.busy and getattr(self, "bg_receiving", False):     # 背景收更新中（v0.13.0）
                     fl.add(Btn(fl, self.win, "看進度", command=self.on_receive_progress))
+                if not compact:
+                    fl.add(self.flow_link(fl, "▴ 收起" if opened else f"▾ {len(pts)} 個重點" if pts else "▾ 詳細",
+                                          self.toggle_owner_notes))
             elif not compact:
                 when = _when(v.get("pending_at"))
                 txt = "擁有者：目前沒有 Claude 準備好、還沒收的版本" + (f"（{when} 查的）" if when else "")
@@ -692,7 +733,7 @@ class Card(RoundFrame):
                 self.label(self.body, txt, "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
                 r += 1
         entry_notes = [f"{e['label']}：{e['note']}" for e in app.get("entries", []) if e.get("note")]
-        if entry_notes and not compact:
+        if entry_notes and not compact and not v["is_installed"]:        # 裝好了就不用再看怎麼裝（v0.52.0）
             self.label(self.body, "\n".join(entry_notes), "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
             r += 1
         # 按鈕。每張卡片只有一顆主要按鈕（實心色）：有新版時是「更新」，「開啟」就變成外框（v0.15.0）
@@ -713,7 +754,7 @@ class Card(RoundFrame):
                 elif not v.get("can_receive"):
                     self.receive_btn.off(self.receive_reason(v))
             elif main == "install":
-                b = put(Btn(host, self.win, "安裝到…", command=self.on_install_new, kind="primary"))
+                b = put(Btn(host, self.win, "安裝", command=self.on_install_default, kind="primary"))
                 if not pub:
                     b.off("還沒查到已發佈的版本：先按上面的「檢查更新」")
                 elif self.busy:
@@ -725,9 +766,12 @@ class Card(RoundFrame):
             # 「開啟」永遠是實心的、軟體自己的顏色（v0.50.0）：裝好的軟體，打開它才是最常做的事；
             # 更新、收更新用淡底色。只有還沒裝時，主要的才是「安裝」
             solid = main not in ("install", "website")
-            self.open_btn = put(Btn(host, self.win, "▶ 開啟", command=self.on_open,
+            if solid or lst:          # 還沒裝的不放一顆灰的「開啟」（v0.52.0）：第一次看到的人只要找「安裝」
+                self.open_btn = put(Btn(host, self.win, "▶ 開啟", command=self.on_open,
                                     kind="primary" if solid else "secondary", color=DockTile.tone_color(self.t, app) if solid else None))
-            if self.busy:
+            if self.open_btn is None:
+                pass
+            elif self.busy:
                 self.open_btn.off("正在忙：等這個動作做完")
             elif not v["is_installed"]:
                 self.open_btn.off("這台電腦還沒安裝")
@@ -737,8 +781,8 @@ class Card(RoundFrame):
             if not lst and v.get("update_offer") and v["is_installed"]:
                 self.actions.add(Btn(self.actions, self.win, "允許從 GitHub 更新…", command=self.on_allow_updates, kind="secondary"))
             if not lst and (not v["is_installed"] or need_copy) and not v["website_only"]:
-                b = self.actions.add(Btn(self.actions, self.win, "安裝發佈版" if need_copy else "安裝到…",
-                                         command=self.on_install_default if need_copy else self.on_install_new,
+                b = self.actions.add(Btn(self.actions, self.win, "安裝發佈版" if need_copy else "安裝",
+                                         command=self.on_install_default,
                                          kind="primary" if main == "install" else "secondary"))
                 if not pub:
                     b.off("還沒查到已發佈的版本：先按上面的「檢查更新」")
@@ -765,10 +809,10 @@ class Card(RoundFrame):
             b = Btn(self.actions, self.win, ("↗ " if a.get("url") else "▤ ") + label, kind="chip",
                     command=lambda a=a: self.win.run_action(self, a))
             self.actions.add(b)
-        if v["website_only"]:
-            self.actions.add(Btn(self.actions, self.win, "前往 Tallomi 網站",
+        if v["website_only"] and not v["is_installed"]:
+            self.actions.add(Btn(self.actions, self.win, f"前往 {app['name']} 網站", kind="primary",
                                  command=lambda: webbrowser.open(app["published"]["website"])))
-        for e in app.get("entries", []):
+        for e in app.get("entries", []) if not v["is_installed"] else ():      # 裝好的：收進「⋯ 更多」（v0.52.0），每張卡片只剩開啟和更多
             if e.get("url"):
                 self.actions.add(Btn(self.actions, self.win, e["label"], command=lambda u=e["url"]: webbrowser.open(u)))
         self.more_btn = self.actions.add(Btn(self.actions, self.win, "⋯ 更多", command=self.on_more, kind="secondary"))
@@ -1154,16 +1198,32 @@ class Card(RoundFrame):
     def more_items(self):
         """「⋯ 更多」選單的項目：[(文字, 動作)]，None 是分隔線。"""
         v = self.v or {}
-        items = []
-        if self.app.get("role") != "hub":
-            items.append(("換資料夾…" if v.get("is_installed") else "已經裝了：選資料夾…", self.on_choose_folder))
+        app, hub, aid = self.app, self.win.hub, self.app["id"]
+        role_hub = app.get("role") == "hub"
+        items, adv, look = [], [], []
+        # 先放人會想做的事；改樣子、進階各收成一個子選單（v0.52.0；以前一長串 17 項，沒有人看得完）
+        if v.get("website_only"):
+            items.append(("打開它的網站", lambda: webbrowser.open(app["published"]["website"])))
+        if v.get("is_installed"):
+            for e in app.get("entries", []):
+                if e.get("url"):
+                    items.append((e["label"] + "（網頁）", lambda u=e["url"]: webbrowser.open(u)))
+        hand = hub.handoffs(aid)     # 帶著現在的資料打開別的軟體（v0.17.0）
+        for to, name, ctx in hand:
+            items.append((f"用 {name} 打開（{'、'.join(f'{k} {v}' for k, v in ctx.items())}）",
+                          lambda to=to, ctx=ctx: self.win.handoff(aid, to, ctx)))
+        if items:
+            items.append(None)
+        if not role_hub and not v.get("is_installed"):
+            items.append(("已經裝了：選資料夾…", self.on_choose_folder))
+            if not v.get("website_only"):
+                items.append(("安裝到別的地方…", self.on_install_new))
         if v.get("folder") and os.path.isdir(v["folder"]):
             items.append(("打開資料夾", lambda: open_path(v["folder"])))
         if v.get("rollback") and not v.get("dev_folder"):
             items.append(("還原上一版…", self.on_rollback))
         if v.get("is_installed") and not v.get("dev_folder") and not v.get("website_only") and not v.get("local"):
-            hub, aid = self.win.hub, self.app["id"]          # v0.34.0：這個軟體要不要自動更新，可以和總開關不一樣
-            mode = hub.auto_update_mode(aid)
+            mode = hub.auto_update_mode(aid)                 # v0.34.0：這個軟體要不要自動更新，可以和總開關不一樣
             items.append(("sub", "自動更新這個軟體：" + dict(hub.AUTO_MODES)[mode]
                           + ("（現在" + ("開" if hub.auto_update_on() else "關") + "）" if mode == "follow" else ""),
                           [(("● " if mode == k else "○ ") + text, lambda k=k: self.on_auto_mode(k)) for k, text in hub.AUTO_MODES]))
@@ -1171,45 +1231,40 @@ class Card(RoundFrame):
             items.append(("取消「先不要這一版」", self.on_unskip))
         if v.get("paused_until"):
             items.append((f"恢復更新（暫停到 {_day(v['paused_until'])}）", self.on_unpause))
-        elif self.app.get("role") != "hub" and v.get("is_installed") and not v.get("dev_folder"):
+        elif not role_hub and v.get("is_installed") and not v.get("dev_folder"):
             items.append(("暫停更新 1 週", self.on_pause))
-        items += [None, ("改名字…", self.on_rename)]
-        if self.app.get("orig_name"):
-            items.append((f"用回原本的名字（{self.app['orig_name']}）", self.on_clear_name))
-        items.append(("換圖示…（PNG、GIF）", self.on_choose_icon))
-        if self.app.get("icon_file"):
-            items.append(("用回原本的圖示", self.on_clear_icon))
-        items.append(("換卡片圖片…（PNG、GIF）", self.on_choose_picture))
-        if self.win.hub.ui_get("card_pics", {}).get(self.app["id"]):
-            items.append(("用回軟體截圖", self.on_clear_picture))
-        if self.app.get("role") != "hub":
-            args = self.win.hub.launch_args(self.app["id"])
-            items += [None, ("啟動參數…" + (f"（{args[:20]}{'…' if len(args) > 20 else ''}）" if args else ""),
-                             self.on_launch_args),
-                      ("看完整的開啟紀錄", self.on_show_log), ("用一般視窗開（看得到錯誤訊息）", self.on_open_visible)]
-        hidden = self.app["id"] in (self.win.hub.ui_get("card_data_hidden") or [])
+        hidden = aid in (hub.ui_get("card_data_hidden") or [])
         if v.get("data") or hidden:
             items.append(("顯示卡片上的數據" if hidden else "隱藏卡片上的數據（例如分享螢幕時）",
-                          lambda: self.win.toggle_card_data(self.app["id"], hidden)))
-        if self.app.get("repo"):
-            items += [None, ("在 GitHub 上看", lambda: webbrowser.open(f"https://github.com/{self.app['repo']}"))]
-        items.append(("這個軟體的動態", lambda: self.win.open_activity(self.app["id"])))
-        hand = self.win.hub.handoffs(self.app["id"])     # 帶著現在的資料打開別的軟體（v0.17.0）
-        if hand:
-            items.append(None)
-            for to, name, ctx in hand:
-                items.append((f"用 {name} 打開（{'、'.join(f'{k} {v}' for k, v in ctx.items())}）",
-                              lambda to=to, ctx=ctx: self.win.handoff(self.app["id"], to, ctx)))
-        if self.app.get("role") != "hub":               # 一鍵打開一組軟體（v0.16.0）
-            items += [None, ("加入一鍵組合…", lambda: self.win.ask_add_to_set(self.app["id"]))]
-            for name in self.win.hub.sets_of(self.app["id"]):
-                items.append((f"從組合「{name}」拿掉", lambda n=name: (self.win.hub.remove_from_set(n, self.app["id"]),
-                                                               self.win.draw_dock())))
-        items += [None, ("往前移一格（自訂順序）", lambda: self.win.nudge_card(self.app["id"], -1)),
-                  ("往後移一格（自訂順序）", lambda: self.win.nudge_card(self.app["id"], 1))]
+                          lambda: self.win.toggle_card_data(aid, hidden)))
+        look.append(("改名字…", self.on_rename))
+        if app.get("orig_name"):
+            look.append((f"用回原本的名字（{app['orig_name']}）", self.on_clear_name))
+        look.append(("換圖示…（PNG、GIF）", self.on_choose_icon))
+        if app.get("icon_file"):
+            look.append(("用回原本的圖示", self.on_clear_icon))
+        look.append(("換卡片圖片…（PNG、GIF）", self.on_choose_picture))
+        if hub.ui_get("card_pics", {}).get(aid):
+            look.append(("用回軟體截圖", self.on_clear_picture))
+        look += [("往前移一格（也可以直接拖卡片的名字）", lambda: self.win.nudge_card(aid, -1)),
+                 ("往後移一格", lambda: self.win.nudge_card(aid, 1))]
+        items += [None, ("sub", "名字、圖示、順序", look)]
+        if not role_hub:               # 一鍵打開一組軟體（v0.16.0）
+            items.append(("加入一鍵組合…", lambda: self.win.ask_add_to_set(aid)))
+            for name in hub.sets_of(aid):
+                items.append((f"從組合「{name}」拿掉", lambda n=name: (hub.remove_from_set(n, aid), self.win.draw_dock())))
+            if v.get("is_installed"):
+                adv.append(("換資料夾…", self.on_choose_folder))
+            args = hub.launch_args(aid)
+            adv += [("啟動參數…" + (f"（{args[:20]}{'…' if len(args) > 20 else ''}）" if args else ""), self.on_launch_args),
+                    ("看完整的開啟紀錄", self.on_show_log), ("用一般視窗開（看得到錯誤訊息）", self.on_open_visible)]
+        adv.append(("這個軟體的動態", lambda: self.win.open_activity(aid)))
         if v.get("is_installed") and v.get("dev_folder") and not v.get("can_open", True) and not v.get("website_only"):
-            items.append(("安裝發佈版到別的資料夾…", self.on_install_new))
-        if self.app.get("local"):
+            adv.append(("安裝發佈版到別的資料夾…", self.on_install_new))
+        if app.get("repo"):
+            adv.append(("在 GitHub 上看", lambda: webbrowser.open(f"https://github.com/{app['repo']}")))
+        items.append(("sub", "進階（打不開時看這裡）" if not role_hub else "進階", adv))
+        if app.get("local"):
             items.append(None)
             if v.get("update_offer"):
                 items.append(("允許從 GitHub 更新…", self.on_allow_updates))
@@ -1217,6 +1272,14 @@ class Card(RoundFrame):
                 items.append(("不要再從 GitHub 更新這個軟體", self.on_forbid_updates))
             items.append(("拿掉這張卡片（資料夾裡的東西不動）", self.on_remove_local))
         return items
+
+    def all_more_items(self):
+        """「⋯ 更多」連子選單裡的都攤開：[(文字, 動作)]。"""
+        out = []
+        for it in self.more_items():
+            if it is not None:
+                out += list(it[2]) if it[0] == "sub" else [it]
+        return out
 
     ALLOW_TEXT = ("要讓 Yeep Hub 從 GitHub 更新「{name}」嗎？\n\n"
                   "來源：github.com/{repo} 最新的正式 Release（這是這個軟體自己的 yeep.json 寫的，不是 Yeep Hub 的清單）。\n\n"
@@ -1247,7 +1310,8 @@ class Card(RoundFrame):
         win.show_flash(f"不再從 GitHub 更新 {name}（已經裝好的版本不動）")
 
     def on_install_default(self):
-        """開發資料夾只有原始碼（v0.42.0）：一鍵把發佈版裝到平常的位置，不用先選資料夾；找不到合適的位置才讓你選。"""
+        """一鍵裝到平常的位置，不用先選資料夾（v0.42.0 只有開發資料夾，v0.52.0 起每個軟體都是）；找不到合適的位置才讓你選。
+        要裝到別的地方：「⋯ 更多」→「安裝到別的地方…」。"""
         folder = self.win.hub.default_install_folder(self.app)
         if not folder:
             return self.on_install_new()

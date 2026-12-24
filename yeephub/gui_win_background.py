@@ -6,6 +6,8 @@ from __future__ import annotations
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from . import ROOT, __version__
+from .yeep_core import receivemark as RM
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 from .gui_cards import *  # noqa: F401,F403
@@ -451,15 +453,66 @@ class BackgroundMixin:
         new = self.self_outdated()
         if not new or not self.hidden() or self.busy_anything() or getattr(self.hub, "demo_root", None):
             return False
-        try:
-            if self.on_quit is not None:             # 先放掉「只開一個」：新的那個才不會以為已經有一個開著
-                self.on_quit()
-                self.on_quit = None
-            (spawn or _spawn_background)()
-        except OSError:
+        if not self._spawn_new(spawn or _spawn_background):
             return False
         self.notify("更新", f"Yeep Hub 已換成新版 v{new}（在背景重新開好了）")
         self.hub.log_event("update", "yeephub", f"在背景換成新版 v{new}")
+        self.quit_app()
+        return True
+
+    def _spawn_new(self, spawn):
+        """開一個新的 Yeep Hub。先放掉「只開一個」：新的那個才不會以為已經有一個開著。開不起來 → False。"""
+        try:
+            if self.on_quit is not None:
+                self.on_quit()
+                self.on_quit = None
+            spawn()
+        except OSError:
+            return False
+        return True
+
+    def _self_receiving(self):
+        """Yeep Hub 自己正在收更新嗎（從這裡收，或在資料夾雙擊）：檔案已經換了、但測試沒過會換回去，先不要叫人重開。"""
+        card = self.cards.get("yeephub")
+        if (card is not None and card.busy) or self._batch:
+            return True
+        return bool(self.hub.marks and RM.busy(ROOT))
+
+    def check_outdated(self):
+        """開著的這個比電腦上的檔案舊（v0.52.0）：最上面提醒「重新打開才會用到新版」，附一顆重開。
+        以前只在 Yeep Hub 卡片裡寫一行，使用者收了 v0.49、v0.50，開著的還是 v0.46。
+        只在收完、更新完、切回這個視窗時看一次 release.json，不輪詢；按了「稍後」這一版就不再提醒。"""
+        if self._closed:
+            return False
+        st = self.notice_state
+        mine = st.get("restart") if st else None
+        new = self.self_outdated()
+        if not new or self._self_receiving():
+            if mine:
+                self.set_notice(None)
+            return False
+        if mine == new:
+            return True
+        if (st and not mine) or getattr(self, "_restart_later", None) == new:     # 上面正在說別的：下次再說
+            return False
+        self.set_notice(f"Yeep Hub v{new} 已經在這台電腦上了，現在開著的還是 v{__version__}：重新打開才會用到新版。",
+                        [("⟳ 重新打開", self.restart_now, "primary"), ("稍後", self._restart_not_now, "ghost")])
+        self.notice_state["restart"] = new
+        return True
+
+    def _restart_not_now(self):
+        self._restart_later = self.self_outdated()
+        self.set_notice(None)
+
+    def restart_now(self, spawn=None):
+        """結束這個、開新的（視窗照樣開在前面）。有事情在跑就先不重開，說是哪一個。AI 連線開著的話，新的那個會自己開回來。"""
+        busy = [c.app["name"] for c in self.cards.values() if c.busy]
+        if busy or self._batch:
+            self.show_flash(f"{'、'.join(busy) or '收更新'}還在跑，跑完再重新打開", force=True)
+            return False
+        if not self._spawn_new(spawn or (lambda: _spawn_background(hidden=False))):
+            self.show_flash("開不起新的 Yeep Hub：請自己從「⋯」→「結束 Yeep Hub」再打開", force=True)
+            return False
         self.quit_app()
         return True
 

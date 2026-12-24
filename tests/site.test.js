@@ -182,14 +182,14 @@ test("pending versions show on the card (not Tallomi), from public GitHub data",
   assert.equal(site.summarizeRuns({ check_runs: [run("completed", "failure"), run("in_progress", null)] }).state, "failure");
   assert.equal(site.summarizeRuns({ check_runs: [] }).state, "none");
   const info = { version: "0.15.0", date: "", notes: [], history: [], downloads: [] };
-  assert.equal(site.pendingLine({ version: "0.16.0", ci: { state: "success" } }, info), "待收：pending 有 v0.16.0，可以收");
+  assert.equal(site.pendingLine({ version: "0.16.0", ci: { state: "success" } }, info), "下一版準備中：v0.16.0（測試通過，可以收）");
   assert.equal(site.pendingLine({ version: "0.16.0", ci: { state: "running", text: "雲端測試還在跑" } }, info),
-    "待收：pending 有 v0.16.0，雲端測試還在跑");
+    "下一版準備中：v0.16.0（雲端測試還在跑）");
   assert.equal(site.pendingLine({ version: "0.15.0", ci: { state: "success" } }, info), "");     // 已經發佈了
   assert.equal(site.pendingLine(null, info), "");
   const html = site.renderCard(byId.yeephub, info, { pending: { version: "0.16.0<b>", ci: { state: "x\"y" } } });
   assert.ok(!html.includes("<b>") && !html.includes('x"y'));
-  assert.ok(html.includes("待收：pending 有 v0.16.0&lt;b&gt;"));
+  assert.ok(html.includes("下一版準備中：v0.16.0&lt;b&gt;"));
 });
 
 test("🆕 for versions published in the last 24 hours (v0.22.0)", () => {
@@ -261,6 +261,20 @@ test("「我想…」：從想做的事找軟體，每一個都連得到", () =>
   assert.ok(!html.includes("magpie"));                                      // 存社群影片的不和實驗室工具一起推
   assert.strictEqual(S.renderWants({ apps: cfg.apps, hub: {} }), "");
   assert.ok(!S.renderWants({ apps: cfg.apps, hub: { wants: [{ text: "<b>x", app: "daybook" }, { text: "沒有", app: "nope" }] } }).includes("<b>x</b>"));
+});
+
+test("第一次來的人：最上面就有這是什麼、三步、下載；手機上改說哪幾個直接能用（v0.52.0）", () => {
+  const html = S.renderStart(cfg, {});
+  assert.ok(html.includes("下載 " + cfg.hub.name) && html.includes(app("yeephub").entries[0].url));
+  assert.equal((html.match(/<li>/g) || []).length, 3);
+  for (const word of ["pending", "Python", "GitHub", "repo"]) assert.ok(!html.includes(word), word);
+  const phone = S.renderStart(cfg, { phone: true });
+  assert.ok(!phone.includes(".zip"));                                       // 手機下載了也不能裝
+  for (const id of cfg.hub.start.phone_apps) assert.ok(app(id) && phone.includes("#app/" + id));
+  assert.equal(S.isPhone({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }), true);
+  assert.equal(S.isPhone({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }), false);
+  assert.equal(S.renderStart({ apps: cfg.apps, hub: {} }, {}), "");
+  assert.ok(!S.renderStart({ apps: cfg.apps, hub: { start: { title: "<b>x", steps: ["<i>"] } } }, {}).match(/<b>x|<i>/));
 });
 
 test("適合誰、不適合誰、自己的裝法只在軟體自己的頁面", () => {

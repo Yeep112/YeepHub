@@ -149,6 +149,77 @@ class DockGuiTest(unittest.TestCase):
         win.start_update(card)                               # 更新（不是新裝）：不說
         self.assertNotIn("☆", said[-1])
 
+    # ---- v0.52.0：大磚、拖著換位置、同一個軟體不出現兩次 ----
+    def _pin(self, *ids):
+        for a in list(self.win.pins):
+            self.win.unpin(a)
+        for a in ids:
+            self.win.pin(a)
+        self.gui._pump(self.root, 3)
+
+    def pin_tiles(self):
+        return [t for t in self.win.dock_tiles.items if isinstance(t, self.gui.DockTile)]
+
+    def test_big_tile_shows_live_data_and_hides_when_presenting(self):
+        self._pin("magictool", "magpie")
+        win, hub = self.win, self.hub
+        small = self.pin_tiles()[0].est_width()
+        self.assertTrue(win.toggle_big_tile("magictool"))
+        tile = self.pin_tiles()[0]
+        shown = [w.cget("text") for w in tile.cells]
+        items = hub.view(hub.app("magictool"))["data"]["items"]
+        self.assertEqual(shown[:2], [items[0][0], items[0][1]])
+        self.assertGreater(tile.est_width(), small)
+        self.gui._pump(self.root, 3)
+        self.assertLessEqual(abs(tile.est_width() - tile.winfo_reqwidth()), 4)         # 估的寬度要準，不然會排錯
+        win.toggle_present()                                                          # 展示模式：數據不見
+        self.assertEqual(self.pin_tiles()[0].cells, [])
+        win.toggle_present()
+        self.assertTrue(self.pin_tiles()[0].cells)
+        from yeephub import prefs
+        self.assertIn("big_tiles", prefs.UI_KEYS)
+        self.assertFalse(win.toggle_big_tile("magictool"))
+
+    def test_drag_changes_order_and_click_still_opens(self):
+        self._pin("magictool", "magpie", "daybook")
+        win = self.win
+
+        def ev(tile, dx):
+            return type("E", (), {"x_root": tile.winfo_rootx() + dx, "y_root": tile.winfo_rooty() + 5})()
+        a, b, c = self.pin_tiles()
+        a.on_press(ev(a, 5))
+        a.on_drag(ev(a, 8))                                                          # 才動 3 個像素：不算拖
+        self.assertIsNone(win._tile_mark)
+        a.on_drag(ev(c, c.winfo_width() - 3))
+        self.assertIsNotNone(win._tile_mark)
+        a.on_release(ev(c, c.winfo_width() - 3))
+        self.assertEqual(win.pins, ["magpie", "daybook", "magictool"])
+        self.assertEqual(self.hub.pins(), win.pins)
+        self.gui._pump(self.root, 3)
+        a, b, c = self.pin_tiles()
+        c.on_press(ev(c, 5))
+        c.on_drag(ev(b, 3))
+        c.on_release(ev(b, 3))
+        self.assertEqual(win.pins, ["magpie", "magictool", "daybook"])
+        self.gui._pump(self.root, 3)
+        opened = []
+        win.dock_open = lambda aid, resume=None: opened.append(aid)
+        a = self.pin_tiles()[0]
+        a.on_press(ev(a, 5))
+        a.on_release(ev(a, 6))
+        self.assertEqual(opened, ["magpie"])
+        a.on_press(ev(a, 5))
+        a.on_release(ev(a, 5000))                                                    # 按錯了移開再放：不打開
+        self.assertEqual(opened, ["magpie"])
+
+    def test_pinned_apps_are_not_shown_twice(self):
+        self._pin("magictool")
+        ids = [t.app["id"] for t in self.tiles()]
+        self.assertEqual(len(ids), len(set(ids)))
+        rows = dict((k, items) for k, _t, items in self.win.dock_rows())
+        self.assertNotIn("magictool", [a["id"] for a, _s, _k in rows["today"]])
+        self.assertEqual([(a["id"], s) for a, s, _k in rows["pins"]], [("magictool", "有新版")])
+
 
 if __name__ == "__main__":
     unittest.main()

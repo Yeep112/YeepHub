@@ -144,8 +144,8 @@
     if (!pending || !pending.version) return "";
     if (info && info.version && !newer(pending.version, info.version)) return "";
     var ci = pending.ci || {};
-    var tail = ci.state === "success" ? "，可以收" : ci.text ? "，" + ci.text : "";
-    return "待收：pending 有 v" + pending.version + tail;
+    var tail = ci.state === "success" ? "（測試通過，可以收）" : ci.text ? "（" + ci.text + "）" : "";
+    return "下一版準備中：v" + pending.version + tail;          // v0.52.0：路過的人也看得懂，不寫 pending
   }
 
   function fmtBytes(n) {
@@ -233,7 +233,8 @@
           (url ? "" : ' aria-disabled="true"') + ">" + esc(b.label) + (b.size ? "（" + esc(fmtBytes(b.size)) + "）" : "") + "</a>");
       });
       h.push("</div>");
-      buttons.forEach(function (b) { if (b.note) h.push('<p class="note">' + esc(b.label) + "：" + esc(b.note) + "</p>"); });
+      // 首頁只寫第一顆按鈕的說明（v0.52.0）：四顆各一段，卡片變得很長；其他的在軟體自己的頁面
+      (opts.page ? buttons : buttons.slice(0, 1)).forEach(function (b) { if (b.note) h.push('<p class="note">' + esc(b.label) + "：" + esc(b.note) + "</p>"); });
     }
     if (app.disclaimer) h.push('<p class="warn">' + esc(app.disclaimer) + "</p>");
     if (opts.page) h.push(renderFit(app) + howToInstall(app));
@@ -263,6 +264,34 @@
     if (!(f.yes || []).length && !(f.no || []).length) return "";
     function part(title, items) { return (items || []).length ? "<div><h3>" + title + "</h3>" + list(items) + "</div>" : ""; }
     return '<section class="fit">' + part("適合", f.yes) + part("不適合", f.no) + "</section>";
+  }
+
+  /** 第一次來的人（v0.52.0）：一句話說這是什麼、三步、一顆下載。以前「下載 Yeep Hub」在最底下，要捲過七張卡片。
+      手機上不能裝 Yeep Hub：改說哪幾個軟體手機直接能用。 */
+  function renderStart(cfg, opts) {
+    var hub = (cfg.apps || []).filter(function (a) { return a.role === "hub"; })[0], st = (cfg.hub || {}).start;
+    if (!hub || !st || !st.title) return "";
+    var phone = !!(opts || {}).phone, first = (hub.entries || [])[0] || {}, url = safeUrl(first.url), h = ['<section class="start"><div>'];
+    h.push("<h2>" + esc(st.title) + "</h2>");
+    if (phone) {
+      var by = {};
+      cfg.apps.forEach(function (a) { by[a.id] = a; });
+      h.push("<p>" + esc(st.phone || "") + "</p></div><div class=\"buttons\">");
+      (st.phone_apps || []).forEach(function (id) {
+        if (by[id]) h.push('<a class="btn" href="#app/' + esc(id) + '">' + esc(by[id].name) + "</a>");
+      });
+      h.push("</div></section>");
+      return h.join("");
+    }
+    h.push("<p>" + esc(st.text || "") + "</p><ol>" + (st.steps || []).map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ol></div>");
+    if (url) h.push('<div class="buttons"><a class="btn big" href="' + esc(url) + '" rel="noopener">下載 ' + esc(hub.name) + "</a>" +
+      '<a class="btn secondary" href="#app/' + esc(hub.id) + '">Mac、其他裝法</a></div>');
+    h.push("</section>");
+    return h.join("");
+  }
+
+  function isPhone(nav) {
+    return /iPhone|iPod|Android.*Mobile/.test(String((nav || {}).userAgent || ""));
   }
 
   /** 首頁最上面「我想…」（apps.json 的 hub.wants）：新來的人不認得名字，從想做的事找。 */
@@ -508,7 +537,7 @@
           return;
         }
         doc.title = cfg.hub.name;
-        appsBox.innerHTML = (state.query || state.group ? "" : renderWants(cfg)) + renderAll(cfg, infoOf,
+        appsBox.innerHTML = (state.query || state.group ? "" : renderStart(cfg, { phone: isPhone(root.navigator) }) + renderWants(cfg)) + renderAll(cfg, infoOf,
           { query: state.query, group: state.group, error: errorText, pendingOf: pendingOf });
         if (chips) {
           var gs = [{ id: "", label: "全部", apps: apps }].concat(groupsOf(cfg));
@@ -586,7 +615,7 @@
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
               startConnect: startConnect, UPDATE_EXAMPLE: UPDATE_EXAMPLE, shotSrcset: shotSrcset, pendingSource: pendingSource,
-              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall, renderWants: renderWants, renderFit: renderFit };
+              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall, renderWants: renderWants, renderStart: renderStart, isPhone: isPhone, renderFit: renderFit };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

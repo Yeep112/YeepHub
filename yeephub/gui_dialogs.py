@@ -21,6 +21,10 @@ __all__ = [
     "LogDialog",
     "_Dialog",
     "SettingsDialog",
+    "LooksDialog",
+    "look_tile",
+    "draw_preview",
+    "press_all",
     "RollbackDialog",
     "ReceiveBatchDialog",
     "ReceiveCheckDialog",
@@ -235,13 +239,12 @@ class VersionsDialog:
         self.txt.configure(yscrollcommand=bar.set)
         self.txt.grid(row=0, column=0, sticky="nsew")
         bar.grid(row=0, column=1, sticky="ns")
-        self.txt.tag_configure("app", font=f.h3, foreground=t["text"], spacing1=12)
-        self.txt.tag_configure("ver", font=f.bold, foreground=t["accent"])
-        self.txt.tag_configure("owner", font=f.bold, foreground=t["owner"])
-        self.txt.tag_configure("title", font=f.bold, foreground=t["sub"])
-        self.txt.tag_configure("muted", font=f.small, foreground=t["muted"])
-        self.txt.tag_configure("point", lmargin1=14, lmargin2=28)
-        self.txt.tag_configure("link", foreground=t["accent"], underline=True)
+        pad = px(win, 46)                        # 圖示右邊：說明跟名字對齊（v0.52.0）
+        self.txt.tag_configure("app", font=f.h3, foreground=t["text"], spacing1=px(win, 14), spacing3=px(win, 4))
+        self.txt.tag_configure("title", font=f.bold, foreground=t["sub"], lmargin1=pad, lmargin2=pad)
+        self.txt.tag_configure("muted", font=f.small, foreground=t["muted"], lmargin1=pad, lmargin2=pad)
+        self.txt.tag_configure("point", lmargin1=pad, lmargin2=pad + px(win, 14))
+        self.txt.tag_configure("line", font=("TkDefaultFont", 2), spacing1=px(win, 10), background=t["surface"])
         self.show(tab if tab == "released" or win.hub.show_owner else "released")
 
     def show(self, tab):
@@ -264,12 +267,19 @@ class VersionsDialog:
                       "還沒有資料：按「檢查更新」。", "muted")
         for i, r in enumerate(rows):
             tag = f"go{i}"
-            tx.insert("end", r["name"] + "　", ("app", tag))
-            tx.insert("end", r["version"], ("owner" if tab == "pending" else "ver",))
+            if i:                                         # 兩個軟體中間一條細線
+                ln = tk.Frame(tx, bg=t["border"], height=1, width=px(win, 610))
+                tx.window_create("end", window=ln)
+                tx.insert("end", "\n", ("line",))
+            app = win.hub.app(r["id"])
+            tx.window_create("end", window=app_badge(tx, win, app, 32), padx=0, pady=px(win, 4))
+            tx.insert("end", "　" + r["name"] + "　", ("app", tag))
+            tone = ("owner", "owner_bg") if tab == "pending" else ("accent", "info_bg")
+            tx.window_create("end", window=Pill(tx, win, r["version"], t[tone[0]], t[tone[1]]))
             if r.get("date"):
                 tx.insert("end", "　" + r["date"], ("muted",))
-            tx.insert("end", "　")                       # 空白不畫底線（v0.24.0：以前看起來像多一截線）
-            tx.insert("end", "跳到卡片", ("link", tag))
+            tx.insert("end", "　")
+            tx.window_create("end", window=Btn(tx, win, "跳到卡片", kind="ghost", command=lambda a=r["id"]: self.go(a)))
             tx.insert("end", "\n")
             tx.tag_bind(tag, "<ButtonRelease-1>", lambda e, a=r["id"]: self.go(a))
             if r.get("title"):
@@ -334,13 +344,20 @@ class LogDialog:
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
-        Para(top, text=title.replace("：", " "), font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
-            row=0, column=0, sticky="ew", padx=16, pady=(14, 2))
+        # v0.52.0：跟其他小視窗一樣——軟體圖示＋名字當標題，下面一行小字；紀錄放在圓角的框裡
+        hd = tk.Frame(top, bg=t["surface"])
+        hd.grid(row=0, column=0, sticky="ew", padx=18, pady=(16, 2))
+        hd.columnconfigure(1, weight=1)
+        app_badge(hd, win, app, 34).grid(row=0, column=0, rowspan=2, sticky="n", padx=(0, px(win, 12)))
+        Para(hd, text=app["name"], font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=1, sticky="ew")
+        self.what_lbl = Para(hd, text=title.split("：", 1)[-1], font=f.body, fg=t["sub"], bg=t["surface"], anchor="w")
+        self.what_lbl.grid(row=1, column=1, sticky="ew")
         head = info.get("info") or f"{_when(info.get('at'))}（沒有記到怎麼開的：是 v0.6.0 以前的紀錄）"
-        Para(top, text=head, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
-                 wraplength=700).grid(row=1, column=0, sticky="ew", padx=16)
-        body = tk.Frame(top, bg=t["border"])
-        body.grid(row=2, column=0, sticky="nsew", padx=16, pady=(8, 0))
+        self.head_lbl = Para(top, text=head, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left", wraplength=700)
+        self.head_lbl.grid(row=1, column=0, sticky="ew", padx=18, pady=(6, 0))
+        top.bind("<Configure>", lambda e: e.widget is top and self.head_lbl.configure(wraplength=max(200, e.width - 40)), add="+")
+        body = RoundFrame(top, win, r=10, fill=t["surface2"], border=t["border"], padx=px(win, 6), pady=px(win, 6))
+        body.grid(row=2, column=0, sticky="nsew", padx=18, pady=(10, 0))
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
         mono = tkfont.Font(root, family="Consolas" if sys.platform.startswith("win") else "Menlo"
@@ -349,9 +366,10 @@ class LogDialog:
                            padx=8, pady=6, insertbackground=t["text"])
         bar = ttk.Scrollbar(body, orient="vertical", command=self.txt.yview, style="Hub.Vertical.TScrollbar")
         self.txt.configure(yscrollcommand=bar.set)
-        self.txt.grid(row=0, column=0, sticky="nsew", padx=1, pady=1)
+        self.txt.grid(row=0, column=0, sticky="nsew")
         bar.grid(row=0, column=1, sticky="ns")
-        self.txt.tag_configure("err", foreground=t["bad"])
+        body.lift_corners()
+        self.txt.tag_configure("err", foreground=t["bad"], background=t["bad_bg"])
         self.txt.tag_configure("hit", background=t["warn_bg"])
         text = info.get("text") or (f"（這次{what}沒有印出任何文字）" if kind == "open"
                                     else "（沒有錯誤紀錄）" if kind == "error"
@@ -363,13 +381,16 @@ class LogDialog:
         self.txt.configure(state="disabled")
         self.txt.see("end")
         fl = Flow(top, t["surface"])
-        fl.grid(row=3, column=0, sticky="ew", padx=16, pady=12)
+        fl.grid(row=3, column=0, sticky="ew", padx=18, pady=12)
         self.find = tk.StringVar(top)
-        find_box = tk.Frame(fl, bg=t["surface2"], highlightthickness=1, highlightbackground=t["border"])
-        Para(find_box, text="找", font=f.small, fg=t["muted"], bg=t["surface2"]).grid(row=0, column=0, padx=(8, 2))
+        find_box = RoundFrame(fl, win, r=9, fill=t["surface2"], border=t["border"])
+        mag = painter(win).icon("search", px(win, 15), t["muted"], t["surface2"])
+        ml = tk.Label(find_box, image=mag, bg=t["surface2"], bd=0)
+        ml.image = mag
+        ml.grid(row=0, column=0, padx=(px(win, 10), 4))
         fe = tk.Entry(find_box, textvariable=self.find, font=f.body, bd=0, bg=t["surface2"], fg=t["text"],
                       insertbackground=t["text"], highlightthickness=0, width=16)
-        fe.grid(row=0, column=1, ipady=4, padx=(0, 8))
+        fe.grid(row=0, column=1, ipady=px(win, 5), padx=(0, 8), pady=1)
         fl.add(find_box)
         self.find.trace_add("write", lambda *a: self.highlight())
         fl.add(Btn(fl, win, "複製全部", command=self.copy))
@@ -388,10 +409,11 @@ class LogDialog:
                        if app["id"] in win.cards else None))
         fl.add(Btn(fl, win, "關閉", command=self.close, kind="ghost"))
         self.note = Para(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w")
-        self.note.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 10))
+        self.note.grid(row=4, column=0, sticky="ew", padx=18, pady=(0, 10))
         win.log_dlgs.append(self)
         if live:                 # 背景收更新的「看進度」（v0.13.0）：每秒讀一次紀錄檔，有新的就接上、捲到最下面
             top.title(f"{app['name']}：收更新進度")
+            self.what_lbl.configure(text="收更新進度")
             self.note.configure(text="收更新在背景跑，這裡跟著更新（關掉這個視窗不會停下收更新）")
             self._live_tick()
 
@@ -750,6 +772,8 @@ class SettingsDialog(_Dialog):
     def draw_tabs(self):
         self.tabs.clear()
         for key, label, _words in self.TABS:
+            if key == "receive" and not self.win.hub.owner_mode:       # 只有收更新的人用得到（v0.52.0）
+                continue
             self.tabs.add(Btn(self.tabs, self.win, label, kind="chip_on" if self.tab == key else "chip",
                               command=lambda k=key: self.set_tab(k)))
 
@@ -771,14 +795,177 @@ class SettingsDialog(_Dialog):
         return shown
 
 
-class WelcomeDialog(_Dialog):
-    """第一次用 Yeep Hub（v0.35.0）：一頁三段——裝哪幾個、要不要自動更新、要不要開機就在背景開著。
-    每一顆都是畫面上本來就有的按鈕（安裝＝卡片的「安裝到…」，開關＝設定裡那幾個），這裡只是擺在一起。"""
+def press_all(fr, fn):
+    """整塊都可以按（框和裡面的每一個元件；Enter、空白鍵也可以）。"""
+    for w in [fr] + [w for w in fr.winfo_children() if not getattr(w, "corner", False)]:
+        w.bind("<ButtonRelease-1>", lambda e: fn())
+    for ev in ("<Return>", "<space>"):
+        fr.bind(ev, lambda e: fn())
+
+
+LOOK_CARD = (156, 104)
+
+
+def look_tile(master, win, key, name, pick):
+    """一種外觀的預覽磚（v0.52.0；「外觀」和第一次使用共用）：縮小的首頁＋名字，現在用的打勾。"""
+    t, f = win.t, win.f
+    on = win.theme_pref == key
+    fr = RoundFrame(master, win, r=12, fill=t["info_bg"] if on else t["surface2"], border=t["accent"] if on else t["border"],
+                    padx=px(win, 8), pady=px(win, 8), cursor="hand2", takefocus=1)
+    w, h = (px(win, n) for n in LOOK_CARD)
+    c = tk.Canvas(fr, width=w, height=h, bg=t["surface"], highlightthickness=0, bd=0, cursor="hand2")
+    c.wrap = False
+    if key == "auto":                  # 左半淺色、右半深色
+        draw_preview(c, THEMES["light"], w, h)
+        draw_preview(c, THEMES["dark"], w, h, x0=w // 2)
+    else:
+        draw_preview(c, THEMES[key], w, h)
+    c.grid(row=0, column=0, columnspan=2)
+    lb = tk.Label(fr, text=name, font=f.bold if on else f.body, fg=t["accent"] if on else t["text"],
+                  bg=fr.cget("bg"), anchor="w", bd=0, cursor="hand2")
+    lb.wrap = False
+    lb.grid(row=1, column=0, sticky="w", pady=(px(win, 7), 0))
+    fr.name_lbl = lb
+    if on:
+        ic = painter(win).icon("check", px(win, 16), t["accent"], t["info_bg"])
+        m = tk.Label(fr, image=ic, bg=fr.cget("bg"), bd=0)
+        m.image, m.wrap = ic, False
+        m.grid(row=1, column=1, sticky="e", pady=(px(win, 7), 0))
+    press_all(fr, lambda: pick(key))
+    if not on:
+        fr.bind("<Enter>", lambda e: fr.configure(highlightbackground=t["accent"]))
+        fr.bind("<Leave>", lambda e: fr.configure(highlightbackground=t["border"]))
+    return fr
+
+
+def draw_preview(c, k, w, h, x0=0):
+    """縮小的首頁：標題列、一塊啟動磚、三張卡片（每張有名字和一顆「開啟」）。用那個外觀自己的顏色。"""
+    s = w / 156.0
+
+    def box(x, y, x2, y2, color, r=3):
+        x, y, x2, y2, r = x * s, y * s, x2 * s, y2 * s, r * s
+        if x2 <= x0:
+            return
+        x = max(x, x0)
+        c.create_polygon(x + r, y, x2 - r, y, x2, y, x2, y + r, x2, y2 - r, x2, y2, x2 - r, y2, x + r, y2, x, y2, x, y2 - r,
+                         x, y + r, x, y, smooth=True, fill=color, outline="")
+    c.create_rectangle(x0, 0, w, h, fill=k["bg"], outline="")
+    a, b = k["grad"]
+    for i in range(24):
+        xa, xb = w * i / 24, w * (i + 1) / 24 + 1
+        if xb > x0:
+            c.create_rectangle(max(xa, x0), 0, xb, 27 * s, fill=_mix(a, b, i / 23), outline="")
+    box(8, 8, 46, 13, k["on_grad"], 2)
+    box(8, 17, 74, 20, k["on_grad2"], 1)
+    box(118, 8, 148, 19, k["glass"], 4)
+    tone = k.get("tile_tone")
+    for i, col in enumerate(("#2e7d6b", "#5b5bd6", "#d9730d")):
+        col = _mix(col, tone[0], tone[1]) if tone else col
+        x = 8 + i * 48
+        box(x, 33, x + 44, 45, col, 4)
+        box(x, 51, x + 44, 98, k["surface"], 4)
+        box(x + 5, 57, x + 28, 61, k["text"], 1)
+        box(x + 5, 65, x + 38, 68, k["muted"], 1)
+        box(x + 5, 71, x + 32, 74, k["muted"], 1)
+        box(x + 5, 82, x + 26, 92, col, 4)
+
+
+class LooksDialog(_Dialog):
+    """外觀（v0.52.0，以前是一張只有字的選單）：每種外觀畫一張小圖，選之前就看得到樣子；點了馬上換，這個視窗留著可以再換。
+    下面是跟外觀有關的其他選項：標題列的圖片、上面顯示哪幾列、其他軟體跟不跟。"""
 
     def __init__(self, win):
-        super().__init__(win, "第一次用 Yeep Hub", "600x640", attr="welcome_dlg")
-        self.sub.configure(text="四件事，做完就可以開始用；之後都可以在「⋯」→「設定…」和「外觀」改。")
-        self.foot.add(Btn(self.foot, win, "開始使用", command=self.done, kind="primary"))
+        super().__init__(win, "外觀", "600x600", attr="looks_dlg")
+        self.sub.configure(text="點一種就會馬上換，不喜歡再點別的。")
+        self.tiles = {}
+        self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
+        self.show()
+
+    def show(self):
+        win, t, f, hub = self.win, self.t, self.f, self.win.hub
+        self.clear()
+        self.tiles = {}
+        fl = Flow(self.inner, t["surface"], hgap=px(win, 12), vgap=px(win, 12))
+        fl.grid(row=0, column=0, sticky="ew", padx=6, pady=(6, 8))
+        for key, name in [("auto", "跟著 Windows")] + THEME_ORDER:
+            self.tiles[key] = fl.add(look_tile(fl, win, key, name, self.pick))
+        fr = self.row_frame(1, t["surface2"])
+        self._text(fr, "標題列的圖片", "可以放自己的圖（PNG、GIF，會動的也可以）。卡片的圖在卡片的「更多」裡換。")
+        b = Flow(fr, t["surface2"])
+        b.grid(row=2, column=1, sticky="ew", pady=(6, 0))
+        b.add(Btn(b, win, "選圖片…", command=lambda: self._then(win.on_choose_header), kind="chip"))
+        if hub.ui_get("header_pic"):
+            b.add(Btn(b, win, "拿掉圖片", command=lambda: self._then(lambda: win.set_header_picture(None)), kind="chip"))
+        rows = [("shelf_updates", "首頁上面顯示「有新版」的軟體", "", bool(hub.ui_get("shelf_updates", True)),
+                 lambda on: win.toggle_shelf("shelf_updates")),
+                ("shelf_recent", "首頁上面顯示「最近開過」的軟體", "", bool(hub.ui_get("shelf_recent", True)),
+                 lambda on: win.toggle_shelf("shelf_recent")),
+                ("share_look", "其他軟體也跟著換深色／淺色", "Magic Tool、LowTempAnalysis 下次打開時一起換。", hub.share_look_on(),
+                 lambda on: self._then(win.toggle_share_look))]
+        self.switches = {}
+        for i, (key, title, desc, on, fn) in enumerate(rows):
+            fr = self.row_frame(2 + i, t["surface2"])
+            sw = self.switches[key] = Switch(fr, win, on, command=fn, bg=t["surface2"])
+            sw.grid(row=0, column=2, rowspan=2, sticky="e", padx=(10, 0))
+            for w in self._text(fr, title, desc) + [fr]:
+                w.bind("<ButtonRelease-1>", lambda e, sw=sw: sw.toggle())
+        if hub.share_look_on():
+            fr = self.row_frame(5, t["surface2"])
+            self._text(fr, "其他軟體的字大小", "")
+            b = Flow(fr, t["surface2"])
+            b.grid(row=2, column=1, sticky="ew", pady=(6, 0))
+            for val, name in hub.FONT_CHOICES:
+                b.add(Btn(b, win, name, kind="chip_on" if abs(hub.share_font() - val) < 0.001 else "chip",
+                          command=lambda v=val: self._then(lambda: win.set_share_font(v))))
+
+    def _text(self, fr, title, desc):
+        bg = fr.cget("bg")
+        out = [Para(fr, text=title, font=self.f.bold, fg=self.t["text"], bg=bg, anchor="w", justify="left")]
+        if desc:
+            out.append(Para(fr, text=desc, font=self.f.small, fg=self.t["muted"], bg=bg, anchor="w", justify="left"))
+        for i, w in enumerate(out):
+            w.grid(row=i, column=1, sticky="w")
+        return out
+
+    def _then(self, fn):
+        """做完重畫這個視窗；動作把整個主視窗重畫了（換圖片）的話，這個視窗已經不在，就再開一次。"""
+        fn()
+        try:
+            if self.top.winfo_exists():
+                self.show()
+                return
+        except tk.TclError:
+            pass
+        self.win.on_looks()
+
+    def pick(self, key):
+        win = self.win
+        if win.theme_pref == key:
+            return
+        geo = None
+        try:
+            geo = self.top.geometry()
+        except tk.TclError:
+            pass
+        self.close()
+        win.set_theme(key)
+        d = win.on_looks()
+        if geo and parse_geometry(geo):
+            d.top.geometry(geo)
+
+
+class WelcomeDialog(_Dialog):
+    """第一次用 Yeep Hub（v0.35.0；v0.52.0 改成給沒有技術背景的人看）：先問「主要用在哪」，只列那一類的軟體，
+    按「安裝」就裝到平常的位置；再來要不要自動更新、要不要跟著開機、選外觀（有預覽圖）。
+    每一顆都是畫面上本來就有的動作（安裝＝卡片的「安裝」，開關＝設定裡那幾個，外觀＝「外觀」視窗），這裡只是擺在一起。"""
+
+    USES = (("life", "生活", "記帳、待辦、存照片和影片"), ("lab", "實驗室", "量測、分析、樣品紀錄"), ("", "都會用到", "全部列出來"))
+
+    def __init__(self, win):
+        super().__init__(win, "歡迎！三分鐘就能開始用", "620x640", attr="welcome_dlg")
+        self.sub.configure(text="Yeep Hub 把這些軟體放在同一個地方：從這裡打開，有新版也從這裡更新。下面選好就可以開始，之後都能改。")
+        self.start_btn = self.foot.add(Btn(self.foot, win, "開始使用", command=self.done, kind="primary"))
+        self.show_all = False
         self.show()
 
     def apps(self):
@@ -791,20 +978,31 @@ class WelcomeDialog(_Dialog):
             out.append((card, bool(v.get("is_installed"))))
         return out
 
-    def show(self):
+    def _head(self, r, n, words):
         win, t, f = self.win, self.t, self.f
-        self.clear()
-        self.switches, self.install_btns = {}, {}
+        hd = tk.Frame(self.inner, bg=t["surface"])
+        hd.grid(row=r, column=0, sticky="ew", padx=6, pady=(px(win, 14), 4))
+        Pill(hd, win, str(n), t["on_accent"], t["accent"], font=f.bold, padx=8, pady=3).grid(row=0, column=0, padx=(0, 8))
+        Para(hd, text=words, font=f.h3, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=1, sticky="w")
 
-        def head(r, text):
-            n, words = text.split("　", 1)
-            hd = tk.Frame(self.inner, bg=t["surface"])
-            hd.grid(row=r, column=0, sticky="ew", padx=6, pady=(px(win, 14), 4))
-            Pill(hd, win, n, t["on_accent"], t["accent"], font=f.bold, padx=8, pady=3).grid(row=0, column=0, padx=(0, 8))
-            Para(hd, text=words, font=f.h3, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=1, sticky="w")
-        head(0, "1　要用哪幾個軟體")
-        r = 1
+    def show(self):
+        win, t, f, hub = self.win, self.t, self.f, self.win.hub
+        self.clear()
+        self.switches, self.install_btns, self.use_btns = {}, {}, {}
+        use = hub.ui_get("use_for")                      # None＝還沒選
+        self._head(0, 1, "你主要會用在哪？")
+        fl = Flow(self.inner, t["surface"], hgap=px(win, 10), vgap=px(win, 10))
+        fl.grid(row=1, column=0, sticky="ew", padx=6, pady=(2, 2))
+        for key, name, desc in self.USES:
+            self.use_btns[key] = fl.add(self._use_tile(fl, key, name, desc, use == key))
+        r = 2
+        self._head(r, 2, "挑幾個來裝" if use is not None else "挑幾個來裝（上面先選，這裡就只列用得到的）")
+        r += 1
+        rest = 0
         for card, installed in self.apps():
+            if use and card.app.get("group") != use and not self.show_all:
+                rest += 1
+                continue
             fr = self.row_frame(r, t["surface2"])
             self.app_icon(fr, card.app)
             Para(fr, text=card.app["name"], font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
@@ -812,44 +1010,96 @@ class WelcomeDialog(_Dialog):
             Para(fr, text=card.app.get("tagline", ""), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
                      justify="left", wraplength=int(340 * win.ui_scale())).grid(row=1, column=1, sticky="w")
             if installed:
-                Para(fr, text="已經裝了 ✓", font=f.small, fg=t["good"], bg=t["surface2"]).grid(
+                Para(fr, text="✓ 裝好了", font=f.bold, fg=t["good"], bg=t["surface2"]).grid(
                     row=0, column=2, rowspan=2, sticky="e")
             else:
-                b = Btn(fr, win, "安裝到…", command=lambda c=card: (c.on_install_new(), self.show()))
+                b = Btn(fr, win, "安裝中…" if card.busy else "安裝", kind="soft", command=lambda c=card: self.install(c))
                 b.grid(row=0, column=2, rowspan=2, sticky="e")
+                if card.busy:
+                    b.off("正在安裝，進度在主視窗的卡片上")
                 self.install_btns[card.app["id"]] = b
             r += 1
+        if rest:
+            fr = tk.Frame(self.inner, bg=t["surface"], padx=6)
+            fr.grid(row=r, column=0, sticky="w")
+            Btn(fr, win, f"▾ 看其他 {rest} 個", kind="ghost", command=self.more).grid(row=0, column=0)
+            r += 1
         rows = {k: (title, desc, on, fn) for k, title, desc, on, fn in win.switch_rows()}
-        for n, key, title in ((2, "auto_update", "2　有新版要不要自己更新"), (3, "autostart", "3　開機就在背景開著（有新版才通知得到你）")):
+        for n, key, title in ((3, "auto_update", "有新版時自動更新"), (4, "autostart", "開機後在背景待命，有新版才通知得到你")):
             if key not in rows:
                 continue
-            head(r, title)
+            self._head(r, n, title)
             _t, desc, on, fn = rows[key]
             fr = self.row_frame(r + 1, t["surface2"])
-            Para(fr, text=desc or _t, font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
-                     wraplength=int(400 * win.ui_scale())).grid(row=0, column=1, sticky="w")
+            tx = Para(fr, text=desc or _t, font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
+                     wraplength=int(400 * win.ui_scale()))
+            tx.grid(row=0, column=1, sticky="w")
             sw = Switch(fr, win, on, command=fn, bg=t["surface2"])
             sw.grid(row=0, column=2, sticky="e", padx=(10, 0))
+            for w in (fr, tx):
+                w.bind("<ButtonRelease-1>", lambda e, sw=sw: sw.toggle())
             self.switches[key] = sw
             r += 2
-            del n
-        head(r, "4　選一個外觀")                       # v0.37.0：和「外觀」選單同一個動作
-        fl = Flow(self.inner, t["surface"], hgap=6, vgap=6)
-        fl.grid(row=r + 1, column=0, sticky="ew", padx=8, pady=(2, 8))
+        self._head(r, 5, "選一個喜歡的樣子")                       # v0.37.0：和「外觀」同一個動作
+        fl = Flow(self.inner, t["surface"], hgap=px(win, 10), vgap=px(win, 10))
+        fl.grid(row=r + 1, column=0, sticky="ew", padx=6, pady=(2, 8))
         self.theme_btns = {}
-        for key, name in [("auto", "跟著系統")] + list(THEME_ORDER):
-            b = Btn(fl, win, ("✓ " if key == win.theme_pref else "") + name, kind="chip",
-                    command=lambda k=key: self.pick_theme(k))
-            fl.add(b)
-            self.theme_btns[key] = b
+        for key, name in [("auto", "跟著 Windows")] + list(THEME_ORDER):
+            self.theme_btns[key] = fl.add(look_tile(fl, win, key, name, self.pick_theme))
         return r + 2
 
+    def _use_tile(self, master, key, name, desc, on):
+        win, t = self.win, self.t
+        fr = RoundFrame(master, win, r=12, fill=t["info_bg"] if on else t["surface2"], border=t["accent"] if on else t["border"],
+                        padx=px(win, 14), pady=px(win, 10), cursor="hand2", takefocus=1)
+        for i, (text, font, fg) in enumerate(((("✓ " if on else "") + name, self.f.h3, t["accent"] if on else t["text"]),
+                                              (desc, self.f.small, t["muted"]))):
+            lb = tk.Label(fr, text=text, font=font, fg=fg, bg=fr.cget("bg"), anchor="w", bd=0, cursor="hand2")
+            lb.wrap = False
+            lb.grid(row=i, column=0, sticky="w")
+        press_all(fr, lambda k=key: self.pick_use(k))
+        return fr
+
+    def pick_use(self, key):
+        """主要用在哪：那一類的軟體排前面，另一類先收起來（點標題就展開）。隨時可以再改。"""
+        win, hub = self.win, self.win.hub
+        hub.ui_set("use_for", key)
+        ids = [g["id"] for g in hub.cfg.get("hub", {}).get("groups", [])]
+        hub.ui_set("groups_closed", [g for g in ids if key and g in ("lab", "life") and g != key])
+        self.show_all = False
+        win.layout()
+        self.show()
+
+    def more(self):
+        self.show_all = True
+        self.show()
+
+    def install(self, card):
+        card.on_install_default()
+        self.refresh_installed()
+
+    def refresh_installed(self):
+        """裝好了、開始裝：重畫這個視窗，捲動的位置不動。"""
+        try:
+            y = self.canvas.yview()[0]
+            self.show()
+            self.top.update_idletasks()
+            self.canvas.yview_moveto(y)
+        except tk.TclError:
+            pass
+
     def pick_theme(self, key):
-        """換外觀會整個重畫主視窗（卡片是新的），所以這個視窗關掉再開一次。"""
+        """換外觀會整個重畫主視窗（卡片是新的），所以這個視窗關掉再開一次，捲到剛才的位置。"""
         win = self.win
+        y, geo = self.canvas.yview()[0], self.top.geometry()
         super().close()
         win.set_theme(key)
-        return win.open_welcome()
+        new = win.open_welcome()
+        if parse_geometry(geo):
+            new.top.geometry(geo)
+        new.top.update_idletasks()
+        new.canvas.yview_moveto(y)
+        return new
 
     def done(self):
         self.win.hub.ui_set("welcomed", True)
@@ -1015,8 +1265,8 @@ class ReceiveCheckDialog(_Dialog):
     """收更新前檢查（v0.9.1）：每個軟體現在收不收得了——GitHub（版本、雲端測試、pending 接在 main 後面、pending 上有收更新 bat）
     ＋ 這台電腦（卡片上有沒有收更新按鈕、缺什麼、另一邊是不是正在收）。在背景查，不卡畫面；只讀，不改任何東西。"""
 
-    TONE = {"ready": "good", "wait": "warn", "none": "muted", "bad": "bad", "offline": "warn"}
-    MARK = {"ready": "✓ 可以收", "wait": "… 等雲端", "none": "－ 不用收", "bad": "✗ 不能收", "offline": "？ 沒網路"}
+    TONE = {"ready": "good", "wait": "warn", "none": "muted", "bad": "bad", "offline": "warn", "unknown": "warn"}
+    MARK = {"ready": "✓ 可以收", "wait": "… 等雲端", "none": "－ 不用收", "bad": "✗ 不能收", "offline": "？ 沒網路", "unknown": "？ 查不到"}
 
     def __init__(self, win, run=True):
         super().__init__(win, "收更新前檢查", "640x480", attr="check_dlg")
@@ -1342,6 +1592,12 @@ class HealthDialog(_Dialog):
             n = len(self.auto_fixable(issues))
             self.fix_btn.configure(text=f"能自動修的一次修好（{n} 項）" if n else "沒有能自動修的")
             self.fix_btn.state(["!disabled"]) if n else self.fix_btn.off("剩下的要你自己選資料夾或看紀錄")
+            if not n and self.fix_btn in self.foot.items:          # 一顆永遠灰著的按鈕只會讓人疑惑（v0.52.0）
+                self.foot.items.remove(self.fix_btn)
+                self.fix_btn.place_forget()
+            elif n and self.fix_btn not in self.foot.items:
+                self.foot.items.insert(1, self.fix_btn)
+            self.foot.reflow()
         self.clear()
         n_apps = len([a for a in win.hub.apps(include_hub=False)])
         self.sub.configure(text=f"看了 {n_apps} 個軟體：" + ("都沒問題。" if not issues else f"{len(issues)} 個地方要注意。")
@@ -1563,43 +1819,88 @@ class MiniBar:
             return False
 
     def build(self):
+        """上到下：拖曳的把手、回到主視窗、軟體、「有幾個新版」、改高度的把手（v0.52.0 重畫：圓角底、滑過去變亮、名字浮在旁邊）。"""
         win, t = self.win, self.win.t
         for w in self.frame.winfo_children():
             w.destroy()
-        grip = Para(self.frame, text="⋮⋮", font=win.f.small, fg=t["muted"], bg=t["surface"], cursor="fleur")
-        grip.pack(fill="x", pady=(4, 0))
-        grip.bind("<ButtonPress-1>", lambda e: self.drag_start(e, "move"))
-        grip.bind("<B1-Motion>", self.drag_move)
-        grip.bind("<ButtonRelease-1>", self.drag_end)
-        home = Para(self.frame, text="▣", font=win.f.h2, fg=t["accent"], bg=t["surface"], cursor="hand2")
-        home.pack(pady=(2, 4))
-        home.bind("<ButtonRelease-1>", lambda e: win.close_minibar())
+        grip = self._handle("fleur", "move")
+        grip.pack(fill="x", pady=(px(win, 6), 0))
+        home = self._cell(painter(win).icon("cards", px(win, 20), t["accent"], t["surface"]),
+                          painter(win).icon("cards", px(win, 20), t["accent"], t["info_bg"]), f"回到完整的 {win.hub.name}",
+                          win.close_minibar)
+        home.pack(pady=(px(win, 4), px(win, 2)))
+        tk.Frame(self.frame, bg=t["border"], height=1).pack(fill="x", padx=px(win, 12), pady=px(win, 4))
         self.tiles = []
         for aid in self.items():
             app = win.hub.app(aid)
-            icon = win.img.fit(icon_of(app), 32)
-            lbl = Para(self.frame, bg=t["surface"], cursor="hand2", bd=0)
-            if icon is not None:
-                lbl.configure(image=icon)
-            else:
-                lbl.configure(text=app["name"][:1], font=win.f.h3, fg="#ffffff", bg=app.get("color") or t["accent"],
-                              width=2)
-            lbl.pack(pady=4)
-            lbl.bind("<ButtonRelease-1>", lambda e, a=aid: self.open(a))
-            lbl.bind("<Enter>", lambda e, n=app["name"]: self.tip.configure(text=n))
+            v = win.hub.view(app)
+            st = card_status(v)
+            icon = win.img.fit(icon_of(app), px(win, 32))
+            if icon is None:
+                icon = letter_image(win, app, px(win, 32))
+            new = t["owner"] if has_pending(v) and win.hub.show_owner else t["accent"] if st == "update" else None
+            pics = [painter(win).dotted(icon, px(win, 10), new, bg, bg) if new else icon for bg in (t["surface"], t["info_bg"])]
+            tip = f"打開 {app['name']}" + ("（等你收更新）" if new == t["owner"] else "（有新版）" if new else "")
+            lbl = self._cell(pics[0], pics[1], tip, lambda a=aid: self.open(a))
+            lbl.pack(pady=px(win, 1))
             self.tiles.append((aid, lbl))
         n_up = sum(1 for a in win.hub.apps() if card_status(win.hub.view(a)) == "update")
-        self.dot = Para(self.frame, text=f"↑{n_up}" if n_up else "✓", font=win.f.chip,
-                            fg=t["warn"] if n_up else t["good"], bg=t["surface"])
-        self.dot.pack(pady=(6, 2))
-        self.tip = Para(self.frame, text="", font=win.f.small, fg=t["muted"], bg=t["surface"], wraplength=self.WIDE - 6)
-        self.tip.pack(pady=(0, 2))
-        size = Para(self.frame, text="═", font=win.f.small, fg=t["muted"], bg=t["surface"], cursor="sb_v_double_arrow")
-        size.pack(side="bottom", fill="x", pady=(0, 2))
-        size.bind("<ButtonPress-1>", lambda e: self.drag_start(e, "size"))
-        size.bind("<B1-Motion>", self.drag_move)
-        size.bind("<ButtonRelease-1>", self.drag_end)
+        self.dot = Pill(self.frame, win, f"{n_up} 個新版" if n_up else "✓", t["warn"] if n_up else t["good"],
+                        t["warn_bg"] if n_up else t["good_bg"], font=win.f.small, padx=6)
+        self.dot.pack(pady=(px(win, 8), px(win, 4)))
+        self.tip = Para(self.frame, text="", font=win.f.small, fg=t["muted"], bg=t["surface"], wraplength=self.wide() - 6)
+        size = self._handle("sb_v_double_arrow", "size")
+        size.pack(side="bottom", fill="x", pady=(0, px(win, 5)))
         self.place()
+
+    def wide(self):
+        return px(self.win, self.WIDE)
+
+    def _handle(self, cursor, kind):
+        """拖曳的把手：一條短短的圓頭線。"""
+        win, t = self.win, self.win.t
+        w, h = px(win, 24), px(win, 4)
+        img = painter(win).rounded(w, h, h // 2, _mix(t["surface"], t["muted"], 0.45), t["surface"])
+        lb = tk.Label(self.frame, image=img, bg=t["surface"], bd=0, cursor=cursor, pady=px(win, 3))
+        lb.image, lb.wrap = img, False
+        lb.bind("<ButtonPress-1>", lambda e: self.drag_start(e, kind))
+        lb.bind("<B1-Motion>", self.drag_move)
+        lb.bind("<ButtonRelease-1>", self.drag_end)
+        return lb
+
+    def _cell(self, icon, icon_on, tip, fn):
+        """一格：圖示放中間，滑過去出現圓角底色、旁邊浮出名字。"""
+        win, t = self.win, self.win.t
+        n = px(win, 48)
+
+        def pic(ic, fill):
+            img = tk.PhotoImage(master=win.root, width=n, height=n)
+            img.tk.call(img, "copy", painter(win).rounded(n, n, n // 4, fill, t["surface"]))
+            img.tk.call(img, "copy", ic, "-to", max(0, (n - ic.width()) // 2), max(0, (n - ic.height()) // 2))
+            return img
+        off, on = pic(icon, t["surface"]), pic(icon_on, t["info_bg"])
+        lb = tk.Label(self.frame, image=off, bg=t["surface"], bd=0, cursor="hand2")
+        lb.pics, lb.wrap = (off, on), False
+
+        def enter(_e):
+            lb.configure(image=on)
+            shown = win.show_tip(lb, tip)
+            if shown is not None and shown.top is not None:           # 浮在迷你列旁邊，不要蓋住下面那一個
+                x = self.top.winfo_rootx()
+                x = x - shown.top.winfo_reqwidth() - 6 if self.side == "right" else x + self.top.winfo_width() + 6
+                shown.top.wm_geometry(f"+{max(0, x)}+{lb.winfo_rooty() + (n - shown.top.winfo_reqheight()) // 2}")
+                try:
+                    shown.top.attributes("-topmost", True)
+                except tk.TclError:
+                    pass
+
+        def leave(_e):
+            lb.configure(image=off)
+            win.hide_tip(lb)
+        lb.bind("<Enter>", enter)
+        lb.bind("<Leave>", leave)
+        lb.bind("<ButtonRelease-1>", lambda e: (win.hide_tip(lb), fn()))
+        return lb
 
     def geometry(self):
         """(寬, 高, x, y)：高度、位置不會超出螢幕。"""
@@ -1610,7 +1911,7 @@ class MiniBar:
         h = max(self.MIN_H, min(sh - 20, h))
         y = int(self.y) if self.y is not None else (sh - h) // 2
         y = max(0, min(sh - h, y))
-        w = self.WIDE if self.expanded else self.THIN
+        w = self.wide() if self.expanded else self.THIN
         x = sw - w if self.side == "right" else 0
         return w, h, x, y
 
@@ -1706,6 +2007,7 @@ class MiniBar:
     def open(self, aid):
         self.win.dock_open(aid)
         self.tip.configure(text="打開中…")
+        self.tip.pack(pady=(0, 2))
 
     def close(self):
         self._cancel()

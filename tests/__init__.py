@@ -30,8 +30,14 @@ atexit.register(fsutil.rmtree, _DATA)
 _TIMES = {}
 _real_run = unittest.TestCase.run
 
+from tests import light as _light  # noqa: E402  （v0.52.0：收更新時在使用者電腦上跑輕量測試）
+_SKIPPED = []
+
 
 def _timed_run(self, result=None):
+    if _light.LIGHT and result is not None and not _light.keep(self):
+        _SKIPPED.append(self.id())
+        return result                                                # 整個不跑也不算略過：最後印一行就好
     t0 = time.perf_counter()
     try:
         return _real_run(self, result)
@@ -45,7 +51,13 @@ def _slowest(times, n=8):
 
 
 def _report_times():
-    if len(_TIMES) > 300:                                            # 只跑幾個測試時不用印
+    if _light.LIGHT and _SKIPPED:
+        try:
+            print(f"輕量測試：跑了 {len(_TIMES)} 個；另外 {len(_SKIPPED)} 個開視窗的測試雲端已經跑過，這台電腦不重跑"
+                  "（要全部跑：設定環境變數 YEEPHUB_TEST_LIGHT=0）", flush=True)
+        except (OSError, ValueError):
+            pass
+    if len(_TIMES) > 100:                                            # 只跑幾個測試時不用印
         try:
             print(_slowest(_TIMES), flush=True)
         except (OSError, ValueError):
