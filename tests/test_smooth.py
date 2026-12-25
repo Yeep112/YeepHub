@@ -223,7 +223,7 @@ class ResizeTest(_Win):
 
     def test_tiles_stay_when_only_the_width_changes(self):
         # 雲端 Windows、Mac 的螢幕開不到 1700；沒有向量字型的 Linux 字特別寬，1000 還放不下第四塊
-        small, wide = (900, 1700) if self.root.winfo_screenwidth() >= 1720 else (780, 1000)
+        small, wide = (900, 1700) if self.root.winfo_screenwidth() >= 1720 else (840, 1000)      # 820 以下標題換到上面：本來就整排重做
         self.width(small)
         few = self.tiles()
         self.width(wide)
