@@ -23,23 +23,11 @@ def run(name,fn,secs=1.2):
     cpu=(time.process_time()-c0)*1000; p.wait(); F=[x for x in pickle.load(open(f,"rb")) if x[0]>t0]
     print(f"{tag:4} {name:18} frames {len(F):3} last change {1000*(F[-1][0]-t0) if F else 0:5.0f} ms | cpu {cpu:4.0f} longest {best*1000:4.0f} | {dict(N)}",flush=True)
     if name in ("cards max","cards restore","cards ci"):
-        SH.append((tag+" "+name,[(round(1000*(x[0]-t0)),x[2],x[3]) for x in F[:12]]))
+        SH.append((tag+" "+name,[(round(1000*(x[0]-t0)),x[2],x[3]) for x in F[:6]]))
 SH=[]
 os.makedirs(os.path.join(here,"out"),exist_ok=True)
-for mode in ("normal","compact","list"):
-    win.set_view_mode(mode); idle(); m={"normal":"cards"}.get(mode,mode)
-    run(m+" max",lambda:root.geometry("1900x1000+0+0")); run(m+" restore",lambda:root.geometry("1100x760+0+0"))
-    ov=hub.view
-    def view(app,*a,**kw):
-        v=ov(app,*a,**kw)
-        if v.get('pending'): v=dict(v,pending=dict(v['pending'],ci_state="running",ci_text="還在跑（1/9）"))
-        return v
-    hub.view=view; run(m+" ci",win.refresh_cards); hub.view=ov; win.refresh_cards(); idle()
-    def drag(a,b,st):
-        for i,w in enumerate(range(a,b,st)): root.after(16*i,lambda w=w:root.geometry(f"{w}x760"))
-    run(m+" drag",lambda:drag(1100,900,-5),1.6); root.geometry("1100x760"); idle(); time.sleep(.6); idle()
-win.set_view_mode("normal"); idle()
-run("to compact",lambda:win.set_view_mode("compact")); run("to cards",lambda:win.set_view_mode("normal"))
+for i in range(6):
+    run("cards max",lambda:root.state("zoomed"),.8); run("cards restore",lambda:root.state("normal"),.8)
 import base64, io
 from PIL import ImageDraw
 W,H=380,214
