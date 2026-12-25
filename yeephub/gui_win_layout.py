@@ -139,20 +139,104 @@ class LayoutMixin:
                             None if kind == "updates" else self.hub.resume_of(aid),
                             (v.get("data") or {}).get("items") if kind == "pins" and aid in self.hub.big_tiles() else None))
             rows.append((key, title, row))
-        look = json.dumps([rows, self.hub.app_sets(), self.theme, self.view_width(exact=True), self.ui_scale(),
+        look = json.dumps([rows, self.hub.app_sets(), self.theme, self.ui_scale(),
                            bool(self.hub.show_owner)], ensure_ascii=False, default=str)
-        return look, subs
+        return look, subs, self.view_width(exact=True)
 
     def _dock_touch(self, sig):
         """只有小字變了（「打開中…」「3 分鐘前」）→ 改字就好。畫不出一樣的 → False（整排重做）。"""
         old, tiles = self._dock_drawn, getattr(self, "_dock_order", [])
         if old is None or old[0] != sig[0] or len(old[1]) != len(sig[1]):
             return False
+        if old[2] != sig[2] and not self._dock_refit(sig[2]):
+            return False
+        tiles = self._dock_order
         for tile, a, b in zip(tiles, old[1], sig[1]):          # 收成「＋N」的那幾個沒有磚：不用改
             if a != b and tile is not None and not tile.set_sub(b):
                 return False
         self._dock_drawn = sig
         return True
+
+    _dock_row = None             # 「今天」那一排怎麼排的（v0.62.0，_dock_refit 用）
+
+    def _dock_spare(self, avail, side, title_w):
+        """「今天」那一排放得下多寬、「＋N 個」要留多寬。"""
+        return (avail - (title_w if side else 0)) - 24, self.f.chip.measure("＋99 個") + px(self, 44)
+
+    def _dock_name_px(self, avail):
+        return max(60, min(self.f.h3.measure("字" * 9), avail - 120))
+
+    def _dock_refit(self, width):
+        """只有視窗寬度變了（v0.62.0）：畫好的磚留著，多的位置才補幾塊、放不下的才收掉。
+        以前最大化、還原一次就全部拆掉重做（8 塊磚、65 個小元件）。樣子要變的（標題換位置、有組合）→ False，整排重做。"""
+        row, avail = self._dock_row, width - 2 * PAD
+        if width <= 1 or [x for x in self.hub.app_sets() if x["apps"]]:
+            return False
+        if not self._dock_order and row is None and not self.dock.winfo_manager():
+            self._dock_w = width                    # 整塊沒畫（一個畫面放得下）：寬度變了也一樣
+            return True
+        if row is None or row["side"] != (avail >= 760) or row["name_px"] != self._dock_name_px(avail):
+            return False
+        fl, items, tiles = row["flow"], row["items"], row["tiles"]
+        row_w, more_w = self._dock_spare(avail, row["side"], row["title_w"])
+        used, n = 0, 0
+        for i in range(len(items)):
+            if i == len(tiles):
+                tiles.append(self._dock_tile(fl, items[i], row["name_px"]))
+            w = tiles[i].est_width() + 10
+            used += w
+            if n and used > row_w - (0 if i == len(items) - 1 else more_w):
+                used += more_w - w
+                break
+            n += 1
+        for tile in tiles[n:]:
+            tile.destroy()
+        del tiles[n:]
+        for w in fl.items:
+            if w not in tiles:
+                w.destroy()                         # 「＋N 個」、釘選的提示：重新算要不要
+        fl.items = []
+        self._dock_w = width
+        self._dock_order[row["at"]:row["at"] + len(items)] = tiles + [None] * (len(items) - n)
+        self._dock_fill(row, used, row_w)
+        return True
+
+    def _dock_tile(self, fl, item, name_px):
+        app, sub, kind = item
+        card = self.cards.get(app["id"])
+        if card is not None and card.opening:
+            sub = OPENING
+        return DockTile(fl, self, app, name_px, sub=sub, shelf=kind,
+                        note=self.update_highlight(app) if kind == "updates" else "",
+                        resume=None if kind == "updates" else self.hub.resume_of(app["id"]))
+
+    def _dock_fill(self, row, used, row_w):
+        """把做好的磚排進那一排，後面接「＋N 個」或釘選的提示。"""
+        fl, items, tiles, key = row["flow"], row["items"], row["tiles"], row["key"]
+        if key != "pins":
+            self.shelf_tiles, self.shelf_more = {}, {}
+            for tile in (self.dock_tiles.items if self.dock_tiles else []):         # 常用那一排沒有動
+                if isinstance(tile, DockTile):
+                    self.shelf_tiles.setdefault(tile.shelf, []).append(tile)
+        for tile in tiles:
+            fl.add(tile)
+            self.shelf_tiles.setdefault(tile.shelf, []).append(tile)
+        hidden = [kind for _a, _s, kind in items[len(tiles):]]
+        if hidden:
+            has_up = "updates" in hidden
+            go = (lambda: self.set_filter("receive" if self.hub.show_owner else "update")) \
+                if has_up else self.open_palette
+            more = Btn(fl, self, f"＋{len(hidden)} 個", kind="chip", command=go)
+            more.configure(pady=max(4, (px(self, DockTile.ICON + 30) - self.f.chip.metrics("linespace")) // 2))
+            fl.add(more)
+            for kind in set(hidden):
+                self.shelf_more[kind] = more
+            self.shelf_more[key] = more
+        if key == "pins":
+            self.dock_tiles = fl
+        elif row["hint"] and row["side"] and row_w - used > self.f.small.measure("按卡片的 ☆ 釘在這裡") + px(self, 28):
+            # 有剩的位置才放：軟體比提示重要
+            fl.add(self.empty_pin_hint(fl))
 
     def draw_dock(self):
         """上面幾列（今天、常用、組合）。一樣的就不重畫，只差小字就只改字（v0.56.0，使用者的影片：按一次「開啟」，
@@ -169,6 +253,7 @@ class LayoutMixin:
     def _draw_dock(self, d):
         self._tile_mark = None
         self._dock_order = []
+        self._dock_row = None
         try:
             for w in d.winfo_children():
                 w.destroy()
@@ -177,7 +262,7 @@ class LayoutMixin:
         t = self.t
         self._dock_w = self.view_width(exact=True)
         avail = (self._dock_w if self._dock_w > 1 else self.root.winfo_width() - 20) - 2 * PAD
-        name_px = max(60, min(self.f.h3.measure("字" * 9), avail - 120))
+        name_px = self._dock_name_px(avail)
         self.dock_tiles = None
         self.shelf_tiles = {}
         self.shelf_more = {}
@@ -207,16 +292,10 @@ class LayoutMixin:
             if items:
                 one_row = key != "pins" and self._dock_w > 1      # 還不知道視窗多寬時先全部排（知道寬度後會重排）
                 # 「今天」只排一行（v0.7.0 起）：放不下的收成「＋N」，點了看全部（少佔高度，卡片早點出現）
-                row_w = (avail - (title_w if side else 0)) - 24
-                more_w = self.f.chip.measure("＋99 個") + px(self, 44)
+                row_w, more_w = self._dock_spare(avail, side, title_w)
                 tiles, used = [], 0
-                for i, (app, sub, kind) in enumerate(items):      # 一個一個做，放不下就停（以前先做全部再丟掉，v0.50.0）
-                    card = self.cards.get(app["id"])
-                    if card is not None and card.opening:
-                        sub = OPENING
-                    tile = DockTile(fl, self, app, name_px, sub=sub, shelf=kind,
-                                    note=self.update_highlight(app) if kind == "updates" else "",
-                                    resume=None if kind == "updates" else self.hub.resume_of(app["id"]))
+                for i, item in enumerate(items):      # 一個一個做，放不下就停（以前先做全部再丟掉，v0.50.0）
+                    tile = self._dock_tile(fl, item, name_px)
                     w = tile.est_width() + 10                     # 不等整個視窗排版（v0.10.0）
                     used += w
                     if one_row and tiles and used > row_w - (0 if i == len(items) - 1 else more_w):
@@ -224,28 +303,12 @@ class LayoutMixin:
                         tile.destroy()
                         break
                     tiles.append(tile)
-                for tile in tiles:
-                    fl.add(tile)
-                    self.shelf_tiles.setdefault(tile.shelf, []).append(tile)
-                shown = {id(x) for x in tiles}
+                row = {"flow": fl, "items": items, "tiles": tiles, "key": key, "hint": hint_here, "side": side,
+                       "title_w": title_w, "name_px": name_px, "at": len(self._dock_order)}
                 self._dock_order += tiles + [None] * (len(items) - len(tiles))
-                hidden = [kind for (_a, _s, kind), tile in zip(items, tiles + [None] * len(items))
-                          if tile is None or id(tile) not in shown]
-                if hidden:
-                    has_up = "updates" in hidden
-                    go = (lambda: self.set_filter("receive" if self.hub.show_owner else "update")) \
-                        if has_up else self.open_palette
-                    more = Btn(fl, self, f"＋{len(hidden)} 個", kind="chip", command=go)
-                    more.configure(pady=max(4, (px(self, DockTile.ICON + 30) - self.f.chip.metrics("linespace")) // 2))
-                    fl.add(more)
-                    for kind in set(hidden):
-                        self.shelf_more[kind] = more
-                    self.shelf_more[key] = more
-                if key == "pins":
-                    self.dock_tiles = fl
-                elif hint_here and side and row_w - used > self.f.small.measure("按卡片的 ☆ 釘在這裡") + px(self, 28):
-                    # 有剩的位置才放：軟體比提示重要
-                    fl.add(self.empty_pin_hint(fl))
+                if one_row:
+                    self._dock_row = row
+                self._dock_fill(row, used, row_w)
             else:
                 # 常用列空的（v0.24.0）：一個虛線小格，完整說明在滑鼠停留時（以前一段兩行的字）
                 hint = self.empty_pin_hint(fl)
@@ -512,7 +575,9 @@ class LayoutMixin:
         if getattr(self, "_even_job", False) or getattr(self, "_closed", False) or not hasattr(self, "_later_jobs"):
             return
         self._even_job = True
-        self._later(30, self.even_rows)
+        hold = getattr(self, "_hold", None)
+        if hold is None or not hold.depth:              # 排好了才畫的那一段裡：出來之前就會做（still）
+            self._later(30, self.even_rows)
 
     def even_rows(self):
         """同一列的卡片一樣高，按鈕才對得齊；但矮的那張比最高的矮太多時不拉長（v0.41.0，使用者 2026-12-23 的截圖：

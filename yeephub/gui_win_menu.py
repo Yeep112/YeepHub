@@ -30,6 +30,10 @@ class MenuMixin:
         self.list_mode, self.compact = mode == "list", mode != "normal"
         self.hub.ui_set("compact", mode != "normal")
         self.hub.ui_set("list", mode == "list")
+        with self.still(), self.hub.same_moment():      # 整頁換好才畫（v0.62.0）
+            self._switch_view()
+
+    def _switch_view(self):
         self._hdr_labels()
         self._cols = None
         self.layout()

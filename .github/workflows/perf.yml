@@ -13,8 +13,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/checkout@v4
+        with: {ref: main, path: old}
       - shell: powershell
         run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { $_ }
+          pip install -q mss pillow
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { $_ }
           Start-Sleep 3
-          python perf/p.py
+          python perf/p.py $PWD/old old
+          python perf/p.py $PWD new
+          python perf/p.py $PWD/old old
+          python perf/p.py $PWD new
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: out, path: perf/out}
