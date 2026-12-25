@@ -222,14 +222,16 @@ class ResizeTest(_Win):
         return [t for t in self.win._dock_order if t is not None]
 
     def test_tiles_stay_when_only_the_width_changes(self):
-        self.width(900)
+        # 雲端 Windows、Mac 的螢幕開不到 1700；沒有向量字型的 Linux 字特別寬，1000 還放不下第四塊
+        small, wide = (900, 1700) if self.root.winfo_screenwidth() >= 1720 else (780, 1000)
+        self.width(small)
         few = self.tiles()
-        self.width(1700)
+        self.width(wide)
         more = self.tiles()
         self.assertGreater(len(more), len(few))
         self.assertEqual(more[:len(few)], few)                      # 原本那幾塊還是同一塊，後面多的才新做
         self.assertEqual(len(self.win._dock_order), len(self.win.cards))
-        self.width(900)
+        self.width(small)
         self.assertEqual(self.tiles(), few)
         items = self.win._dock_row["flow"].items
         self.assertEqual(items[:len(few)], few)
