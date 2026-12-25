@@ -459,15 +459,89 @@ class Card(RoundFrame):
         self._refresh(v)
         self._sig = self.win.card_sig(self, v)
 
+    def needs_redraw(self, v):
+        """要整張重做嗎（不是改幾個字就好）。"""
+        if self.unfilled:
+            return True
+        sig = self.win.card_sig(self, v)
+        return sig is None or sig != self._sig
+
     def refresh_if_changed(self, v):
         """畫出來會一樣就不重畫（v0.56.0），只把「開啟」按鈕換成現在的樣子。回傳有沒有重畫。"""
-        sig = self.win.card_sig(self, v)
-        if self.unfilled or sig is None or sig != self._sig:
+        if self.needs_redraw(v):
             self.refresh(v)
             return True
         self.v = v
+        self.patch(v)
         self.show_opening()
         return False
+
+    # ---- 只差幾個字的不重做（v0.62.0）----
+    def pend_line(self, v):
+        """「待收 v…　雲端 …」那一行。"""
+        pend = v.get("pending") or {}
+        ci = {"success": "✓", "failure": "✗", "running": "…", "none": "？", "no_cloud": "!"}.get(pend.get("ci_state"), "？")
+        opened = self.owner_notes_open and not (self.win.compact and (self.win.list_mode or not self.tile_open))
+        return f"待收 v{pend.get('version')}　雲端 {ci} {ci_short(pend.get('ci_text', ''), opened)}"
+
+    @staticmethod
+    def data_line(data, compact):
+        when = ("舊資料・" if data.get("stale") else "") + (_ago(data.get("updated")) or "")
+        return "　·　".join(x for x in (data.get("line") if not compact else "", when) if x)
+
+    def hard_view(self, v):
+        """view 裡「變了就要整張重畫」的部分。拿掉畫面上看不到的（幾點查的、估時間用的原始數字），
+        和 patch 改字就好的（雲端跑到第幾項、即時數據的值、多久以前）；後者換成「看得到的樣子有沒有變」。"""
+        x = {k: a for k, a in v.items() if k not in ("checked_at", "pending_at")}
+        opened = self.owner_notes_open
+        lo, hi, basis = (tuple(v.get("time") or ()) + (None, None, ""))[:3]
+        x["time"] = [estimate.fmt_range(lo, hi) if lo is not None else "", basis if self.notes_open else ""]
+        if not opened:
+            x.pop("receive_time", None)
+        pend = v.get("pending")
+        if pend and has_pending(v):
+            state = pend.get("ci_state")
+            can = bool(v.get("can_receive"))
+            waiting = can and state == "running" and not opened
+            x["pending"] = {k: a for k, a in pend.items() if k not in ("ci_state", "ci_text", "ci_seconds")}
+            x["receive_note"] = "" if waiting else v.get("receive_note")
+            x["pend_look"] = [can, not can and state == "running", "" if can else self.receive_reason(v)]
+        data = v.get("data")
+        if data:
+            x["data"] = [[(label, tone) for label, _val, tone in data.get("items") or []], bool(self.data_line(data, False)),
+                         bool(self.data_line(data, True)), {k: a for k, a in data.items() if k not in ("items", "line", "updated", "stale")}]
+        return x
+
+    data_vals, data_lbl, data_compact = (), None, False
+
+    def patch(self, v):
+        """整張不用重做：把差的那幾個字換掉。一樣的不碰（Tk 連一樣的字都會重畫一次）。"""
+        def put(lbl, text):
+            if lbl is not None and str(lbl.cget("text")) != text:
+                lbl.configure(text=text)
+                return True
+            return False
+        moved = False
+        try:
+            if self.pend_lbl is not None and has_pending(v):
+                self._pend_text = self.pend_line(v)
+                moved = put(self.pend_lbl, self.receiving_text() or self._pend_text)
+                if self.receive_btn is not None and v.get("can_receive"):
+                    waiting = (v["pending"] or {}).get("ci_state") == "running" and not self.owner_notes_open
+                    self.receive_btn.tip = (v.get("receive_note") or "") if waiting else ""
+            data = v.get("data")
+            if data and self.data_vals:
+                wider = [put(lbl, str(val)) for lbl, (_l, val, _t) in zip(self.data_vals, data["items"])]
+                if any(wider):
+                    self.data_flow.queue_reflow()
+                    moved = True
+            if data and self.data_lbl is not None:
+                moved = put(self.data_lbl, self.data_line(data, self.data_compact)) or moved
+        except (tk.TclError, KeyError, TypeError, ValueError):
+            return False
+        if moved:
+            self.win.queue_even_rows()
+        return moved
 
     def show_opening(self):
         """「▶ 開啟」⇄「打開中…」：只換這顆按鈕（v0.56.0；以前整張卡片拆掉重做三次）。"""
@@ -611,6 +685,7 @@ class Card(RoundFrame):
             fl.add(Btn(fl, self.win, "知道了", command=self.on_clear_fail, kind="ghost"))
         # 即時數據（v0.7.0）：軟體自己在本機寫的小檔（樣品數、最近分析的檔名…；金額不顯示），離線也看得到
         data = v.get("data")
+        self.data_vals, self.data_lbl = (), None
         if data:
             r = self.draw_data(r, data, compact)
         # 開著的還是舊的（v0.9.1）：軟體在即時數據寫了正在跑的版本（pid 還活著）、又和硬碟上的檔案不一樣
@@ -777,12 +852,10 @@ class Card(RoundFrame):
             elif has_pending(v):
                 p = self.pend_panel = self.panel(r, "owner")
                 r += 1
-                ci = {"success": "✓", "failure": "✗", "running": "…", "none": "？", "no_cloud": "!"}.get(
-                    pend.get("ci_state"), "？")
                 stack = v.get("pending_stack") or []
                 opened = self.owner_notes_open and not compact
                 # v0.52.0：平常只有兩行——哪一版、雲端結果、按鈕；時間、上次收更新、這一版改了什麼，按「▾ 重點」才展開
-                self._pend_text = f"待收 v{pend['version']}　雲端 {ci} {ci_short(pend.get('ci_text', ''), opened)}"
+                self._pend_text = self.pend_line(v)
                 self.pend_lbl = self.label(p, self.receiving_text() or self._pend_text, "owner", font=self.f.bold)
                 self.pend_lbl.grid(row=0, column=0, sticky="ew")
                 if self.busy and self._pend_lines > 1:
@@ -1241,6 +1314,7 @@ class Card(RoundFrame):
         fl.grid(row=0, column=0, sticky="ew")
         tones = {"good": (t["good"], t["good_bg"]), "warn": (t["warn"], t["warn_bg"]), "bad": (t["bad"], t["bad_bg"]),
                  "info": (t["accent"], t["info_bg"])}
+        vals = []
         for label, value, tone in data["items"]:
             fg, bg = tones.get(tone, (t["text"], t["surface2"]))
             cell = RoundFrame(fl, self.win, r=8, fill=bg, padx=12, pady=5)
@@ -1250,11 +1324,13 @@ class Card(RoundFrame):
             vl = tk.Label(cell, text=value, font=self.f.h3, fg=fg, bg=bg, anchor="w")
             vl.wrap = False
             vl.grid(row=1, column=0, sticky="w")
+            vals.append(vl)
             fl.add(cell)
-        when = ("舊資料・" if data.get("stale") else "") + (_ago(data.get("updated")) or "")
-        line = "　·　".join(x for x in (data.get("line") if not compact else "", when) if x)
+        self.data_vals, self.data_flow, self.data_compact = vals, fl, compact
+        line = self.data_line(data, compact)
         if line:
-            self.label(box, line, "muted").grid(row=1, column=0, sticky="ew", pady=(4, 0))
+            self.data_lbl = self.label(box, line, "muted")
+            self.data_lbl.grid(row=1, column=0, sticky="ew", pady=(4, 0))
         self.data_box = box
         return r + 1
 

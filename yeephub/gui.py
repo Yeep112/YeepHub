@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -35,7 +36,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
 from . import hotkey as HK
-from . import jumplist, looks, paint, media, shortcuts, stalls
+from . import jumplist, looks, paint, media, shortcuts, stalls, stillpaint
 from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
@@ -418,10 +419,61 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             return
         self.settle()
 
+    # ---- 排好了才畫（v0.62.0）----
+    _hold = None
+
+    @contextlib.contextmanager
+    def still(self):
+        """這一段的重排、重畫做完才一次出現（stillpaint.Hold）；出來之前把排著的換行、對齊、標題列也一起做完，
+        不要畫好了又跳一下。可以一層包一層，只有最外面那層做。"""
+        canvas = self.scroll.canvas
+        if self._hold is None or self._hold.widget is not canvas:
+            self._hold = stillpaint.Hold(canvas)
+        hold = self._hold
+        with hold:
+            yield
+            if hold.depth == 1:
+                self._flush_layout()
+
+    FLUSH_MAX = 8               # 對齊一列高度要看兩三次才穩定；最多看幾次
+
+    def _flush_layout(self):
+        """排著的（換行、按鈕換排、對齊一列高度、標題列）現在就做完。"""
+        try:
+            for _ in range(self.FLUSH_MAX):
+                if self._closed:
+                    return
+                self.root.update_idletasks()
+                if not self._even_job and not self._header_job:
+                    return
+                if self._header_job:                # 先讓寬度確定再畫標題列：先畫的話寬度一變又要再畫一次
+                    self._draw_header()
+                if self._even_job:
+                    self.even_rows()
+        except (AttributeError, tk.TclError):
+            pass
+
     def _on_width(self):
-        """捲動區的寬度變了：拖曳中先不動；不然先算好幾欄、再改寬度，卡片只重排一次（以前先用舊的欄數排一次、再換欄數排一次）。"""
+        """捲動區的寬度變了：拖曳中先不動；不然先算好幾欄、再改寬度，卡片只重排一次（以前先用舊的欄數排一次、再換欄數排一次）。
+        v0.62.0：最大化、還原（只變一下）也等這一輪事件處理完，整個排好才畫。"""
         if self._closed or self.defer("width", self._on_width):
             return
+        if self._live:
+            if self._width_job is None:
+                self._width_job = self.root.after(0, self._width_tick)
+            return
+        self._apply_width()
+
+    _width_job = None
+
+    def _width_tick(self):
+        self._width_job = None
+        if self._closed or self.defer("width", self._on_width):
+            return
+        with self.still():
+            self._apply_width()
+
+    def _apply_width(self):
         if self._cols is not None:
             if self._layout_job:
                 try:
@@ -448,14 +500,19 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._settle_job = None
         self.resizing = False
         jobs, self._deferred = self._deferred, {}
-        for fn in jobs.values():
-            try:
-                fn()
-            except tk.TclError:
-                pass            # 元件已經被換掉（例如中途換了外觀）
+        if self._closed:
+            return
+        if jobs.pop("width", None) is not None:         # 寬度一起排，不要另外排一輪（v0.62.0）
+            jobs = dict([("width", self._apply_width)], **jobs)
         try:
-            if not self._closed and self.cards:
-                self.draw_dock()            # 視窗高矮變了，「今天」要不要畫可能不一樣（v0.61.0）；一樣就什麼都不做
+            with self.still():
+                for fn in jobs.values():
+                    try:
+                        fn()
+                    except tk.TclError:
+                        pass            # 元件已經被換掉（例如中途換了外觀）
+                if self.cards:
+                    self.draw_dock()    # 視窗高矮變了，「今天」要不要畫可能不一樣（v0.61.0）；一樣就什麼都不做
         except (AttributeError, tk.TclError):
             pass
 
@@ -1237,7 +1294,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         for aid, card in list(self.cards.items()):
             try:
                 if self.hub.card_data_changed(card.app) or aid in marks or any(a == aid for a, _t in news):
-                    card.refresh(self.hub.view(card.app))
+                    # 只差數字、幾分鐘前的只改字（v0.62.0）：以前每次切回視窗，數據有變的卡片都整張拆掉重做
+                    card.refresh_if_changed(self.hub.view(card.app))
                     changed += 1
             except tk.TclError:
                 pass
@@ -1663,6 +1721,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def close(self):
         self._closed = True
+        if self._hold is not None:
+            self._hold.lift()
         self.stalls.stop()
         self.ai_stop()
         if self.hotkey is not None:
@@ -1823,15 +1883,16 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def card_sig(self, card, v):
         """這張卡片畫出來會不會不一樣（v0.32.0）：資料、排法、釘選、展示／專注、正在忙的狀態都一樣就不用重畫。
-        卡片上有「幾分鐘前」這種字，所以每 10 分鐘算一次不一樣。"""
+        只差幾個字的（雲端跑到第幾項、數據的值、幾分鐘前）不放在這裡，放在 Card.soft_state：改字就好（v0.62.0；
+        以前雲端每跑完一項那張就整張重做，而且每 10 分鐘全部的卡片一起重做一次）。"""
         try:
-            data = json.dumps({k: x for k, x in v.items() if k not in ("checked_at", "pending_at")}, sort_keys=True, default=str, ensure_ascii=False)
+            data = json.dumps(card.hard_view(v), sort_keys=True, default=str, ensure_ascii=False)
         except (TypeError, ValueError):
             return None
         aid = card.app["id"]
         return (data, self.list_mode, self.compact, self.theme, aid in self.pins, card.busy and not card.opening, card.stage,
                 card.bg_receiving, self.hub.present, self.focus_active(), json.dumps(card.app, sort_keys=True, default=str),
-                int(time.time() // 600), self.hub.last_offline, self.hub.owner_mode, card.notes_open, card.owner_notes_open, card.tile_open,
+                self.hub.last_offline, self.hub.owner_mode, card.notes_open, card.owner_notes_open, card.tile_open,
                 repr(card.fail), repr(self.recv_done.get(aid)), aid in self.hub.install_on_close(),
                 json.dumps(self.hub.actions(card.app), sort_keys=True, default=str))
 
@@ -1839,7 +1900,10 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         """重畫卡片：畫出來會一樣的就不重畫（v0.56.0 起一律這樣，使用者 2026-12-24「頁面刷新的時候會卡頓」；
         以前按「檢查更新」時每張都拆掉重做）。會影響卡片的東西都要放進 card_sig。changed_only 留著給舊的呼叫。"""
         with self.hub.same_moment():
-            self._refresh_cards()
+            # 只改幾個字的直接改；有卡片要整張重做才「排好再畫」（那要把整頁重畫一次）
+            again = any(c.needs_redraw(self.hub.view(c.app)) for c in self.cards.values())
+            with self.still() if again else contextlib.nullcontext():
+                self._refresh_cards()
         self.watch_receiving()
         self.schedule_publish_recheck()
 

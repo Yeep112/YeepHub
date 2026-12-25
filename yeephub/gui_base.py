@@ -1388,9 +1388,13 @@ class Flow(tk.Frame):
 
     def add(self, w):
         self.items.append(w)
+        self.queue_reflow()
+        return w
+
+    def queue_reflow(self):
+        """等裡面的東西算好自己要多寬再排（改了字之後馬上量還是舊的）。"""
         if self._job is None:
             self._job = self.after_idle(self.reflow)
-        return w
 
     def destroy(self):
         if self._job is not None:
@@ -1428,7 +1432,9 @@ class Flow(tk.Frame):
             ww, wh = w.winfo_reqwidth(), w.winfo_reqheight()
             if x and x + ww > width:
                 x, y, row_h = 0, y + row_h + self.vgap, 0
-            w.place(in_=self, x=x, y=y)
+            if getattr(w, "_flow_at", None) != (x, y):      # 沒動的不要再放一次（v0.62.0）
+                w._flow_at = (x, y)
+                w.place(in_=self, x=x, y=y)
             x += ww + self.hgap
             row_h = max(row_h, wh)
         h = max(1, y + row_h)
