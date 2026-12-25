@@ -7,7 +7,7 @@ from tests.helpers import until
 hub,d=demo.make(owner_mode=True)
 root=tk.Tk(); root.geometry("1100x760+0+0"); win=gui.HubWindow(root,hub)
 def idle(): until(root,lambda: not win._even_job and not any(c.unfilled for c in win.cards.values()) and not win.resizing,settle=6)
-idle(); time.sleep(1.6); idle(); root.attributes("-topmost",1); idle()
+idle(); time.sleep(1.6); idle(); root.attributes("-topmost",tag=="top"); root.lift(); root.focus_force(); idle()
 N=collections.Counter(); o=gui.Card._refresh
 def r(s,v): N['card']+=1; return o(s,v)
 gui.Card._refresh=r

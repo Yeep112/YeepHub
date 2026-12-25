@@ -22,3 +22,4 @@ jobs:
           Start-Sleep 3
           python perf/p.py $PWD/old old
           python perf/p.py $PWD new
+          python perf/p.py $PWD top

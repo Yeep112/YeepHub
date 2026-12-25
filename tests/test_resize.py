@@ -70,9 +70,14 @@ class ResizeTest(unittest.TestCase):
             win._layout_job = None
         win._queue_layout()
         self.assertIn("layout", win._deferred)
-        with mock.patch.object(card, "fit") as fit:
+        fits, real = [], card.fit
+
+        def fit():
+            fits.append(1)
+            real()
+        with mock.patch.object(card, "fit", fit):
             win.settle()
-            self.assertEqual(fit.call_count, 1)            # 停下來才做一次，而且當場做完（v0.62.0）
+            self.assertEqual(len(fits), 1)                 # 停下來才做一次，而且當場做完（v0.62.0）
         self.assertFalse(win.resizing)
         self.assertEqual(win._deferred, {})
         card._fit_job = None
