@@ -854,10 +854,11 @@ class Card(RoundFrame):
                     self.receive_log_btn = fl.add(Btn(fl, self.win, "看紀錄", command=self.on_receive_log))
                 if self.busy and getattr(self, "bg_receiving", False):     # 背景收更新中（v0.13.0）
                     fl.add(self.flow_link(fl, "看進度", self.on_receive_progress))
-                    if self.pend_h > 1 and not compact:
-                        # 收的時候這一塊不比剛剛矮（v0.61.0）：平常那一排在窄的卡片、放大的螢幕會排成兩排，收的時候只要一排，
-                        # 不撐著的話一按收更新，下面的卡片全部往上跳
-                        tk.Frame(p, bg=p.cget("bg"), width=1, height=max(1, self.pend_h - 22)).grid(row=0, column=1, rowspan=rr + 1)
+                    if self.hold_h > 1 and not compact:
+                        # 收的時候這一塊不比按下去那一刻矮（v0.61.0）：平常那一排在窄的卡片、放大的螢幕會排成兩排，收的時候只要一排，
+                        # 不撐著的話一按收更新，下面的卡片全部往上跳。用按下去那一刻量的（hold_h），不用「重畫前那一塊多高」（pend_h）：
+                        # 中間「先看看網路…」那一下字不一樣，Windows 上那一塊會暫時高一點，照它撐的話卡片反而變高
+                        tk.Frame(p, bg=p.cget("bg"), width=1, height=max(1, self.hold_h - 22)).grid(row=0, column=1, rowspan=rr + 1)
                 elif not compact:                      # 收的時候「重點」的位置讓給「看進度」（v0.57.0）：窄的卡片才不會多一排
                     fl.add(self.flow_link(fl, "▴ 收起" if opened else self.WHAT_OPEN if pts else "▾ 詳細",
                                           self.toggle_owner_notes))
@@ -1120,6 +1121,7 @@ class Card(RoundFrame):
     pend_h = 0
 
     act_h = 0
+    hold_h = 0                   # 收更新按下去那一刻「待收」那一塊多高（HubWindow.start_receive 量的；收完歸零）
 
     def measure_actions(self):
         """記著按鈕那一排畫在畫面上時多高（精簡的一格剛收完時用，見 _refresh）。"""

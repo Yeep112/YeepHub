@@ -311,6 +311,8 @@ class ReceiveMixin:
             online, testing = res or (False, False)
             card.recv_note = ""
             card.show_receiving()
+            if not online or testing:
+                card.hold_h = 0                         # 這次先不收：下次開始再量
             if online and testing:                      # 這台電腦正在跑別的測試（v0.57.0）
                 self.ask_busy_pc([aid], lambda: self._run_receive(card, by_ai=by_ai))
                 return
@@ -325,6 +327,7 @@ class ReceiveMixin:
                 card.say("已排隊：連上網路後會提醒你")
                 self.after_change(card)
 
+        card.hold_h = card.measure_pend()       # 按下去那一刻「待收」那一塊多高：收的時候不比它矮（v0.61.0）
         self._recv_note(card, "先看看網路…")
         self.run_bg(card, lambda: self._before_receive([aid], probe), after_probe)
 
@@ -444,6 +447,7 @@ class ReceiveMixin:
             card.recv_t0 = None
             card._pend_lines = 1
             panel_h = card.measure_pend()
+            card.hold_h = 0
             self.update_tray_tip()
             if err:
                 card.say(f"收更新沒有完成：{err}", error=True)
@@ -485,6 +489,8 @@ class ReceiveMixin:
             kw.update(background=True, on_line=on_line)
         if not by_ai:
             kw["confirmed"] = True          # 你在 Yeep Hub 按了確定（或「一個一個收」的開始）：收更新程式不用再問（v0.13.0）
+        if not card.hold_h:                     # 一個一個收、排隊的：沒有經過 start_receive
+            card.hold_h = card.measure_pend()
         card.bg_receiving = bool(bg)
         card.recv_t0 = time.time()
         self._recv_note(card, "在背景跑，跑完跳通知" if bg else "在收更新視窗裡跑，跑完這裡會更新")

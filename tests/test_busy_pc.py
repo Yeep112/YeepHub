@@ -53,6 +53,10 @@ class ReceiveStartTest(unittest.TestCase):
         self.addCleanup(demo.cleanup, d)
         if self.SCALE:           # Tk 的縮放整個行程共用：這個測試跑完要設回去
             self.addCleanup(gui.tk_scaling, gui.tk_scaling(self.SCALE * 96 / 72))
+            # Windows 查得到螢幕真的 DPI（雲端 96）：發現和 tk 的縮放不一樣會整個重排回 100%，卡片全部換新的
+            p = mock.patch.object(gui, "window_dpi", lambda root: None)
+            p.start()
+            self.addCleanup(p.stop)
         self.root = tk.Tk()
         self.win = gui.HubWindow(self.root, self.hub)
         self.root.geometry("1250x900+0+0")     # 卡片夠寬：沒有向量字型的雲端 Linux 字特別寬，不要剛好換行
