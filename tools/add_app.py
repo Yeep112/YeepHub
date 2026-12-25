@@ -112,6 +112,8 @@ def build_entry(man, folder, clone=None, description=None, key=None, today=None)
         app["owner"] = own
         if "receivemark" not in _read(os.path.join(folder, "tools", "receive.py")):
             todo.append("它的收更新還沒接 receivemark（兩邊收更新互相提醒，docs/rules.md 第 44 條）")
+        if not os.path.isfile(os.path.join(folder, "tools", "gate.json")):
+            todo.append("它的收更新還沒有「舊版檢查新版」（yeep-core 的 updategate 加 tools/gate.json；CLAUDE.md「更新不能自己放寬保護」，新軟體第一版就要有）")
     else:
         todo.append("沒有收更新 bat：清單會加，但卡片上不會有「收更新」")
     app["screenshot"] = f"shots/{man['id']}.png"

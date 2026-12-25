@@ -1,0 +1,19 @@
+{
+ "說明": "收更新時，舊版照這一份檢查新版（yeephub/yeep_core/updategate.py）。watch：改到一定會停下來問使用者；keep：這幾行字少了要問；look：只提一行。可以加嚴，放寬要先問使用者。",
+ "watch": [
+  "tools/gate.json",
+  "tools/receive.py",
+  "收更新.bat",
+  "yeephub/yeep_core/updategate.py",
+  "yeephub/signing.py"
+ ],
+ "keep": [],
+ "look": [
+  "yeephub/net.py",
+  "yeephub/ai/*",
+  "yeephub/scrub.py",
+  "yeephub/owner.py",
+  "yeephub/installer.py",
+  ".github/workflows/*"
+ ]
+}
