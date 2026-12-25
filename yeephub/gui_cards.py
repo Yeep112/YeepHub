@@ -533,7 +533,7 @@ class Card(RoundFrame):
             if data and self.data_vals:
                 wider = [put(lbl, str(val)) for lbl, (_l, val, _t) in zip(self.data_vals, data["items"])]
                 if any(wider):
-                    self.data_flow.reflow()
+                    self.data_flow.queue_reflow()
                     moved = True
             if data and self.data_lbl is not None:
                 moved = put(self.data_lbl, self.data_line(data, self.data_compact)) or moved

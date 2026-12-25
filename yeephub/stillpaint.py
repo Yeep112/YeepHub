@@ -38,7 +38,8 @@ class _Win:
         self.root = fn(u, "GetAncestor", P, P, w.UINT)
         self.create = fn(u, "CreateWindowExW", P, w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, i, i, i, i, P, P, P, P)
         self.destroy = fn(u, "DestroyWindow", i, P)
-        self.show = fn(u, "ShowWindow", i, P, i)
+        self.near = fn(u, "GetWindow", P, P, w.UINT)
+        self.place = fn(u, "SetWindowPos", i, P, P, i, i, i, i, w.UINT)
         self.layered = fn(u, "UpdateLayeredWindow", i, P, P, P, P, P, P, w.DWORD, P, w.DWORD)
         self.getdc = fn(u, "GetDC", P, P)
         self.dropdc = fn(u, "ReleaseDC", i, P, P)
@@ -71,7 +72,8 @@ class _Win:
                     self.destroy(top)
                     top = None
                 if top:
-                    self.show(top, 4)                                             # SW_SHOWNOACTIVATE：不搶焦點
+                    # 剛好放在主視窗上面一層：開著的設定、別的軟體的視窗照舊在它上面；不搶焦點
+                    self.place(top, self.near(self.root(hwnd, 2), 3), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040)
         finally:
             self.select(mem, old)
             self.dropobj(bmp)

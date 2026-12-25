@@ -1388,9 +1388,13 @@ class Flow(tk.Frame):
 
     def add(self, w):
         self.items.append(w)
+        self.queue_reflow()
+        return w
+
+    def queue_reflow(self):
+        """等裡面的東西算好自己要多寬再排（改了字之後馬上量還是舊的）。"""
         if self._job is None:
             self._job = self.after_idle(self.reflow)
-        return w
 
     def destroy(self):
         if self._job is not None:

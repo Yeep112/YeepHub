@@ -1,0 +1,282 @@
+"""v0.62.0（使用者 2026-12-25「頁面刷新造成卡片需要重新載入、頁面放大縮小時的卡頓」）：只差幾個字的卡片不重做、
+改大小時啟動磚留著、排好了才換過去。資料都是示範的。"""
+import sys
+import time
+import unittest
+from unittest import mock
+
+from yeephub import demo, stillpaint
+from tests.helpers import until
+
+try:
+    import tkinter as tk
+    _r = tk.Tk()
+    _r.destroy()
+    HAVE_TK = True
+except Exception:  # noqa: BLE001
+    HAVE_TK = False
+
+
+class HoldTest(unittest.TestCase):
+    """假的 Windows：看它叫了什麼。"""
+
+    def setUp(self):
+        self.calls = []
+        fake = mock.Mock()
+        fake.send.side_effect = lambda h, m, on, _l: self.calls.append(("draw", on))
+        fake.cover.side_effect = lambda h: self.calls.append(("cover",)) or 77
+        fake.redraw.side_effect = lambda *_a: self.calls.append(("redraw",))
+        fake.destroy.side_effect = lambda h: self.calls.append(("lift", h))
+        p = mock.patch.object(stillpaint, "_api", fake)
+        p.start()
+        self.addCleanup(p.stop)
+        self.jobs = []
+        self.w = mock.Mock()
+        self.w.winfo_id.return_value = 5
+        self.w.after.side_effect = lambda _ms, fn: self.jobs.append(fn) or "a"
+        self.w.after_idle.side_effect = lambda fn: self.jobs.append(fn) or "i"
+        self.hold = stillpaint.Hold(self.w)
+
+    def run_jobs(self):
+        while self.jobs:
+            self.jobs.pop(0)()
+
+    def test_nested_draws_once(self):
+        with self.hold:
+            with self.hold:
+                pass
+            self.assertEqual(self.calls, [("cover",), ("draw", 0)])
+        self.assertEqual(self.calls[2:], [("draw", 1), ("redraw",)])
+        self.run_jobs()
+        self.assertEqual(self.calls[-1], ("lift", 77))
+        self.assertIsNone(self.hold.top)
+
+    def test_an_error_still_restores(self):
+        with self.assertRaises(ValueError):
+            with self.hold:
+                raise ValueError
+        self.run_jobs()
+        self.assertIn(("draw", 1), self.calls)
+        self.assertEqual(self.calls[-1], ("lift", 77))
+
+    def test_back_to_back_keeps_the_first_picture(self):
+        with self.hold:
+            pass
+        with self.hold:                             # 還沒拿掉又來一次：不要重拍畫到一半的
+            pass
+        self.assertEqual(self.calls.count(("cover",)), 1)
+        self.w.after_cancel.assert_called()
+
+    def test_hidden_window_is_left_alone(self):
+        self.w.winfo_viewable.return_value = 0      # 藏在右下角：恢復時 Windows 會把它變成看得見
+        with self.hold:
+            pass
+        self.assertEqual(self.calls, [])
+
+    def test_no_windows_no_effect(self):
+        with mock.patch.object(stillpaint, "_api", False), self.hold:
+            pass
+        self.assertEqual(self.calls, [])
+
+
+class _Win(unittest.TestCase):
+    def setUp(self):
+        from yeephub import gui
+        self.gui = gui
+        self.hub, self.d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, self.d)
+        self.addCleanup(gui.tk_scaling, gui.tk_scaling(96 / 72))
+        self.root = tk.Tk()
+        self.root.geometry("1000x700+0+0")
+        self.win = gui.HubWindow(self.root, self.hub)
+        self.addCleanup(self.shut)
+        self.settle()
+        self.view = self.hub.view
+        self.drawn = []
+        real = gui.Card._refresh
+        p = mock.patch.object(gui.Card, "_refresh", autospec=True, side_effect=lambda c, v: (self.drawn.append(c.app["id"]), real(c, v))[1])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def shut(self):
+        if not self.win._closed:
+            self.win.close()
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+
+    def settle(self):
+        self.gui._pump(self.root, 6)
+        self.assertTrue(until(self.root, lambda: not self.win._even_job and not self.win._width_job
+                              and not any(c.unfilled for c in self.win.cards.values()), settle=4))
+
+    def change(self, aid, **kw):
+        """這個軟體的 view 從現在起多了 kw。"""
+        def view(app, *a, **k):
+            v = self.view(app, *a, **k)
+            if app["id"] == aid:
+                v = dict(v, **{key: fn(v) if callable(fn) else fn for key, fn in kw.items()})
+            return v
+        self.hub.view = view
+
+    def look(self, card):
+        """卡片畫出來的樣子：每個元件的字和位置。"""
+        x0, y0 = card.winfo_rootx(), card.winfo_rooty()
+        return sorted((w.winfo_class(), str(w.cget("text")) if "text" in w.keys() else "", w.winfo_rootx() - x0, w.winfo_rooty() - y0,
+                       w.winfo_width(), w.winfo_height()) for w in self.gui._descendants(card) if w.winfo_ismapped())
+
+    def same_as_full(self, card):
+        """只改字之後，要和整張重做一模一樣。"""
+        self.settle()
+        quick = self.look(card)
+        card.refresh(self.hub.view(card.app))
+        self.settle()
+        self.assertEqual(quick, self.look(card))
+
+
+@unittest.skipUnless(HAVE_TK, "沒有螢幕")
+class PatchTest(_Win):
+    def cloud(self, state, text):
+        return lambda v: dict(v["pending"], ci_state=state, ci_text=text)
+
+    def test_cloud_progress_only_changes_the_line(self):
+        card = self.win.cards["magictool"]
+        for mode in ("normal", "compact", "list"):
+            self.win.set_view_mode(mode)
+            self.change("magictool", pending=self.cloud("running", "還在跑：Mac"), can_receive=True, receive_note="會等它跑完")
+            self.win.refresh_cards()
+            self.settle()
+            card = self.win.cards["magictool"]
+            self.drawn.clear()
+            # 跑完一項、全部跑完：按鈕一樣能按，只有字不一樣
+            for state, text, note in (("running", "還在跑：Windows、Mac、Linux", "會等它跑完"), ("success", "全部通過", "")):
+                self.change("magictool", pending=self.cloud(state, text), can_receive=True, receive_note=note)
+                self.win.refresh_cards()
+                self.assertEqual(self.drawn, [], (mode, state))
+                self.assertEqual(card.receive_btn.tip or "", note if mode == "normal" else card.receive_btn.tip or "")
+            if mode == "normal":
+                self.assertIn("✓ 全部通過", card.pend_lbl.cget("text"))
+            self.same_as_full(card)
+
+    def test_what_needs_a_new_card_still_gets_one(self):
+        self.change("magictool", pending=self.cloud("success", "全部通過"), can_receive=True, receive_note="")
+        self.win.refresh_cards()
+        for kw in ({"pending": self.cloud("failure", "沒有通過：Mac"), "can_receive": False, "receive_note": "雲端測試沒有通過，不能收"},
+                   {"pending": lambda v: dict(v["pending"], version="9.9.9")}, {"running": True}, {"receive_busy": "資料夾那邊正在收"}):
+            self.drawn.clear()
+            self.change("magictool", **kw)
+            self.win.refresh_cards()
+            self.assertEqual(self.drawn, ["magictool"], kw)
+
+    def test_time_passing_does_not_redraw_every_card(self):
+        """以前每 10 分鐘全部的卡片一起重做一次，因為卡片上有「幾分鐘前」。"""
+        now = time.time()
+        self.change("magictool", data={"items": [("樣品", "18 片", "")], "line": "最近：P038", "updated": now - 5})
+        self.win.refresh_cards()
+        card = self.win.cards["magictool"]
+        self.assertIn("剛剛", card.data_lbl.cget("text"))
+        self.drawn.clear()
+        with mock.patch.object(time, "time", return_value=now + 1200):
+            self.win.refresh_cards()
+            self.assertEqual(self.drawn, [])
+            self.assertIn("20 分鐘前", card.data_lbl.cget("text"))
+
+    def test_live_numbers_change_in_place(self):
+        """切回視窗時軟體寫了新的數字：以前整張拆掉重做。"""
+        def data(n, line="最近：P038", extra=()):
+            return {"items": [("樣品", f"{n} 片", ""), ("本週蝕刻", "3 次", "")] + list(extra), "line": line, "updated": time.time()}
+        self.change("magictool", data=data(18))
+        self.win.refresh_cards()
+        card = self.win.cards["magictool"]
+        self.drawn.clear()
+        self.change("magictool", data=data(12345, "最近：P041 蝕刻速率 2.1 nm/min"))
+        with mock.patch.object(self.hub, "card_data_changed", side_effect=lambda app: app["id"] == "magictool"):
+            self.assertEqual(self.win.refresh_data(), 1)
+        self.assertEqual(self.drawn, [])
+        texts = [t for _c, t, *_r in self.look(card)]
+        self.assertIn("12345 片", texts)
+        self.assertTrue([t for t in texts if t.startswith("最近：P041")])
+        self.same_as_full(card)
+        self.drawn.clear()
+        self.change("magictool", data=data(1, extra=[("新的", "1", "")]))        # 多一格：要重做
+        self.win.refresh_cards()
+        self.assertEqual(self.drawn, ["magictool"])
+
+    def test_switching_views_draws_each_card_once(self):
+        for mode in ("compact", "list", "normal"):
+            self.drawn.clear()
+            self.win.set_view_mode(mode)
+            self.assertEqual(sorted(self.drawn), sorted(self.win.cards), mode)
+
+
+@unittest.skipUnless(HAVE_TK, "沒有螢幕")
+class ResizeTest(_Win):
+    def width(self, w):
+        self.root.geometry(f"{w}x700")
+        self.assertTrue(until(self.root, lambda: self.root.winfo_width() == w))
+        self.win.settle()
+        self.settle()
+
+    def tiles(self):
+        return [t for t in self.win._dock_order if t is not None]
+
+    def test_tiles_stay_when_only_the_width_changes(self):
+        self.width(900)
+        few = self.tiles()
+        self.width(1700)
+        more = self.tiles()
+        self.assertGreater(len(more), len(few))
+        self.assertEqual(more[:len(few)], few)                      # 原本那幾塊還是同一塊，後面多的才新做
+        self.assertEqual(len(self.win._dock_order), len(self.win.cards))
+        self.width(900)
+        self.assertEqual(self.tiles(), few)
+        items = self.win._dock_row["flow"].items
+        self.assertEqual(items[:len(few)], few)
+        self.assertEqual(items[len(few)].cget("text"), f"＋{len(self.win.cards) - len(few)} 個")
+        quick = self.look(self.win.dock)
+        self.win._dock_drawn = None                                 # 整排重做：要一模一樣
+        self.win.draw_dock()
+        self.settle()
+        self.assertEqual(quick, self.look(self.win.dock))
+
+    def test_narrow_and_pinned_still_right(self):
+        self.win.pin("magpie")
+        self.settle()
+        for w in (700, 1000, 600, 900):                             # 標題換到上面：整排重做；釘選的那排一直在
+            self.width(w)
+            quick = self.look(self.win.dock)
+            kinds = {k: len(v) for k, v in self.win.shelf_tiles.items()}
+            self.win._dock_drawn = None
+            self.win.draw_dock()
+            self.settle()
+            self.assertEqual(quick, self.look(self.win.dock), w)
+            self.assertEqual(kinds, {k: len(v) for k, v in self.win.shelf_tiles.items()})
+
+    def test_one_pass_and_nothing_left_to_do(self):
+        """出來的時候就排好了：沒有排著的換行、對齊，不會晚一點再跳一下。"""
+        for mode in ("normal", "compact", "list"):
+            self.win.set_view_mode(mode)
+            self.assertFalse(self.win._even_job or self.win._header_job, mode)
+            before = {a: (c.winfo_x(), c.winfo_y(), c.winfo_width(), c.winfo_height()) for a, c in self.win.cards.items()}
+            self.settle()
+            self.assertEqual(before, {a: (c.winfo_x(), c.winfo_y(), c.winfo_width(), c.winfo_height()) for a, c in self.win.cards.items()}, mode)
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "只有 Windows")
+    def test_real_windows_comes_back(self):
+        import ctypes
+        c = self.win.scroll.canvas
+        self.assertTrue(stillpaint.api())
+        for broken in (False, True):
+            try:
+                with self.win.still():
+                    if broken:
+                        raise tk.TclError("x")
+            except tk.TclError:
+                pass
+            self.assertTrue(until(self.root, lambda: self.win._hold.top is None))
+            self.assertTrue(ctypes.windll.user32.IsWindowVisible(c.winfo_id()))
+
+
+if __name__ == "__main__":
+    unittest.main()

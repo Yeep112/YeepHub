@@ -70,10 +70,12 @@ class ResizeTest(unittest.TestCase):
             win._layout_job = None
         win._queue_layout()
         self.assertIn("layout", win._deferred)
-        win.settle()
+        with mock.patch.object(card, "fit") as fit:
+            win.settle()
+            self.assertEqual(fit.call_count, 1)            # 停下來才做一次，而且當場做完（v0.62.0）
         self.assertFalse(win.resizing)
         self.assertEqual(win._deferred, {})
-        self.assertIsNotNone(card._fit_job)                # 停下來才做一次
+        card._fit_job = None
         self._wait(0.1)
 
     def test_drag_resize_settles_by_itself(self):
