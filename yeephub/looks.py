@@ -213,6 +213,7 @@ class Island:
         self.cx = self.y = 0
         self.max_w = 300
         self.room = None
+        self.hidden = False                 # 標題列決定這次不畫（平常、沒有新的話要說；v0.61.0）
         self.expanded = False
         self._job = None
         canvas.tag_bind(self.TAG, "<Enter>", lambda e: self._hover(True))
@@ -239,11 +240,25 @@ class Island:
             w += self.small.measure(f"  +{len(self.lines) - 1}")
         return w + 52
 
+    def quiet(self):
+        """只有一句、而且是別的地方已經有的（種類 "quiet"）。"""
+        return len(self.lines) == 1 and self.lines[0][0] == "quiet"
+
+    def hide(self):
+        self.hidden = True
+        self.stop()
+        try:
+            self.c.delete(self.TAG)
+        except Exception:  # noqa: BLE001 — 標題列已經關掉
+            pass
+
     def set(self, lines):
         """換內容：行數變了（高度跟著變）就請標題列重排；不然只重畫膠囊（寬度慢慢變）。"""
         lines = list(lines) or [("ok", "", None)]
+        was = self.quiet() if self.lines else None
         resize = len(lines) != len(self.lines) and (self.expanded or len(lines) == 1 or len(self.lines) <= 1)
         self.lines = lines
+        resize = resize or (was is not None and was != self.quiet()) or (self.hidden and not self.quiet())
         if len(lines) <= 1:
             self.expanded = False
         self.target_w = min(self.natural_w(), self.max_w)
@@ -303,7 +318,7 @@ class Island:
             c.delete(self.TAG)
         except tk.TclError:
             return
-        if not self.lines or self.cur_w is None:
+        if not self.lines or self.cur_w is None or self.hidden:
             return
         w, h = int(self.cur_w), self.height()
         x0, y0 = self._left(w), self.y

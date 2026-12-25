@@ -190,7 +190,9 @@ class OwnerTest(_WinCase):
     def test_owner_still_sees_details(self):
         self.assertIn(self.win.ai_btn, self.win.hdr_btns)
         self.assertIn("有新版 v1.0.4", self.texts(self.win.cards["magpie"]))
-        self.assertTrue([t for t in self.texts(self.win.cards["magpie"]) if self.d in t])
+        card = self.win.cards["magpie"]
+        self.assertFalse([t for t in self.texts(card) if self.d in t])                 # v0.61.0：路徑收進「⋯ 更多」
+        self.assertTrue([it[0] for it in card.more_items() if it and it[0] != "sub" and self.d in it[0]])
 
 
 if __name__ == "__main__":

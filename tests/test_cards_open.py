@@ -180,14 +180,17 @@ class CardTest(unittest.TestCase):
         win.refresh_cards()
         self.gui._pump(self.root, 2)
         card = win.cards["inspectr"]
-        text = "\n".join(w.cget("text") for w in self.gui._descendants(card.body) if w.winfo_class() == "Label")
-        self.assertIn("打開用：" + hub.display_folder(inst), text)
-        self.assertIn("收更新用：" + hub.display_folder(self.dev), text)
+        # v0.61.0：路徑不寫在卡片上了（每張佔兩行、平常用不到），在「⋯ 更多」裡，兩個不一樣時兩個都有
+        text = "\n".join(str(w.cget("text")) for w in self.gui._descendants(card) if w.winfo_class() == "Label")
+        self.assertNotIn(self.d, text)
+        menu = [it[0] for it in card.more_items() if it and it[0] != "sub"]
+        self.assertIn(f"打開資料夾（{hub.display_folder(inst)}）", menu)
+        self.assertIn(f"打開收更新用的資料夾（{hub.display_folder(self.dev)}）", menu)
         hub.owners["inspectr"]["clone"] = inst                        # 同一個資料夾：照舊只寫一個
         win.refresh_cards()
         self.gui._pump(self.root, 2)
-        text = "\n".join(w.cget("text") for w in self.gui._descendants(win.cards["inspectr"].body) if w.winfo_class() == "Label")
-        self.assertNotIn("收更新用：", text)
+        menu = [it[0] for it in win.cards["inspectr"].more_items() if it and it[0] != "sub"]
+        self.assertFalse([m for m in menu if "收更新用" in m])
 
     def test_short_card_is_not_stretched_next_to_a_tall_one(self):
         win = self.win

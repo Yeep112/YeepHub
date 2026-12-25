@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
 from . import hotkey as HK
-from . import jumplist, looks, paint, media, shortcuts
+from . import jumplist, looks, paint, media, shortcuts, stalls
 from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
@@ -75,6 +75,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         root.geometry("1100x760")
         root.minsize(560, 420)
         textfix.install(root)
+        stalls.install()                          # 之後建立的按鈕、綁定都會計時（v0.61.0）；沒有在記的時候幾乎不花時間
+        self.stalls = stalls.Recorder(root, hub.note_stall)
         self.f = Fonts(root)
         self.dark_probe = system_dark             # 測試可以換掉
         self._tip = None
@@ -363,6 +365,30 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def _go_live(self):
         self._live_job = None
         self._live = True
+        self.stalls_start()
+
+    def stalls_start(self):
+        """開始記「畫面停住」（v0.61.0）：剛打開那一下不算（打開速度另外有記）；視窗在前面才記，藏起來、閒置就停（sleep）。"""
+        if self._closed or not self._live or self.hidden():
+            return
+        try:
+            if self.root.focus_displayof() is not None:
+                self.stalls.start()
+        except tk.TclError:
+            pass
+
+    STALL_AWAY_MS = 200
+
+    def stalls_pause(self):
+        """視窗不在前面了（v0.61.0）：不記，也不再每 50 毫秒醒來一次。焦點在自己的小視窗（設定、體檢）不算離開。"""
+        if self._closed:
+            return
+        try:
+            away = self.hidden() or self.root.focus_displayof() is None
+        except tk.TclError:
+            away = True
+        if away:
+            self.stalls.stop()
 
     def _note_resize(self, w, h):
         """視窗大小變了。第一下馬上照常重排（最大化、還原只有一下）；接著 RESIZE_AGAIN_MS 內又變、或滑鼠按著邊框 → 拖曳中：
@@ -427,6 +453,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 fn()
             except tk.TclError:
                 pass            # 元件已經被換掉（例如中途換了外觀）
+        try:
+            if not self._closed and self.cards:
+                self.draw_dock()            # 視窗高矮變了，「今天」要不要畫可能不一樣（v0.61.0）；一樣就什麼都不做
+        except (AttributeError, tk.TclError):
+            pass
 
     # ---- 換螢幕（v0.8.0）：兩個螢幕縮放不同時，拖過去就用那個螢幕的解析度重排 ----
     def _dpi_tick(self):
@@ -490,13 +521,13 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         return dict(self.VIEW_MODES)[nxt]
 
     # ---- 灰掉的按鈕為什麼不能按、動畫要不要跑（v0.15.0）----
-    def show_tip(self, widget, text, secs=None):
+    def show_tip(self, widget, text, secs=None, delay=0, above=False):
         if self._closed or not text:
             return None
         if self._tip is None:
             self._tip = Tip(self.root, self.t, self.f)
         self._tip.t, self._tip.f = self.t, self.f
-        self._tip.show(widget, text, secs)
+        self._tip.show(widget, text, secs, delay=delay, above=above)
         return self._tip
 
     def hide_tip(self, widget=None):
@@ -522,9 +553,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self.ai_btn.configure(text=self._ai_btn_text())      # AI 那顆不縮：連著沒要一直看得到
             if self.recv_btn is not None:
                 n, fix = self.ready_count()                    # v0.31.0：數字只算真的收得了的；收不了的另外寫
-                self.recv_btn.configure(text=("⇩" if short else "⇩ 收更新") + (f" {n}" if n else "")
-                                        + (f"（{fix} 個要修）" if fix and not short and not mid else ""))
-                self.recv_btn.tip = f"另外有 {fix} 個現在收不了，要那個對話修" if fix and (short or mid) else ""
+                # v0.61.0：只寫按下去會收幾個。「幾個要修」不寫在按鈕上了（篩選、體檢都有），滑鼠停著看得到
+                self.recv_btn.configure(text=("⇩" if short else "⇩ 收更新") + (f" {n}" if n else ""))
+                self.recv_btn.tip = f"另外有 {fix} 個現在收不了，要那個對話修" if fix else ""
         except (AttributeError, tk.TclError):
             pass
 
@@ -664,7 +695,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         sh = self.search_box.winfo_reqheight()
         room = min(int(full * 0.52), self.island.natural_w())
         self.island.room = None
-        if full - room - 12 >= int(300 * self.ui_scale()) and not self.island.expanded:
+        self.island.hidden = False
+        if self.island.quiet():
+            self.island.hide()                  # 沒有新的話要說（v0.61.0）：不畫，搜尋框用整排
+            sw, y_search = full, y_text
+        elif full - room - 12 >= int(300 * self.ui_scale()) and not self.island.expanded:
             self.island.align, self.island.room = "right", room
             self.island.place(w - x0, y_text + max(0, (sh - self.island.height()) // 2), int(full * 0.52))
             sw, y_search = full - room - 12, y_text
@@ -748,7 +783,10 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             return [("ok", self.focus_text() + "：有新版先不提醒，打開軟體照常", None)]
         views = [self.hub.view(a) for a in self.hub.apps()]
         n_up = sum(1 for v in views if card_status(v) == "update")
-        return [("update" if n_up else "ok", self.summary(), None)]
+        n_recv = sum(1 for v in views if wants_receive(v)) if self.hub.show_owner else 0
+        # v0.61.0：有新版、等你收的數字下面的篩選標籤就有，不再寫第二次（"quiet"：不畫這顆膠囊，搜尋框用整排）。
+        # 都是最新、沒有等你收的時候才說；下載、收更新、剛做完的事照舊會出現
+        return [("quiet" if n_up and (n_recv or not self.hub.show_owner) else "update" if n_up else "ok", self.summary(), None)]
 
     def island_changed(self):
         if self.island is not None:
@@ -1144,6 +1182,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self._idle_job = None
         if self.sleeping:
             self.wake()
+        self.stalls_start()
         self.check_outdated()                    # 在資料夾雙擊收了 Yeep Hub 的新版（v0.52.0）
         if self.follow_system_theme():           # 外觀「跟著系統」：Windows 換了深淺色（v0.15.0）
             return
@@ -1162,6 +1201,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         if self._closed:
             return
         self.sleeping = True
+        self.stalls.stop()
         self._stop_header_anim()
         for card in self.cards.values():
             if card._anim is not None:
@@ -1465,6 +1505,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self._later_jobs.discard(box.get("id"))
             if not self._closed:
                 fn()
+        run.__wrapped__ = fn            # stalls 要知道真的是哪個工作
         try:
             box["id"] = self.root.after(ms, run)
             self._later_jobs.add(box["id"])
@@ -1618,6 +1659,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def close(self):
         self._closed = True
+        self.stalls.stop()
         self.ai_stop()
         if self.hotkey is not None:
             self.hotkey.stop()
@@ -1785,7 +1827,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         aid = card.app["id"]
         return (data, self.list_mode, self.compact, self.theme, aid in self.pins, card.busy and not card.opening, card.stage,
                 card.bg_receiving, self.hub.present, self.focus_active(), json.dumps(card.app, sort_keys=True, default=str),
-                int(time.time() // 600), self.hub.last_offline, self.hub.owner_mode, card.notes_open, card.owner_notes_open,
+                int(time.time() // 600), self.hub.last_offline, self.hub.owner_mode, card.notes_open, card.owner_notes_open, card.tile_open,
                 repr(card.fail), repr(self.recv_done.get(aid)), aid in self.hub.install_on_close(),
                 json.dumps(self.hub.actions(card.app), sort_keys=True, default=str))
 

@@ -73,10 +73,38 @@ class LayoutMixin:
                     continue
                 seen.add(a["id"])
                 today.append((a, sub, key))
+        if self.all_fit():
+            # 不用捲就看得到全部（v0.61.0）：「今天」和下面的卡片是同一批軟體，不畫；自己釘的照舊，沒釘就連提示也不畫
+            return [("pins", "★ 常用", pins)] if pins else []
         if today:
             rows.append(("today", "今天", today))
         rows.append(("pins", "★ 常用", pins))
         return rows
+
+    ROW_FIT = {"list": 74, "compact": 154, "cards": 660}      # 一列（連間距）大約多高（100%）：算「一個畫面放不放得下」，寧可估高
+
+    def all_fit(self):
+        """不用捲就看得到全部的軟體嗎（不算「今天」那幾列）。看的是全部的軟體，不跟著搜尋、篩選變：打字的時候上面不會跳。"""
+        gl = {g["id"] for g in self.hub.cfg.get("hub", {}).get("groups", [])}
+        flat = self.compact and not self.list_mode
+        closed = set() if flat else set(self.hub.ui_get("groups_closed", []) or [])
+        count = {}
+        for app in self.hub.apps():
+            gid = "" if flat else app.get("group") if app.get("group") in gl else GROUP_OTHER
+            count[gid] = count.get(gid, 0) + 1
+        kind = "list" if self.list_mode else "compact" if self.compact else "cards"
+        cols = max(1, self.columns())
+        need = sum((0 if flat else 48) + (0 if gid in closed else -(-n // cols) * self.ROW_FIT[kind]) for gid, n in count.items())
+        h = self.root.winfo_height()
+        if h <= 1:                       # 視窗還沒出現：用要開的大小
+            h = (parse_geometry(self.root.geometry()) or (0, 760))[1]
+            h = h if h > 1 else 760
+        try:
+            head = int(float(self.header.cget("height")))
+        except (AttributeError, tk.TclError, ValueError):
+            head = 0
+        head = head if head > 1 else px(self, 120)
+        return px(self, need) <= h - head - px(self, 48 + 34)          # 篩選那一列、最下面那一行
 
     def empty_pin_hint(self, master):
         """常用列沒有東西時：一個虛線小格「＋ 按卡片的 ☆ 釘選」，滑鼠停在上面看完整說明。"""
@@ -160,7 +188,12 @@ class LayoutMixin:
         if hint_here:
             shelves = shelves[:-1]
         side = avail >= 760            # 寬的視窗：標題放左邊、同一行接軟體（少佔高度）；窄的放上面
-        title_w = max(self.f.h3.measure(f"{title}　99") for _k, title, _i in shelves) + 16
+        sets = [x for x in self.hub.app_sets() if x["apps"]]
+        if not shelves and not sets:    # 一個畫面放得下全部、也沒有釘選和組合（v0.61.0）：整塊不佔位置
+            self.set_btns = {}
+            d.grid_remove()
+            return
+        title_w = max(self.f.h3.measure(f"{title}　99") for title in [x[1] for x in shelves] + ["組合"]) + 16
         d.columnconfigure(0, weight=0 if side else 1, minsize=title_w if side else 0)
         d.columnconfigure(1, weight=1 if side else 0)
         for key, title, items in shelves:
@@ -219,7 +252,6 @@ class LayoutMixin:
                 fl.add(hint)                    # dock_tiles 還是 None：沒有釘選的軟體
             r += 1
         self.set_btns = {}
-        sets = [x for x in self.hub.app_sets() if x["apps"]]
         if sets:                              # 一鍵打開一組軟體（v0.16.0）
             gap = 10 if side else 12
             tk.Label(d, text=f"組合　{len(sets)}", font=self.f.h3, fg=t["sub"], bg=t["bg"], anchor="w").grid(
@@ -257,6 +289,14 @@ class LayoutMixin:
             self.show_flash(f"已經傳給 {name}：切到 {name} 就會打開（{'、'.join(f'{k} {v}' for k, v in ctx.items())}）",
                             force=True)
         return mid
+
+    def handoff_all(self, ids, ctx, later=None):
+        """同一份資料（樣品編號）一次交給好幾個軟體（v0.61.0）：一個一個來、間隔和「組合」一樣，不會同時搶。"""
+        later = later or self._later
+        ids = [i for i in ids if i in self.cards]
+        for n, to in enumerate(ids):
+            later(n * self.SET_GAP_MS, lambda to=to: self.handoff(None, to, ctx))
+        return ids
 
     def open_app_set(self, name, later=None):
         """依序打開組合裡的軟體（一個一個、間隔 1.5 秒，不會同時搶）；打不開的（沒裝、正在忙）跳過並說是哪個。"""
@@ -512,12 +552,15 @@ class LayoutMixin:
             head = tag = 0
         else:
             head = max(c.head.winfo_reqheight() for c in cards) + PAD - 4
-            tag = max(c.tag_lbl.winfo_reqheight() for c in cards) + 8
+            # 精簡排法裝好的那幾格沒有說明（v0.61.0）：藏起來的不算、也不幫它留位置，不然名字和按鈕中間空一大塊，
+            # 旁邊點開一格時整列跟著變高
+            tag = max([c.tag_lbl.winfo_reqheight() + 8 for c in cards if c.tag_lbl.winfo_manager()] or [0])
         for c in cards:
-            if getattr(c, "_lined", (0, 0)) != (head, tag):
-                c._lined = (head, tag)
-                c.rowconfigure(1, minsize=head)
-                c.rowconfigure(2, minsize=tag)
+            want = (head, tag if self.list_mode or c.tag_lbl.winfo_manager() else 0)
+            if getattr(c, "_lined", (0, 0)) != want:
+                c._lined = want
+                c.rowconfigure(1, minsize=want[0])
+                c.rowconfigure(2, minsize=want[1])
                 changed = True
         return changed
 
@@ -675,9 +718,15 @@ class LayoutMixin:
         if first in keys:
             keys = [first] + [k for k in keys if k != first]
         label = dict(names, **{GROUP_OTHER: GROUP_OTHER})
-        return [(k, label[k], out[k]) for k in keys if k in out], views
+        rows = [(k, label[k], out[k]) for k in keys if k in out]
+        if self.compact and not self.list_mode and rows:
+            # 精簡排法（v0.61.0）：不分組、接著排（順序還是照分組）。每一組一個標題、最後一列又排不滿，8 個軟體就要多捲半個畫面
+            rows = [(self.GROUP_FLAT, "", [a for _k, _l, apps in rows for a in apps])]
+        return rows, views
 
-    ROW_PX = {"list": 56, "compact": 130, "cards": 330}      # 一列大約多高（100%）：算第一個畫面看得到幾張
+    GROUP_FLAT = "（全部）"
+
+    ROW_PX = {"list": 56, "compact": 150, "cards": 330}      # 一列大約多高（100%）：算第一個畫面看得到幾張
     FILL_N, FILL_MS = 3, 8
 
     def _first_screen(self, cols):
@@ -737,9 +786,12 @@ class LayoutMixin:
                 grid = tk.Frame(frame, bg=tall_bg(frame, t["bg"]))
                 grid.grid(row=1, column=0, sticky="ew")
                 sec = self.sections[gid] = {"frame": frame, "head": head, "grid": grid}
-            shut = gid in closed
-            sec["head"].configure(text=group_title(label, apps, views, shut, self.hub.show_owner),
-                                  wraplength=self._head_wrap(), justify="left")
+            shut = gid in closed and gid != self.GROUP_FLAT
+            if gid == self.GROUP_FLAT:
+                sec["head"].grid_remove()
+            else:
+                sec["head"].configure(text=group_title(label, apps, views, shut, self.hub.show_owner),
+                                      wraplength=self._head_wrap(), justify="left")
             sec["frame"].grid(row=r, column=0, sticky="ew", padx=PAD, pady=(4, 6))
             r += 1
             grid = sec["grid"]
@@ -773,7 +825,7 @@ class LayoutMixin:
         for aid, card in self.cards.items():
             if aid not in visible:
                 card.grid_remove()
-        self._shown = {aid for g, _l, apps in groups if g not in closed for aid in (a["id"] for a in apps)}
+        self._shown = {aid for g, _l, apps in groups if g not in closed or g == self.GROUP_FLAT for aid in (a["id"] for a in apps)}
         if not self._fill_job and any(c.unfilled for c in self.cards.values()):
             self._fill_job = True
             self._later(self.FILL_MS, self._fill_tick)

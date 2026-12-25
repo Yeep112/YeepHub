@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+from . import stalls as ST
 from . import bundled, config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, scrub, sources, status
 from .hub_util import *  # noqa: F401,F403
 
@@ -310,6 +311,35 @@ class HealthOps:
         self.store.add_timing("_hub", "startup_bg_s" if background else "startup_s", round(float(secs), 2))
         self.store.save()
 
+    # ---- 畫面停頓（v0.61.0）：只存在這台電腦、體檢裡看；不放進 health()，所以 AI 連線、匯出的動態裡都沒有 ----
+    STALL_MANY, STALL_LONG_MS = 10, 1000        # 這麼多次、或有一次這麼久，體檢那一行才變成「要注意」的顏色
+    STALL_SAVE_S = 60
+
+    def note_stall(self, kind, ms, now=None):
+        from . import __version__
+        ST.add(self.store.section("stalls"), __version__, str(kind), ms)
+        now = now or time.time()
+        if now - getattr(self, "_stall_saved", 0) >= self.STALL_SAVE_S:      # 不要每停一次就寫一次檔（寫檔自己也會停）
+            self._stall_saved = now
+            try:
+                self.store.save()
+            except OSError:
+                pass
+
+    def stall_stats(self):
+        from . import __version__
+        return ST.stats(self.store.data.get("stalls"), __version__)
+
+    def stall_text(self):
+        """貼給 Claude 的那一段（使用者自己按「複製」才有）。"""
+        from . import __version__
+        st = self.stall_stats()
+        return ST.text_for_claude(self.name, __version__, st) if st else ""
+
+    def clear_stalls(self):
+        self.store.data.pop("stalls", None)
+        self.store.save()
+
     def startup_stats(self):
         """(這次, 之前幾次的中位數, 次數)；沒有紀錄 → None。"""
         hist = self.store.timings("_hub", "startup_s")
@@ -365,6 +395,13 @@ class HealthOps:
             last, mid, n = st
             text = f"打開 Yeep Hub 花 {last:.1f} 秒" + (f"（之前 {n - 1} 次的中位數 {mid:.1f} 秒）" if mid is not None else "")
             out.append({"name": "打開速度", "text": text, "all": not self._startup_issue()})
+        sl = self.stall_stats()
+        if sl:
+            top = "、".join(f"{ST.friendly(k)} {n} 次" for k, n, _ms in sorted(sl["rows"], key=lambda r: -r[1])[:3])
+            out.append({"name": "畫面停頓", "all": sl["n"] < self.STALL_MANY and sl["worst"] < self.STALL_LONG_MS,
+                        "text": f"這一版畫面停了 {sl['n']} 次超過 0.1 秒，最久 {sl['worst'] / 1000:.1f} 秒（{top}）\n"
+                                "只記動作名稱和毫秒、只存在這台電腦。覺得卡的時候按「複製」貼給 Claude",
+                        "copy": self.stall_text(), "clear": "stalls"})
         return out
 
     def _python_problem(self, app, folder, platform=None):

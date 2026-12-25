@@ -87,7 +87,9 @@ class ViewModeTest(unittest.TestCase):
             main = card.main_action()
             if main == "update" and card.open_btn is not None:
                 self.assertEqual(card.open_btn.kind, "primary", card.app["id"])   # v0.50.0：裝好的一律「開啟」最顯眼
-                self.assertEqual(card.update_btn.kind, "soft")
+                # v0.61.0：也有待收的那幾張，「更新」縮成一行字後面的小按鈕
+                self.assertEqual(card.update_btn.kind, "ghost" if card.one_block(card.v) == "receive" else "soft")
+                self.assertIsNone(card.open_btn.color)                             # 一律外觀的主色
             self.assertLessEqual(sum(1 for b in btns if b.kind == "primary"), 1, card.app["id"])
 
     def test_buttons_right_under_the_description(self):

@@ -1648,6 +1648,11 @@ class HealthDialog(_Dialog):
                            wraplength=int(480 * win.ui_scale()))
             lbl.grid(row=0, column=1, sticky="w")
             self.ok_rows.append(lbl)
+            if ok.get("copy"):                  # 畫面停頓（v0.61.0）：要不要給 Claude 由你按
+                box = tk.Frame(fr, bg=fr.cget("bg"))
+                box.grid(row=0, column=2, sticky="ne", padx=(8, 0))
+                Btn(box, win, "複製", command=lambda text=ok["copy"]: self.copy_text(text)).pack(side="left")
+                Btn(box, win, "清掉", kind="ghost", command=self.clear_stalls).pack(side="left", padx=(4, 0))
         top += len(oks)
         for i, it in enumerate(issues):
             bad = it["level"] == "bad"
@@ -1664,6 +1669,19 @@ class HealthDialog(_Dialog):
         self.receive_rows = self.show_receive_stats(top + len(issues))
         win.draw_filters()
         return issues
+
+    def copy_text(self, text):
+        try:
+            self.win.root.clipboard_clear()
+            self.win.root.clipboard_append(text)
+            self.win.show_flash("已複製：貼給 Claude 就好", force=True)
+        except tk.TclError:
+            pass
+        return text
+
+    def clear_stalls(self):
+        self.win.hub.clear_stalls()
+        self.show()
 
     def show_receive_stats(self, row):
         """收更新健康度（v0.25.0，擁有者）：每個軟體最近 10 次收更新，成功幾次、沒過的原因分類、平均花多久，沒過多的排前面。"""

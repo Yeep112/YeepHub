@@ -47,6 +47,7 @@ class Card(RoundFrame):
         self.busy = False
         self.notes_open = False
         self.owner_notes_open = False   # 待收那一版的重點（worklog）展開了嗎
+        self.tile_open = False          # 精簡排法：這一格點開看詳細了嗎（v0.61.0）
         self.cancel = None
         self.stage = None
         self.stage_pct, self.stage_text = 0, ""
@@ -113,7 +114,8 @@ class Card(RoundFrame):
                             anchor="nw", justify="left")
         self.tag_lbl.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(8, 0))
         if app.get("plain") and app.get("tagline"):          # 內行人要看的那句（支援哪些儀器、檔案）：滑鼠停著時說
-            self.tag_lbl.bind("<Enter>", lambda e: win.show_tip(self.tag_lbl, app["tagline"]))
+            # 停半秒才出現、放在這行字上面（v0.61.0）：以前滑鼠一經過就跳出來，剛好蓋住下面的「開啟」「更多」
+            self.tag_lbl.bind("<Enter>", lambda e: win.show_tip(self.tag_lbl, app["tagline"], delay=self.TIP_WAIT_MS, above=True))
             self.tag_lbl.bind("<Leave>", lambda e: win.hide_tip(self.tag_lbl))
         # 按鈕固定在說明的正下方（v0.50.0）：「開啟」是這個軟體最重要的動作，每張卡片都在同一個位置，不用捲到底找
         self.actions = Flow(self, S, hgap=8, vgap=8)
@@ -137,6 +139,8 @@ class Card(RoundFrame):
         self.pend_lbl = None
         self._fade_job = None
         self.bind("<Configure>", self._on_resize)
+        for w in (self, self.chips, self.actions):          # 精簡排法：點空白的地方也能展開、收起（名字那一列留給拖曳）
+            w.bind("<ButtonRelease-1>", self._tile_click, add="+")
         self.bind("<Enter>", lambda e: self.configure(highlightbackground=self.t["accent"]))
         self.bind("<Leave>", lambda e: self.configure(highlightbackground=self.edge()))
 
@@ -167,6 +171,8 @@ class Card(RoundFrame):
                 c.configure(image=img)
                 c.image = img
             c.lift()
+
+    TIP_WAIT_MS = 500
 
     # ---- 尺寸 ----
     FIT_SLACK = 24           # 真的寬度和欄寬差這麼多以內＝已經排到位（左右留白每一欄差幾個像素）
@@ -496,15 +502,21 @@ class Card(RoundFrame):
         self.actions.clear()
         for w in self.side.winfo_children():
             w.destroy()
-        self.update_btn = None
+        self.update_btn = self.later_btn = None
+        self.update_folded = False      # 「有新版」縮成一句話（v0.61.0）：「稍後、先不要這一版」改放在「更多」
         lst = self.win.list_mode                # 列表排法：一行一個（v0.15.0）
+        # 精簡排法（v0.61.0）：一格只有名字、狀態、按鈕，固定矮；點開（tile_open）才是完整的卡片（沒有截圖）
+        tile = self.is_tile()
         if lst:
             self.tag_lbl.grid_remove()
             self.actions.grid_remove()
             self.msg.grid_configure(pady=(0, 4))
             self.show_msg()
         else:
-            self.tag_lbl.grid()
+            if tile and v["is_installed"]:       # 裝好的軟體不用再讀一次它是什麼；還沒裝的留著
+                self.tag_lbl.grid_remove()
+            else:
+                self.tag_lbl.grid()
             self.actions.grid()
             self.msg.grid_configure(pady=(8, 0))
             self.show_msg()
@@ -513,7 +525,7 @@ class Card(RoundFrame):
         pub = v.get("published") or {}
         status = card_status(v)
         self.set_dot(dot_state(v, status))
-        compact = self.win.compact          # 精簡排法：只留名字、狀態和按鈕（軟體很多時一眼看完）
+        compact = self.win.compact and (lst or not self.tile_open)      # 精簡排法：只留名字、狀態和按鈕（軟體很多時一眼看完）
         extra = self.extra_text(v["is_installed"] and v.get("can_open", True))
         if extra != self.extra_lbl.cget("text"):
             self.extra_lbl.configure(text=extra)
@@ -529,7 +541,7 @@ class Card(RoundFrame):
                      and sources.newer(v["installed"], pub["version"])) and not v.get("just_published")
         if v["installed"]:
             self.chip(f"這台電腦 v{v['installed']}" if v["website_only"] else f"v{v['installed']}")
-        plain = not self.win.hub.owner_mode and not self.win.compact       # 一般使用者（v0.52.0）：版本號下面那塊有，標籤只寫「有新版」
+        plain = not self.win.hub.owner_mode and not compact       # 一般使用者（v0.52.0）：版本號下面那塊有，標籤只寫「有新版」
         tone, text = {"update": ("warn", "有新版" if plain else f"有新版 v{pub.get('version')}"), "latest": ("good", "最新"),
                       "missing": ("muted", "還沒裝"), "skipped": ("muted", f"已略過 v{pub.get('version')}"),
                       "paused": ("muted", f"暫停到 {_day(v.get('paused_until'))}"),
@@ -541,7 +553,7 @@ class Card(RoundFrame):
             tone, text = "info", "剛發佈・網站更新中"
         self.chip(text, tone)
         finished = self.finished()                  # 剛收完的那一分鐘（v0.58.0）
-        if finished and lst:
+        if finished and (lst or tile):
             self.chip(self.finished_text(finished), "good")
         elif has_pending(v) and not finished:
             quiet = v.get("rules_only")
@@ -558,12 +570,13 @@ class Card(RoundFrame):
             self.chip("開著", "good")
         if self.win.hub.last_offline:
             self.chip("離線", "muted")
-        if lst and not ((self.busy and not (self.bg_receiving or self.recv_note)) or self.fail):   # 列表：平常只有一行，下載、開不起來才展開
+        if (lst or tile) and not ((self.busy and not (self.bg_receiving or self.recv_note)) or self.fail):   # 列表、精簡：平常沒有下面那一塊，下載、開不起來才展開
             self.body.grid_remove()
         else:
             self.body.grid()
 
         r = 0
+        after_owner = None
         # 下載中（可以取消）
         if self.busy and self.stage:
             p = self.panel(r, "plain")
@@ -609,14 +622,6 @@ class Card(RoundFrame):
             self.label(self.body, f"{app['name']} 開著的是 v{v['running_old']}，這台電腦的檔案已經是 v{v['installed']}："
                                   f"關掉 {app['name']} 再打開才會用新的", "warn").grid(row=r, column=0, sticky="ew", pady=(0, 4))
             r += 1
-        # 位置
-        loc = self.win.hub.display_folder(v["folder"]) or ""
-        clone = (v.get("owner") or {}).get("clone")           # v0.42.0：擁有者的電腦上打開的那一份和收更新的資料夾不一樣時，兩個都寫
-        if loc and clone and os.path.normcase(os.path.abspath(clone)) != os.path.normcase(os.path.abspath(v["folder"])):
-            loc = f"打開用：{loc}\n收更新用：{self.win.hub.display_folder(clone)}"
-        # 資料夾路徑只給擁有者看（v0.52.0）：一般使用者看不懂也用不到，要打開它在「⋯ 更多」→「打開資料夾」
-        if not self.win.hub.owner_mode and v["is_installed"]:
-            loc = ""
         if compact:
             pass
         elif v["website_only"]:
@@ -629,14 +634,8 @@ class Card(RoundFrame):
                     cur += f"{app['name']} 開著的話，裡面顯示的是打開那時候的版本，重開才會換。"
             self.label(self.body, cur, "muted").grid(row=r, column=0, sticky="ew")
             r += 1
-            if loc and v["is_installed"]:
-                self.label(self.body, loc, "muted").grid(row=r, column=0, sticky="ew")
-                r += 1
         elif v["is_installed"]:
-            if loc:
-                self.label(self.body, loc + ("　·　開發資料夾" if v["dev_folder"] else ""), "muted").grid(
-                    row=90, column=0, sticky="ew", pady=(8, 0))         # 路徑放最下面（v0.50.0）：平常用不到
-                r += 1
+            # 資料夾路徑不寫在卡片上了（v0.61.0）：平常用不到，每張卡片佔兩行。在「⋯ 更多」→「打開資料夾（路徑）」
             if ahead and not compact:
                 self.label(self.body, f"這台電腦有新版 v{v['installed']}，但還沒發佈（main 上還是 v{pub.get('version')}），"
                                       "同事拿不到。", "warn").grid(row=r, column=0, sticky="ew", pady=(2, 0))
@@ -661,6 +660,22 @@ class Card(RoundFrame):
             self.label(row, f"有新版 v{pub['version']}（專注中，先不打擾）", "muted").grid(row=0, column=0, sticky="w")
             self.link(row, "現在更新", self.on_update).grid(row=0, column=1, sticky="w", padx=(8, 0))
             r += 1
+        elif status == "update" and not (self.busy and self.stage) and self.one_block(v, finished, compact) == "receive":
+            # 擁有者的電腦上也有待收的（v0.61.0）：待收那一塊照舊，這一件縮成一句話，畫在它下面。
+            # 要多大、多久直接寫出來（使用者 2026-12-13：更新前要知道）；已經下載好在等的也照樣說；「稍後、先不要這一版、暫停」在「更多」。
+            # 這版改了什麼不在這裡展開（自己發佈的版本；「更多」的版本紀錄有）
+            self.update_folded = True
+
+            def after_owner(row):
+                box = tk.Frame(self.body, bg=self.t["surface"])
+                box.grid(row=row, column=0, sticky="ew", pady=(4, 0))
+                box.columnconfigure(0, weight=1)
+                self.label(box, self.other_update_text(v), "muted").grid(row=0, column=0, sticky="ew")
+                fl = Flow(box, self.t["surface"], hgap=8, vgap=2)
+                fl.grid(row=1, column=0, sticky="ew")
+                self.update_btn = fl.add(self.flow_link(fl, "更新", self.on_update))
+                if self.busy:
+                    self.update_btn.off("正在忙：等這個動作做完")
         elif status == "update" and not (self.busy and self.stage):
             p = self.panel(r, "info")
             r += 1
@@ -722,7 +737,7 @@ class Card(RoundFrame):
                 if compact:                  # 卡片排法不放（v0.52.0）：兩個一樣的向下箭頭分不出來；「稍後」那幾個在展開的說明下面
                     self.later_btn = fl.add(Btn(fl, self.win, "▾", command=self.update_menu, tip="稍後、先不要這一版、暫停 1 週"))
                 else:
-                    fl.add(self.flow_link(fl, f"▾ {n_items} 條說明" if n_items else "▾ 看大小和時間", self.toggle_notes))
+                    fl.add(self.flow_link(fl, self.WHAT_OPEN if n_items else "▾ 看大小和時間", self.toggle_notes))
         elif status in ("skipped", "paused"):
             row = tk.Frame(self.body, bg=self.t["surface"])
             row.grid(row=r, column=0, sticky="ew", pady=(4, 0))
@@ -837,7 +852,7 @@ class Card(RoundFrame):
                 if self.busy and getattr(self, "bg_receiving", False):     # 背景收更新中（v0.13.0）
                     fl.add(self.flow_link(fl, "看進度", self.on_receive_progress))
                 elif not compact:                      # 收的時候「重點」的位置讓給「看進度」（v0.57.0）：窄的卡片才不會多一排
-                    fl.add(self.flow_link(fl, "▴ 收起" if opened else f"▾ {len(pts)} 個重點" if pts else "▾ 詳細",
+                    fl.add(self.flow_link(fl, "▴ 收起" if opened else self.WHAT_OPEN if pts else "▾ 詳細",
                                           self.toggle_owner_notes))
             elif not compact:
                 txt = "擁有者：目前沒有 Claude 準備好、還沒收的版本"          # 幾點查的在最下面那一行；寫在這裡每查一次每張都要重畫（v0.56.0）
@@ -845,16 +860,21 @@ class Card(RoundFrame):
                     txt += "\n" + (v["receive_busy"] or "上次收更新：" + v["receive_last"])
                 self.label(self.body, txt, "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
                 r += 1
+        if after_owner is not None:          # 「另外有新版」那一行，接在待收（或剛收完）那一塊下面
+            after_owner(r)
+            r += 1
         entry_notes = [f"{e['label']}：{e['note']}" for e in app.get("entries", []) if e.get("note")]
         if entry_notes and not compact and not v["is_installed"]:        # 裝好了就不用再看怎麼裝（v0.52.0）
             self.label(self.body, "\n".join(entry_notes), "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
             r += 1
         # 按鈕。每張卡片只有一顆主要按鈕（實心色）：有新版時是「更新」，「開啟」就變成外框（v0.15.0）
-        self.open_btn = None
+        self.open_btn = self.fold_btn = None
         main = self.main_action(v)
         host = self.side if lst else self.actions
         put = (lambda b: (b.pack(side="left", padx=(6, 0)), b)[1]) if lst else self.actions.add
-        if lst:
+
+        def next_btn():
+            """列表、精簡：現在最該做的那一件（更新、收更新、安裝、去網站）。精簡的「安裝」由下面那一段放。"""
             if main == "update":
                 self.update_btn = put(Btn(host, self.win, "更新", command=self.on_update, kind="soft"))
                 if self.busy:
@@ -862,11 +882,13 @@ class Card(RoundFrame):
             elif main == "receive":
                 self.receive_btn = put(Btn(host, self.win, "收更新", command=self.on_receive, kind="soft",
                                            color=self.t["owner"]))
+                if tile:
+                    self.tile_btn(self.receive_btn, "收更新中 9/9")
                 if self.busy:
                     self.receive_btn.off("正在收更新" if self.bg_receiving else "正在忙：等這個動作做完")
                 elif not v.get("can_receive"):
                     self.receive_btn.off(self.receive_reason(v))
-            elif main == "install":
+            elif main == "install" and lst:
                 b = put(Btn(host, self.win, "安裝", command=self.on_install_default, kind="primary"))
                 if not pub:
                     b.off("還沒查到已發佈的版本：先按上面的「檢查更新」")
@@ -875,13 +897,16 @@ class Card(RoundFrame):
             elif main == "website":
                 put(Btn(host, self.win, "前往網站", kind="primary",
                         command=lambda: webbrowser.open(app["published"]["website"])))
+        if lst:
+            next_btn()
         if app.get("role") != "hub" and (not lst or main in ("open", "update", "receive")):
-            # 「開啟」永遠是實心的、軟體自己的顏色（v0.50.0）：裝好的軟體，打開它才是最常做的事；
-            # 更新、收更新用淡底色。只有還沒裝時，主要的才是「安裝」
+            # 「開啟」永遠是實心的（v0.50.0）：裝好的軟體，打開它才是最常做的事；更新、收更新用淡底色。只有還沒裝時，主要的才是「安裝」。
+            # v0.61.0：一律用外觀的主色。以前用軟體自己的顏色，Inspectr（灰）看起來像不能按，一個畫面六七種顏色搶著看；
+            # 軟體的顏色留在圖示和卡片上緣那條線
             solid = main not in ("install", "website")
             if solid or lst:          # 還沒裝的不放一顆灰的「開啟」（v0.52.0）：第一次看到的人只要找「安裝」
                 self.open_btn = put(Btn(host, self.win, "▶ 開啟", command=self.on_open,
-                                    kind="primary" if solid else "secondary", color=DockTile.tone_color(self.t, app) if solid else None))
+                                    kind="primary" if solid else "secondary"))
             if self.open_btn is None:
                 pass
             elif self.opening:                 # v0.53.0：視窗要幾秒才出現；按鈕上直接寫，不會以為沒按到又按一次
@@ -894,7 +919,7 @@ class Card(RoundFrame):
             elif not v.get("can_open", True):                 # v0.41.0：打不開就先灰掉、寫原因，不要按了才說
                 self.open_btn.off(v.get("open_note") or "找不到啟動檔")
             need_copy = bool(v["is_installed"] and v.get("dev_folder") and not v.get("can_open", True))   # 開發資料夾只有原始碼：可以另外裝一份發佈版
-            if not lst and v.get("update_offer") and v["is_installed"]:
+            if not lst and not tile and v.get("update_offer") and v["is_installed"]:
                 self.actions.add(Btn(self.actions, self.win, "允許從 GitHub 更新…", command=self.on_allow_updates, kind="secondary"))
             if not lst and (not v["is_installed"] or need_copy) and not v["website_only"]:
                 b = self.actions.add(Btn(self.actions, self.win, "安裝發佈版" if need_copy else "安裝",
@@ -904,8 +929,14 @@ class Card(RoundFrame):
                     b.off("還沒查到已發佈的版本：先按上面的「檢查更新」")
                 elif self.busy:
                     b.off("正在忙：等這個動作做完")
-        if lst:
-            self.more_btn = put(Btn(host, self.win, "⋯", command=self.on_more, kind="ghost"))
+        if tile:                 # 「開啟」永遠在最前面、每一格同一個位置；再來才是現在該做的那一件
+            next_btn()
+        if lst or tile:
+            self.more_btn = put(Btn(host, self.win, "⋯", command=self.on_more, kind="ghost", tip="" if lst else "更多"))
+            if tile:
+                self.fold_btn = put(Btn(host, self.win, "▾", command=self.toggle_tile, kind="ghost", tip="看詳細（點這一格空白的地方也可以）"))
+                self.tile_btn(self.more_btn)
+                self.tile_btn(self.fold_btn)
             self.update_btn_progress()
             self.draw_band()
             self.queue_fit()
@@ -932,18 +963,71 @@ class Card(RoundFrame):
             if e.get("url"):
                 self.actions.add(Btn(self.actions, self.win, e["label"], command=lambda u=e["url"]: webbrowser.open(u)))
         self.more_btn = self.actions.add(Btn(self.actions, self.win, "⋯ 更多", command=self.on_more, kind="secondary"))
+        if self.win.compact:         # 精簡排法點開的那一格
+            self.fold_btn = self.actions.add(self.flow_link(self.actions, "▴ 收起", self.toggle_tile))
         self.update_btn_progress()
         self.draw_band()
         self.queue_fit()
+
+    WHAT_OPEN = "▾ 這版改了什麼"        # 更新的說明、待收那一版的重點：同一個說法（v0.61.0；以前一張卡片上「5 條說明」「3 個重點」兩種）
+
+    def is_tile(self):
+        """精簡排法、而且這一格沒有點開。"""
+        return bool(self.win.compact and not self.win.list_mode and not self.tile_open)
+
+    def tile_btn(self, b, longest=""):
+        """精簡那一格的按鈕：每顆一樣高；字會變長的（收更新 → 收更新中 3/4）先留好寬度。這樣收的時候旁邊的不用換行，整格不會跳。"""
+        b._pad = (b._pad[0], px(self.win, 6))
+        if longest:
+            b.min_w = b._font.measure(longest) + 2 * b._pad[0]
+        b._paint(False)
+        return b
+
+    def toggle_tile(self):
+        if not self.win.compact or self.win.list_mode:
+            return
+        self.tile_open = not self.tile_open
+        self.refresh(self.v)
+
+    def _tile_click(self, e):
+        if e.widget in (self, self.chips, self.actions) and self.v is not None:
+            self.toggle_tile()
+
+    def other_update_text(self, v):
+        """「有新版」縮成一句話時寫什麼：版本、要下載多大、大概多久；已經下載好的寫它在等什麼。"""
+        pub, staged = v.get("published") or {}, v.get("staged")
+        if staged:
+            waiting = self.app["id"] in self.win.hub.install_on_close()
+            return f"另外有新版 v{staged.get('version')} 已經下載好：" + (
+                f"你關掉 {self.app['name']} 之後會在背景自動裝好" if waiting else "下次從這裡按「開啟」時先更新再開")
+        facts = []
+        if v.get("download_size"):
+            facts.append("下載" + (" " if v.get("download_size_exact") else "約 ") + estimate.fmt_bytes(v["download_size"]))
+        lo, hi = (tuple(v.get("time") or ()) + (None, None))[:2]
+        if lo is not None:
+            facts.append(estimate.fmt_range(lo, hi))
+        return f"另外有新版 v{pub.get('version')}" + (f"（{'，'.join(facts)}）" if facts else "")
+
+    def one_block(self, v, finished=None, compact=False):
+        """有新版、又有待收（或剛收完）："receive"＝待收那一塊照舊，「有新版」縮成一行；不是兩件都有 → None（照舊）。
+        擁有者的電腦上待收的永遠先：收得了就收，收不了要看原因、複製給那個對話（第 77 條），都是要你做的事；
+        自己裝的那一份舊了比較不急。專注中、精簡、下載中照舊。"""
+        if compact or not v.get("owner") or not (has_pending(v) or finished) or card_status(v) != "update" or v["dev_folder"] \
+                or self.win.focus_active() or (self.busy and self.stage):
+            return None
+        return "receive"
 
     def main_action(self, v=None):
         """這張卡片現在的主要按鈕：update／receive／install／website／open（v0.15.0）。"""
         v = v or self.v
         app = self.app
+        row = self.win.list_mode or self.is_tile()
+        pend = bool(v.get("owner") and has_pending(v))
         if card_status(v) == "update" and not v["dev_folder"]:
-            return "update"
-        if v.get("owner") and has_pending(v):
-            return "receive" if self.win.list_mode else "open"
+            # 列表、精簡只放得下一件（v0.61.0）：有新版、又有待收而且收得了 → 先收（和卡片排法先展開哪一塊一樣）
+            return "receive" if row and pend and v.get("can_receive") else "update"
+        if pend:
+            return "receive" if row else "open"
         if not v["is_installed"]:
             if v["website_only"]:
                 return "website"
@@ -1153,7 +1237,9 @@ class Card(RoundFrame):
         m = tk.Menu(self, tearoff=0)
         for text, fn in self.update_menu_items():
             m.add_command(label=text, command=fn)
-        w = getattr(self, "later_btn", None) or self
+        w = getattr(self, "later_btn", None)
+        if w is None or not w.winfo_exists():
+            w = self
         try:
             m.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
         finally:
@@ -1433,7 +1519,13 @@ class Card(RoundFrame):
             if not v.get("website_only"):
                 items.append(("安裝到別的地方…", self.on_install_new))
         if v.get("folder") and os.path.isdir(v["folder"]):
-            items.append(("打開資料夾", lambda: open_path(v["folder"])))
+            # 路徑寫在這裡（v0.61.0，以前在每張卡片最下面佔兩行）；一般使用者照舊不寫路徑（v0.52.0），展示模式只有資料夾名稱
+            show = hub.owner_mode or not v.get("is_installed")
+            items.append((f"打開資料夾（{hub.display_folder(v['folder'])}）" if show else "打開資料夾", lambda: open_path(v["folder"])))
+            clone = (v.get("owner") or {}).get("clone")
+            if clone and hub.show_owner and os.path.isdir(clone) \
+                    and os.path.normcase(os.path.abspath(clone)) != os.path.normcase(os.path.abspath(v["folder"])):
+                items.append((f"打開收更新用的資料夾（{hub.display_folder(clone)}）", lambda: open_path(clone)))
         if v.get("rollback") and not v.get("dev_folder"):
             items.append(("還原上一版…", self.on_rollback))
         if v.get("is_installed") and not v.get("dev_folder") and not v.get("website_only") and not v.get("local"):
@@ -1441,11 +1533,15 @@ class Card(RoundFrame):
             items.append(("sub", "自動更新這個軟體：" + dict(hub.AUTO_MODES)[mode]
                           + ("（現在" + ("開" if hub.auto_update_on() else "關") + "）" if mode == "follow" else ""),
                           [(("● " if mode == k else "○ ") + text, lambda k=k: self.on_auto_mode(k)) for k, text in hub.AUTO_MODES]))
+        if getattr(self, "update_folded", False):          # 卡片上「有新版」只剩一句話（v0.61.0）：這兩個選項放這裡，「暫停更新 1 週」本來就在下面
+            ver = (v.get("published") or {}).get("version")
+            items.append((f"新版 v{ver}：稍後再提醒", self.on_later))
+            items.append((f"新版 v{ver}：先不要這一版", self.on_skip))
         if v.get("skipped"):
             items.append(("取消「先不要這一版」", self.on_unskip))
         if v.get("paused_until"):
             items.append((f"恢復更新（暫停到 {_day(v['paused_until'])}）", self.on_unpause))
-        elif not role_hub and v.get("is_installed") and not v.get("dev_folder"):
+        elif getattr(self, "update_folded", False) or (not role_hub and v.get("is_installed") and not v.get("dev_folder")):
             items.append(("暫停更新 1 週", self.on_pause))
         hidden = aid in (hub.ui_get("card_data_hidden") or [])
         if v.get("data") or hidden:

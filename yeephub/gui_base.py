@@ -114,7 +114,7 @@ GAP = 14
 MIN_CARD = 330          # 卡片最窄（欄數 = 可用寬度 ÷ 這個）
 
 
-MIN_ROW = 520           # 精簡排法一列最窄
+MIN_ROW = 320           # 精簡排法一格最窄（v0.61.0：以前 520，預設的視窗只排得下一欄，比卡片排法還長）
 
 
 MAX_COLS = 4
@@ -663,11 +663,23 @@ class Tip:
 
     def __init__(self, root, t, f):
         self.root, self.t, self.f = root, t, f
-        self.top = self.owner = self.job = None
+        self.top = self.owner = self.job = self.wait = None
         self.text = ""
 
-    def show(self, widget, text, secs=None):
+    def show(self, widget, text, secs=None, delay=0, above=False):
+        """delay（毫秒）：滑鼠只是經過就不跳出來。above：放在上面，不蓋住下面要按的東西（v0.61.0）。"""
         self.hide()
+        if delay:
+            self.owner = widget
+            try:
+                self.wait = self.root.after(int(delay), lambda: self._show(widget, text, secs, above))
+            except tk.TclError:
+                self.wait = None
+            return
+        self._show(widget, text, secs, above)
+
+    def _show(self, widget, text, secs, above):
+        self.wait = None
         try:
             top = tk.Toplevel(self.root, bg=self.t["text"])
             top.wm_overrideredirect(True)
@@ -676,6 +688,8 @@ class Tip:
             x = widget.winfo_rootx()
             y = widget.winfo_rooty() + widget.winfo_height() + 4
             top.update_idletasks()
+            if above and widget.winfo_rooty() - top.winfo_reqheight() - 4 >= 0:
+                y = widget.winfo_rooty() - top.winfo_reqheight() - 4
             sw = self.root.winfo_screenwidth()
             x = max(4, min(x, sw - top.winfo_reqwidth() - 4))
             top.wm_geometry(f"+{x}+{y}")
@@ -688,6 +702,12 @@ class Tip:
     def hide(self, widget=None):
         if widget is not None and widget is not self.owner:
             return
+        if self.wait is not None:
+            try:
+                self.root.after_cancel(self.wait)
+            except tk.TclError:
+                pass
+            self.wait = None
         if self.job is not None:
             try:
                 self.root.after_cancel(self.job)
@@ -1091,6 +1111,7 @@ class Btn(tk.Label):
         self.fg_override = None
         self._under = under
         self._img_key = None
+        self.min_w = 0              # 至少這麼寬（v0.61.0）：字會變長的按鈕先留好位置，變的時候旁邊的不用換行
         self._text = str(text)
         chip = kind.startswith("chip")
         self._font = font or (win.f.bold if kind in ("primary", "glass", "owner", "soft") else
@@ -1297,6 +1318,8 @@ class Btn(tk.Label):
         except (AttributeError, tk.TclError):
             return
         w = (text_w if words else size) + 2 * pad_x
+        if self.min_w > w:          # 字照樣置中
+            w = int(self.min_w)
         h = line * len(lines) + 2 * pad_y
         chip = self.kind.startswith("chip")
         r = min(h // 2, px(self.win, 16)) if chip else px(self.win, 9)

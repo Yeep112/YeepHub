@@ -243,13 +243,20 @@ class KeysMixin:
         q = (q or "").strip()
         if len(q) < 3 or " " in q or not self.SAMPLE_RE.match(q):
             return []
-        out = []
+        out, ready = [], []
         for b in self.hub.apps():
             if "sample" in (b.get("accepts") or []):
                 where = self.SAMPLE_WHERE.get(b["id"], "")
                 out.append({"text": f"樣品 {q}：用 {b['name']} 打開" + (f"（{where}）" if where else ""),
                             "keys": "", "hint": "樣品編號",
                             "run": lambda to=b["id"]: self.handoff(None, to, {"sample": q})})
+                card = self.cards.get(b["id"])
+                if card is not None and (card.v or {}).get("is_installed"):
+                    ready.append(b)
+        if len(ready) > 1:          # v0.61.0：一次帶到同一顆樣品（以前要一個一個按）。和上面一樣只傳編號，只給這台電腦裝了的。
+            # 放在最後一列：直接按 Enter 還是只開第一個，不會一下子開好幾個軟體
+            out.append({"text": f"樣品 {q}：全部打開（{'、'.join(b['name'] for b in ready)}）", "keys": "", "hint": "樣品編號",
+                           "run": lambda ids=[b["id"] for b in ready]: self.handoff_all(ids, {"sample": q})})
         return out
 
     def palette_deep_items(self):

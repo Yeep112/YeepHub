@@ -69,7 +69,7 @@
 
 ## Yeep Hub 自己的規則：30 條原則
 
-**完整的 99 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
+**完整的 100 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
 括號裡是那邊的編號。這裡只留「違反了會出事」的；新規則寫進 `docs/rules.md`（接著編號），夠重要才加到這裡，**這裡不超過 30 條**（v0.40.0 起，測試會數）。
 
 ### 更新、還原、連網
@@ -151,6 +151,7 @@
   三個 mixin 只 import `hub_util`、彼此不 import、不 import `hub`；類別屬性（常數）留在 `Hub`，方法裡照舊用 `self.…`（`tests/test_hub_split.py` 檢查）。
 - `procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
 - `scrub.py` 給 AI 看的文字先遮掉路徑、使用者名稱、信箱（v0.59.0）；`docs/隱私.md` 誰看得到什麼。
+- `stalls.py` 畫面停頓的紀錄（v0.61.0）：只有動作名稱和毫秒、只存在這台電腦、**不給 AI**（要給先問使用者兩次）。
 - `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
 - `localapps.py` yeep.json；`plugins.py` 外掛；`status.py` 即時數據；`portable.py` 整包搬家；`docs/integration.md` 給軟體作者看的格式說明。
 - `paint.py` 圓角、圖示、按鈕底圖、中文換行、對比（v0.50.0）；`looks.py` 動態島、圖片、漸層、裝飾；`media.py` 使用者自己的圖片；`jumplist.py` 工作列最近用過；`shortcuts.py` 舊捷徑檢查；

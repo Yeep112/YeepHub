@@ -4,6 +4,7 @@ import sys
 import unittest
 from unittest import mock
 
+from tests.helpers import until
 from tests.light import LIGHT
 
 try:
@@ -168,6 +169,8 @@ class GuiTest(unittest.TestCase):
             gui._pump(root)
             self.assertEqual(win.theme, key)
             self.assertEqual(hub.ui_get("theme"), key)
+            win.show_flash("好了", force=True)                 # 沒有新的話要說時那顆膠囊不畫（v0.61.0）：給它一句話再量
+            self.assertTrue(until(root, lambda: win.island.box() is not None))
             box = win.island.box()
             self.assertIsNotNone(box)
             self.assertGreaterEqual(box[0], 0)
@@ -289,7 +292,9 @@ class GuiTest(unittest.TestCase):
         win.refresh_cards()
         texts = [str(w.cget("text")) for w in _all(win.cards["magictool"]) if w.winfo_class() == "Label"]
         self.assertFalse(any("yeephub-demo" in t for t in texts), texts)
-        self.assertTrue(any(t.startswith("D:") or t.startswith("C:") for t in texts), texts)
+        menu = [it[0] for it in win.cards["magictool"].more_items() if it and it[0] != "sub"]      # v0.61.0：路徑在「⋯ 更多」
+        self.assertFalse(any("yeephub-demo" in t for t in menu), menu)
+        self.assertTrue(any("（D:" in t or "（C:" in t for t in menu), menu)
 
 
 def _all(w):

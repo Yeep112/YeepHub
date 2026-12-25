@@ -304,7 +304,15 @@ class HomeWindowTest(unittest.TestCase):
         self.assertEqual(calls, ["inspectr"])
 
     def test_pause_buttons(self):
-        card = self.win.cards["magpie"]
+        both = self.win.cards["magpie"]                         # 有新版又有待收（v0.61.0）：縮成一句話，選項在「稍後…」
+        self.assertEqual(both.one_block(both.v), "receive")
+        more = {it[0]: it[1] for it in both.more_items() if it and it[0] != "sub"}
+        ver = both.v["published"]["version"]
+        self.assertEqual(more[f"新版 v{ver}：稍後再提醒"], both.on_later)
+        self.assertEqual(more[f"新版 v{ver}：先不要這一版"], both.on_skip)
+        self.assertEqual(more["暫停更新 1 週"], both.on_pause)
+        card = next(c for c in self.win.cards.values()
+                    if self.gui.card_status(c.v) == "update" and not self.gui.has_pending(c.v) and not c.v["dev_folder"])
         texts = []
 
         def walk(w):
@@ -328,11 +336,11 @@ class HomeWindowTest(unittest.TestCase):
         card.toggle_notes()
         card.on_pause()
         self.gui._pump(self.root, 3)
-        self.assertEqual(self.gui.card_status(self.hub.view(self.hub.app("magpie"))), "paused")
+        self.assertEqual(self.gui.card_status(self.hub.view(card.app)), "paused")
         labels = [it[0] for it in card.more_items() if it]
         self.assertTrue(any(x.startswith("恢復更新") for x in labels))
         card.on_unpause()
-        self.assertEqual(self.gui.card_status(self.hub.view(self.hub.app("magpie"))), "update")
+        self.assertEqual(self.gui.card_status(self.hub.view(card.app)), "update")
 
     def test_versions_dialog(self):
         win = self.win

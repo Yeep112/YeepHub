@@ -68,7 +68,8 @@ class ReceivePlaceTest(unittest.TestCase):
         win._hdr_labels(False)
         ok, fix = win.ready_count()                                  # v0.31.0：數字只算收得了的，收不了的另外寫
         self.assertEqual(ok + fix, n)
-        self.assertEqual(win.recv_btn.cget("text"), f"⇩ 收更新 {ok}" + (f"（{fix} 個要修）" if fix else ""))
+        self.assertEqual(win.recv_btn.cget("text"), f"⇩ 收更新 {ok}")              # v0.61.0：只寫按下去會收幾個
+        self.assertEqual("要那個對話修" in win.recv_btn.tip, bool(fix))               # 收不了的幾個：滑鼠停著看得到
         win._hdr_labels(True)                                                # 很窄：只留符號
         self.assertEqual((win.recv_btn.cget("text"), win.check_btn.cget("text")), (f"⇩ {ok}", "⟳"))
         win._hdr_labels(False)

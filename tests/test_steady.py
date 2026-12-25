@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from yeephub import demo, estimate, status
+from tests.helpers import until
 
 try:
     import tkinter as tk
@@ -35,6 +36,9 @@ class SteadyTest(unittest.TestCase):
         self.win = gui.HubWindow(self.root, self.hub)
         self.root.geometry("1880x900+0+0")
         gui._pump(self.root, 8)
+        # 等畫面真的排好再開始量（不是等幾輪）：字比較大、電腦比較慢時，對齊同一列的那一步會晚一點才做
+        self.assertTrue(until(self.root, lambda: not self.win._even_job and not self.win._header_job
+                              and not any(c.unfilled for c in self.win.cards.values()), settle=4))
 
     def tearDown(self):
         self.win.close()

@@ -34,7 +34,9 @@ class MenuMixin:
         self._cols = None
         self.layout()
         for card in self.cards.values():
+            card.tile_open = False
             card.refresh(self.hub.view(card.app))
+        self.draw_dock()                 # 換了排法，「一個畫面放不放得下」可能不一樣（v0.61.0）
 
     def toggle_motion(self):
         on = not self.hub.ui_get("reduce_motion", False)
@@ -251,7 +253,10 @@ class MenuMixin:
         ]
 
     def on_focus_out(self, e=None):
-        if (e is not None and e.widget is not self.root) or self._closed or self._idle_job:
+        if (e is not None and e.widget is not self.root) or self._closed:
+            return
+        self._later(self.STALL_AWAY_MS, self.stalls_pause)      # 等一下再看：焦點只是到了自己的小視窗就不算離開
+        if self._idle_job:
             return
         self._idle_job = self.root.after(self.IDLE_MS, self.sleep)
 

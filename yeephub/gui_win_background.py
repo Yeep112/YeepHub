@@ -88,6 +88,7 @@ class BackgroundMixin:
                 self.root.iconify()
         except tk.TclError:
             pass
+        self.stalls.stop()                  # 藏起來了：不記畫面停頓，也不再定時醒來（v0.61.0）
         self.bg_watch()
 
     def bg_watch(self):
