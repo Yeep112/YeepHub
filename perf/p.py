@@ -23,8 +23,8 @@ def run(name,fn,secs=1.2):
     cpu=(time.process_time()-c0)*1000; p.wait(); F=[x for x in pickle.load(open(f,"rb")) if x[0]>t0]
     print(f"{tag:4} {name:18} frames {len(F):3} last change {1000*(F[-1][0]-t0) if F else 0:5.0f} ms | cpu {cpu:4.0f} longest {best*1000:4.0f} | {dict(N)}",flush=True)
     if name in ("cards max","cards restore","cards ci"):
-        for i,x in enumerate(F[:14]):
-            Image.frombytes("RGB",x[2],x[3]).resize((960,540)).save(os.path.join(here,"out",f"{tag}-{name}-{i:02}-{1000*(x[0]-t0):.0f}ms.png".replace(" ","_")))
+        SH.append((tag+" "+name,[(round(1000*(x[0]-t0)),x[2],x[3]) for x in F[:12]]))
+SH=[]
 os.makedirs(os.path.join(here,"out"),exist_ok=True)
 for mode in ("normal","compact","list"):
     win.set_view_mode(mode); idle(); m={"normal":"cards"}.get(mode,mode)
@@ -40,7 +40,14 @@ for mode in ("normal","compact","list"):
     run(m+" drag",lambda:drag(1100,900,-5),1.6); root.geometry("1100x760"); idle(); time.sleep(.6); idle()
 win.set_view_mode("normal"); idle()
 run("to compact",lambda:win.set_view_mode("compact")); run("to cards",lambda:win.set_view_mode("normal"))
-root.geometry("1700x950+0+0"); idle(); time.sleep(.5); idle()
-sh=os.path.join(here,"out",f"{tag}-final.png"); import mss
-with mss.mss() as s: g=s.grab({"left":0,"top":0,"width":1700,"height":950}); Image.frombytes("RGB",g.size,g.rgb).save(sh)
+import base64, io
+from PIL import ImageDraw
+W,H=380,214
+im=Image.new("RGB",(W*6,sum(H*(1+(len(f)-1)//6) for _n,f in SH if f)),"white"); y=0; dr=ImageDraw.Draw(im)
+for n,f in SH:
+    for i,(ms,size,rgb) in enumerate(f):
+        im.paste(Image.frombytes("RGB",size,rgb).resize((W,H)),(i%6*W,y+i//6*H)); dr.text((i%6*W+4,y+i//6*H+H-14),f"{n} {ms}ms",fill="red")
+    y+=H*(1+(len(f)-1)//6) if f else 0
+b=io.BytesIO(); im.save(b,"JPEG",quality=55); t=base64.b64encode(b.getvalue()).decode()
+for i in range(0,len(t),4000): print("IMG"+tag+":"+t[i:i+4000])
 win.close(); root.destroy(); demo.cleanup(d)

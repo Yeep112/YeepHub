@@ -36,11 +36,14 @@ class MenuMixin:
     def _switch_view(self):
         self._hdr_labels()
         self._cols = None
-        self.layout()
-        for card in self.cards.values():
+        old = list(self.cards.values())
+        for card in old:
             card.tile_open = False
             card.act_h = 0
-            card.refresh(self.hub.view(card.app))
+        self.layout()
+        for card in self.cards.values():
+            if card in old:             # 分組換了、剛剛才新做的不用再畫一次（v0.62.0）
+                card.refresh(self.hub.view(card.app))
         self.draw_dock()                 # 換了排法，「一個畫面放不放得下」可能不一樣（v0.61.0）
 
     def toggle_motion(self):
