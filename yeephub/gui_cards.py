@@ -496,6 +496,7 @@ class Card(RoundFrame):
         self.v, self.unfilled = v, False
         app = self.app
         self.measure_pend()
+        self.measure_actions()
         for w in self.body.winfo_children():
             w.destroy()
         self.chips.clear()
@@ -554,10 +555,12 @@ class Card(RoundFrame):
         self.chip(text, tone)
         finished = self.finished()                  # 剛收完的那一分鐘（v0.58.0）
         if finished and (lst or tile):
-            self.chip(self.finished_text(finished), "good")
+            self.chip(self.finished_text(finished, chip=True), "good")
         elif has_pending(v) and not finished:
             quiet = v.get("rules_only")
             self.chip(f"待收 v{v['pending']['version']}" + ("・可以晚點收" if quiet else ""), "muted" if quiet else "owner")
+        # 精簡的一格剛收完（v0.61.0）：「收更新」那顆不見了，按鈕可能從兩排變一排；那一分鐘照原本的高度撐著，整列才不會變矮
+        self.rowconfigure(3, minsize=self.act_h + 12 if tile and finished and self.act_h > 1 else 0)
         if v.get("new_app"):
             self.chip("新加入", "good")
         if v.get("queued"):
@@ -851,6 +854,10 @@ class Card(RoundFrame):
                     self.receive_log_btn = fl.add(Btn(fl, self.win, "看紀錄", command=self.on_receive_log))
                 if self.busy and getattr(self, "bg_receiving", False):     # 背景收更新中（v0.13.0）
                     fl.add(self.flow_link(fl, "看進度", self.on_receive_progress))
+                    if self.pend_h > 1 and not compact:
+                        # 收的時候這一塊不比剛剛矮（v0.61.0）：平常那一排在窄的卡片、放大的螢幕會排成兩排，收的時候只要一排，
+                        # 不撐著的話一按收更新，下面的卡片全部往上跳
+                        tk.Frame(p, bg=p.cget("bg"), width=1, height=max(1, self.pend_h - 22)).grid(row=0, column=1, rowspan=rr + 1)
                 elif not compact:                      # 收的時候「重點」的位置讓給「看進度」（v0.57.0）：窄的卡片才不會多一排
                     fl.add(self.flow_link(fl, "▴ 收起" if opened else self.WHAT_OPEN if pts else "▾ 詳細",
                                           self.toggle_owner_notes))
@@ -884,6 +891,10 @@ class Card(RoundFrame):
                                            color=self.t["owner"]))
                 if tile:
                     self.tile_btn(self.receive_btn, "收更新中 9/9")
+                else:
+                    # 列表（v0.61.0）：這顆收的時候不變寬也不變窄（進度寫成比較短的「收 3/4」），那一列才不會多一排；
+                    # 不能像精簡那樣先留寬：最窄的視窗、150% 會把旁邊的「開啟」擠到被切掉
+                    self.receive_btn.min_w = self.receive_btn._font.measure("收更新") + 2 * self.receive_btn._pad[0]
                 if self.busy:
                     self.receive_btn.off("正在收更新" if self.bg_receiving else "正在忙：等這個動作做完")
                 elif not v.get("can_receive"):
@@ -969,7 +980,9 @@ class Card(RoundFrame):
         self.draw_band()
         self.queue_fit()
 
-    WHAT_OPEN = "▾ 這版改了什麼"        # 更新的說明、待收那一版的重點：同一個說法（v0.61.0；以前一張卡片上「5 條說明」「3 個重點」兩種）
+    # 更新的說明、待收那一版的重點：同一個說法（v0.61.0；以前一個叫「N 條說明」、一個叫「N 個重點」）。
+    # 不要比「▾ 3 個重點」長：這一排在窄的卡片、放大的螢幕要和收更新時的「看進度」佔一樣多排，不然一按收更新卡片就變矮
+    WHAT_OPEN = "▾ 改了什麼"
 
     def is_tile(self):
         """精簡排法、而且這一格沒有點開。"""
@@ -1106,6 +1119,18 @@ class Card(RoundFrame):
     pend_panel = None
     pend_h = 0
 
+    act_h = 0
+
+    def measure_actions(self):
+        """記著按鈕那一排畫在畫面上時多高（精簡的一格剛收完時用，見 _refresh）。"""
+        try:
+            h = self.actions.winfo_height() if self.actions.winfo_ismapped() else 0
+        except tk.TclError:
+            return self.act_h
+        if h > 1:
+            self.act_h = h
+        return self.act_h
+
     def measure_pend(self):
         """記著「待收」那一塊畫在畫面上時多高：重畫之後量到的是 1，收完時就不知道原本多高。"""
         try:
@@ -1124,12 +1149,16 @@ class Card(RoundFrame):
             return None
         return d
 
-    def finished_text(self, d):
-        """放得下就寫花了多久，放不下只寫收完了，不要變兩行。"""
+    def finished_text(self, d, chip=False):
+        """放得下就寫花了多久，放不下只寫收完了，不要變兩行。
+        列表、精簡的那顆標籤（v0.61.0）：和它換掉的「待收 v…」一樣寬（綠色的「已收 v…」），不然放大的螢幕上
+        標籤那一排多 200 px，會被擠到名字下面一行、整列變高。"""
+        if chip:
+            return f"已收 v{d['version']}"
         base = f"✓ v{d['version']} 收更新完成"
         text = f"{base}　花了 {estimate.fmt_seconds(d['secs'])}"
         room = self.win.card_width() - 2 * PAD - px(self.win, 40)
-        return text if not self.win.list_mode and self.f.bold.measure(text) <= room else base
+        return text if self.f.bold.measure(text) <= room else base
 
     def draw_finished(self, row, d):
         p = self.panel(row, "owner")
@@ -1167,7 +1196,11 @@ class Card(RoundFrame):
             self.open_btn.set_progress(None)
         if self.busy and self.bg_receiving and self.receive_btn is not None:
             step = self.recv_step()
-            self.receive_btn.set_progress(self.recv_pct() or 3, f"收更新中 {step[0]}/{step[1]}" if step else "收更新中…")
+            if self.win.list_mode:              # 列表的那顆寬度不變：字不能比「收更新」長
+                text = f"收 {step[0]}/{step[1]}" if step else "收更新"
+            else:
+                text = f"收更新中 {step[0]}/{step[1]}" if step else "收更新中…"
+            self.receive_btn.set_progress(self.recv_pct() or 3, text)
 
     def fade_in(self, steps=6, ms=40):
         """新出現的卡片：外框從主題色淡回平常的顏色（Tk 沒有半透明，只能做到這樣；v0.15.0）。「減少動畫」、休眠、專注時不跑。"""

@@ -24,6 +24,7 @@ class _Win(unittest.TestCase):
         self.gui = gui
         self.hub, self.d = demo.make(owner_mode=self.OWNER)
         self.addCleanup(demo.cleanup, self.d)
+        self.addCleanup(gui.tk_scaling, gui.tk_scaling(96 / 72))      # 一律在 100% 量（這裡寫的像素是 100% 的）；用完設回去
         self.root = tk.Tk()
         self.root.geometry(self.SIZE + "+0+0")
         self.win = gui.HubWindow(self.root, self.hub)
@@ -37,6 +38,12 @@ class _Win(unittest.TestCase):
             self.root.destroy()
         except tk.TclError:
             pass
+
+    def roomy(self):
+        """視窗真的開到要的大小了嗎。雲端的 Windows、Mac 螢幕小，開不到 1100 寬：
+        那裡只測不看像素的部分，「1100 寬排三欄、一個畫面看完」由 Linux（雲端和 Claude 這邊）測。"""
+        self.root.update_idletasks()
+        return self.root.winfo_width() >= 1100 and self.root.winfo_height() >= 760 and self.win.ui_scale() == 1.0
 
     def settle(self):
         self.gui._pump(self.root, 6)
@@ -62,15 +69,18 @@ class TileTest(_Win):
         win = self.win
         cards_h = win.scroll.inner.winfo_reqheight()
         self.compact()
-        self.assertEqual(win.columns(), 3)
+        self.assertEqual(self.gui.columns_for(1100 - 2 * self.gui.PAD, True), 3)       # 預設的視窗寬度、100%：三欄
         self.assertEqual(self.gui.columns_for(1100 - 2 * self.gui.PAD, True), self.gui.columns_for(1100 - 2 * self.gui.PAD, False))
+        cols = win.columns()
+        if self.roomy():
+            self.assertEqual(cols, 3)
         rows = {}
         for c in win.cards.values():
             rows.setdefault(c.winfo_rooty(), set()).add(c.winfo_height())
-        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(rows), -(-len(win.cards) // cols))
         self.assertFalse([h for h in rows.values() if len(h) != 1], rows)              # 同一列一樣高
         self.assertLess(win.scroll.inner.winfo_reqheight(), cards_h / 2)
-        if max(max(h) for h in rows.values()) <= win.ROW_FIT["compact"] - self.gui.GAP:     # 字特別寬的電腦（雲端 Linux）按鈕會換行，那就不比
+        if self.roomy() and max(max(h) for h in rows.values()) <= win.ROW_FIT["compact"] - self.gui.GAP:     # 字特別寬的電腦按鈕會換行，那就不比
             bottom = max(c.winfo_rooty() + c.winfo_height() for c in win.cards.values())
             self.assertLessEqual(bottom, win.scroll.winfo_rooty() + win.scroll.winfo_height())     # 不用捲就看得到全部
         self.assertFalse([s for s in win.sections.values() if s["head"].winfo_ismapped()])    # 不分組：沒有分組標題
@@ -130,6 +140,12 @@ class TileTest(_Win):
         self.assertFalse(win.all_fit())                                                # 卡片排法：要捲，「今天」留著
         self.assertTrue(win.dock.winfo_ismapped() and win.shelf_tiles)
         self.compact()
+        if not self.roomy():                                                           # 螢幕小、視窗開不大：一列當成很矮，後面照樣測
+            p = mock.patch.dict(win.ROW_FIT, {"compact": 20})
+            p.start()
+            self.addCleanup(p.stop)
+            win.draw_dock()
+            self.settle()
         self.assertTrue(win.all_fit())
         self.assertEqual(win.dock_rows(), [])
         self.assertFalse(win.dock.winfo_ismapped())
@@ -252,24 +268,29 @@ class HeaderTest(_Win):
         self.assertTrue(win.island.quiet() and win.island.hidden)                     # 寬的視窗：那顆膠囊不畫
         self.assertFalse(win.header.find_withtag("island"))
         self.assertGreater(win.search_box.winfo_width(), win.header.winfo_width() - 80)      # 搜尋框用整排
-        win.show_flash("好了", force=True)                                              # 有話要說：出現
-        self.assertTrue(until(self.root, lambda: not win.island.hidden))
+        tall, first = int(win.header.cget("height")), min(c.winfo_rooty() for c in win.cards.values())
+        win.show_flash("下載 Magic Tool 中，還要一下子；這句話故意寫得很長很長很長很長很長", force=True)      # 有話要說：出現，在搜尋框右邊
+        self.assertTrue(until(self.root, lambda: not win.island.hidden
+                              and win.search_box.winfo_width() < win.header.winfo_width() - 120))
         self.assertTrue(win.header.find_withtag("island"))
-        self.assertLess(win.search_box.winfo_width(), win.header.winfo_width() - 120)
+        self.gui._pump(self.root, 4)
+        self.assertEqual(int(win.header.cget("height")), tall)                        # 再長的話標題列也不變高
+        self.assertEqual(min(c.winfo_rooty() for c in win.cards.values()), first)     # 下面的卡片一格都不動
 
-    def test_narrow_window_too(self):
-        """最窄的視窗：平常一樣不畫；短的一句話（「好了」）和搜尋框同一排，標題列不變高、下面不會跳。"""
+    def test_narrow_window_keeps_its_line(self):
+        """窄的視窗那顆膠囊自己佔一列：照舊畫。要是藏起來，一有事情要說整頁就會往下跳。"""
         win = self.win
         self.root.geometry("560x700+0+0")
         self.assertTrue(until(self.root, lambda: self.root.winfo_width() == 560))
         win.settle()
         self.gui._pump(self.root, 8)
-        self.assertTrue(win.island.quiet() and win.island.hidden)
-        tall = int(win.header.cget("height"))
-        win.show_flash("好了", force=True)
-        self.assertTrue(until(self.root, lambda: not win.island.hidden))
-        self.gui._pump(self.root, 6)
-        self.assertEqual(int(win.header.cget("height")), tall)
+        self.assertTrue(until(self.root, lambda: not win._header_job))
+        self.assertTrue(win.island.quiet())
+        self.assertFalse(win.island.hidden)
+        self.assertTrue(win.header.find_withtag("island"))
+        search_y = win.search_box.winfo_rooty()
+        self.assertGreater(search_y, win.island.box()[3] + win.header.winfo_rooty() - 4)      # 膠囊在上面、搜尋框在下面，和以前一樣
+        # （窄的視窗標題列多高本來就跟著那句話的長短變，這一版沒有動它；記在 worklog「還沒做完」）
 
     def test_nothing_to_do_is_still_said(self):
         view = self.hub.view

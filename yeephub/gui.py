@@ -696,9 +696,13 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         room = min(int(full * 0.52), self.island.natural_w())
         self.island.room = None
         self.island.hidden = False
-        if self.island.quiet():
-            self.island.hide()                  # 沒有新的話要說（v0.61.0）：不畫，搜尋框用整排
+        # 沒有新的話要說（v0.61.0）：不畫，搜尋框用整排。只在「不管之後要說什麼，膠囊都放得進搜尋框右邊」的寬度這樣做
+        # （看的是視窗寬度，不是現在那句話多長）；窄的視窗膠囊自己佔一列，藏起來的話一有事整頁會往下跳，所以照舊畫。
+        beside = full * 0.48 - 12 >= int(300 * self.ui_scale())
+        if self.island.quiet() and beside:
+            self.island.hide()
             sw, y_search = full, y_text
+            y_text = y_search + max(0, self.island.height() - sh)       # 高度照留：出現的時候標題列不會變高
         elif full - room - 12 >= int(300 * self.ui_scale()) and not self.island.expanded:
             self.island.align, self.island.room = "right", room
             self.island.place(w - x0, y_text + max(0, (sh - self.island.height()) // 2), int(full * 0.52))
@@ -784,8 +788,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         views = [self.hub.view(a) for a in self.hub.apps()]
         n_up = sum(1 for v in views if card_status(v) == "update")
         n_recv = sum(1 for v in views if wants_receive(v)) if self.hub.show_owner else 0
-        # v0.61.0：有新版、等你收的數字下面的篩選標籤就有，不再寫第二次（"quiet"：不畫這顆膠囊，搜尋框用整排）。
-        # 都是最新、沒有等你收的時候才說；下載、收更新、剛做完的事照舊會出現
+        # v0.61.0：有新版、等你收的數字下面的篩選標籤就有，不再寫第二次（"quiet"：視窗夠寬時不畫這顆膠囊，搜尋框用整排；
+        # 窄的視窗照舊畫，見 _draw_header）。都是最新、沒有等你收的時候才說；下載、收更新、剛做完的事照舊會出現
         return [("quiet" if n_up and (n_recv or not self.hub.show_owner) else "update" if n_up else "ok", self.summary(), None)]
 
     def island_changed(self):
@@ -2145,8 +2149,34 @@ def screen_scale():
     return min((1.0, 1.25, 1.5), key=lambda s: abs(s - dpi / 96))
 
 
+def tk_scaling(value=None):
+    """Tk 的螢幕縮放（點 → 像素；100% 是 96/72）。給 value 就改掉、回傳原本的。
+    這個值整個行程共用：改了以後開的每個視窗都跟著變，所以排版自我測試、放大螢幕的測試用完要設回去。"""
+    try:
+        r = tk.Tk()
+    except tk.TclError:
+        return None
+    try:
+        r.withdraw()
+        old = float(r.tk.call("tk", "scaling"))
+        if value:
+            r.tk.call("tk", "scaling", value)
+        return old
+    finally:
+        r.destroy()
+
+
 def selftest(shot_dir=None, scales=(1.0, 1.25, 1.5), many=40, light=False):
     """排版自我測試。light（v0.51.0）：使用者電腦收更新時只測這台螢幕的縮放、一種大小；全部的組合由雲端測。"""
+    keep = tk_scaling()
+    try:
+        return selftest_run(shot_dir, scales, many, light)
+    finally:
+        # v0.61.0：以前測完留在最後測的那個縮放，同一次跑、排在後面的測試全都變成 125% 或 100%（和這台螢幕真的縮放不一樣）
+        tk_scaling(keep)
+
+
+def selftest_run(shot_dir, scales, many, light):
     from . import demo
     problems = []
     sizes, many_scales, many_kinds, many_sizes = SIZES, (1.0, 1.5), (False, True, "list"), ((560, 420), (1366, 768), (1920, 1040))

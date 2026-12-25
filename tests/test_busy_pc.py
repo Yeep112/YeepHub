@@ -44,11 +44,15 @@ class RunnerProcessTest(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")
 class ReceiveStartTest(unittest.TestCase):
+    SCALE = None                # 螢幕縮放：下面 125%、150% 各再跑一次同樣的測試
+
     def setUp(self):
         from yeephub import gui
         self.gui = gui
         self.hub, d = demo.make(owner_mode=True)
         self.addCleanup(demo.cleanup, d)
+        if self.SCALE:           # Tk 的縮放整個行程共用：這個測試跑完要設回去
+            self.addCleanup(gui.tk_scaling, gui.tk_scaling(self.SCALE * 96 / 72))
         self.root = tk.Tk()
         self.win = gui.HubWindow(self.root, self.hub)
         self.root.geometry("1250x900+0+0")     # 卡片夠寬：沒有向量字型的雲端 Linux 字特別寬，不要剛好換行
@@ -107,7 +111,8 @@ class ReceiveStartTest(unittest.TestCase):
                 self.win.q.put(("recvline", self.card, "......... 緊接著一堆測試的點點"))      # 併在一起畫：不能漏掉第幾步
                 self.assertTrue(until(self.root, lambda: self.card.recv_line.startswith("....")))
                 self.assertEqual(self.card.recv_step(), (3, 4))
-                self.assertIn("收更新中 3/4", self.card.receive_btn._text)
+                # 列表的那顆收的時候寬度不變，字寫短一點（v0.61.0）
+                self.assertIn("收 3/4" if view == "list" else "收更新中 3/4", self.card.receive_btn._text)
                 self.assertEqual(self.spots(), before)
 
     def gone_after_receive(self):
@@ -149,15 +154,23 @@ class ReceiveStartTest(unittest.TestCase):
 
     def test_finished_in_list_and_when_a_newer_one_waits(self):
         self.gone_after_receive()
-        self.win.set_view_mode("list")
-        self.card = self.win.cards[self.aid]
-        before = self.spots()
-        self.win.start_receive(self.card)
-        self.assertTrue(until(self.root, lambda: self.got))
-        self.go = True
-        self.assertTrue(until(self.root, lambda: self.aid in self.win.recv_done and not self.card.busy))
-        self.assertEqual(self.spots(), before)
-        self.assertTrue(any("收更新完成" in t for t in self.labels()))
+        for view in ("list", "compact"):                                               # 精簡的一格一格也一樣（v0.61.0）
+            with self.subTest(view):
+                self.go = None
+                self.win.clear_finished(self.aid)
+                self.got.clear()
+                self.win.set_view_mode(view)
+                self.card = self.win.cards[self.aid]
+                before = self.spots()
+                self.win.start_receive(self.card)
+                self.assertTrue(until(self.root, lambda: self.got))
+                self.assertEqual(self.spots(), before)
+                self.go = True
+                self.assertTrue(until(self.root, lambda: self.aid in self.win.recv_done and not self.card.busy))
+                self.assertEqual(self.spots(), before)
+                # 那顆標籤和它換掉的「待收 v…」一樣寬（「已收 v…」）：標籤那一排不會被擠到名字下面一行
+                self.assertEqual(len([t for t in self.labels() if t.startswith("已收 v")]), 1, self.labels())
+                self.assertFalse(any("收更新完成" in t for t in self.labels()))
         self.go = None                                                                 # 又有一版在等，版本不一樣：直接看新的
         self.win.recv_done[self.aid]["version"] = "0.0.1"
         self.card.refresh(self.hub.view(self.card.app))
@@ -234,6 +247,17 @@ class ReceiveStartTest(unittest.TestCase):
             self.assertEqual(self.win._before_receive(["tallomi"]), (True, False))
             ask.assert_not_called()
             self.assertEqual(self.win._before_receive(["magictool"]), (True, True))
+
+
+
+class Scaled125Test(ReceiveStartTest):
+    """放大到 125% 的螢幕（v0.61.0）：收更新開始、收完，一樣一張卡片都不動。
+    以前只在 100% 測：字放大以後按鈕那一排比較容易換行，125%、150% 各有一種情況會跳（列表裡剛收完、列表裡開始收）。"""
+    SCALE = 1.25
+
+
+class Scaled150Test(ReceiveStartTest):
+    SCALE = 1.5
 
 
 if __name__ == "__main__":
