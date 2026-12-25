@@ -1721,6 +1721,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def close(self):
         self._closed = True
+        if self._hold is not None:
+            self._hold.lift()
         self.stalls.stop()
         self.ai_stop()
         if self.hotkey is not None:
@@ -1897,8 +1899,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def refresh_cards(self, changed_only=False):
         """重畫卡片：畫出來會一樣的就不重畫（v0.56.0 起一律這樣，使用者 2026-12-24「頁面刷新的時候會卡頓」；
         以前按「檢查更新」時每張都拆掉重做）。會影響卡片的東西都要放進 card_sig。changed_only 留著給舊的呼叫。"""
-        with self.still(), self.hub.same_moment():
-            self._refresh_cards()
+        with self.hub.same_moment():
+            # 只改幾個字的直接改；有卡片要整張重做才「排好再畫」（那要把整頁重畫一次）
+            again = any(c.needs_redraw(self.hub.view(c.app)) for c in self.cards.values())
+            with self.still() if again else contextlib.nullcontext():
+                self._refresh_cards()
         self.watch_receiving()
         self.schedule_publish_recheck()
 

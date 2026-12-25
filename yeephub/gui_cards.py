@@ -459,10 +459,16 @@ class Card(RoundFrame):
         self._refresh(v)
         self._sig = self.win.card_sig(self, v)
 
+    def needs_redraw(self, v):
+        """要整張重做嗎（不是改幾個字就好）。"""
+        if self.unfilled:
+            return True
+        sig = self.win.card_sig(self, v)
+        return sig is None or sig != self._sig
+
     def refresh_if_changed(self, v):
         """畫出來會一樣就不重畫（v0.56.0），只把「開啟」按鈕換成現在的樣子。回傳有沒有重畫。"""
-        sig = self.win.card_sig(self, v)
-        if self.unfilled or sig is None or sig != self._sig:
+        if self.needs_redraw(v):
             self.refresh(v)
             return True
         self.v = v
