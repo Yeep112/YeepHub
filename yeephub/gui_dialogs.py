@@ -32,6 +32,7 @@ __all__ = [
     "BatchSummaryDialog",
     "ActivityDialog",
     "HealthDialog",
+    "StallShareDialog",
     "PluginsDialog",
     "MiniBar",
 ]
@@ -1602,6 +1603,106 @@ class ActivityDialog(_Dialog):
         return len(evs)
 
 
+class StallShareDialog(_Dialog):
+    """要不要讓 Claude 讀「畫面停頓」（v0.63.0）：怎麼開、給什麼、不給什麼、什麼時候關，都在這一頁。預設關，只有這裡的開關能開。"""
+
+    def __init__(self, win):
+        super().__init__(win, "讓 Claude 讀畫面停頓", "620x640", attr="stall_dlg")
+        self._tick_job = None
+        self.foot.add(Btn(self.foot, win, "複製（不開也可以，自己貼給 Claude）", command=self.copy))
+        self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
+        self.show()
+
+    GIVES = "給：動作名稱（例如「畫面重排」）、停了幾次、最久幾毫秒、Yeep Hub 的版本。"
+    NEVER = "不給：什麼時候、在用哪個軟體、檔案和資料夾、卡片上的內容、帳本、日誌。"
+    WHO = "開著的時候，每一個連到這台 Yeep Hub 的 Claude 對話都讀得到，不只一個。"
+    KEEPS = "關掉只擋之後的：已經讀走的會留在那個對話裡，收不回來。"
+
+    def show(self):
+        win, t, f, hub = self.win, self.t, self.f, self.win.hub
+        until, ai = hub.stall_share_until(), win.ai is not None
+        self.clear()
+        self.sub.configure(text="Yeep Hub 卡的時候，讓 Claude 自己看是哪個動作慢。平常關著就好；要不要開由你決定。")
+        fr = self.row_frame(0, t["warn_bg"] if until else t["surface2"])
+        self.state = Para(fr, text=f"開著：{_when(until)} 自動關" if until else "關著：Claude 讀不到", font=f.h3,
+                          fg=t["text"], bg=fr.cget("bg"), anchor="w")
+        self.state.grid(row=0, column=1, sticky="w")
+        note = "開了 24 小時後自動關，也可以隨時提早關。"
+        if until:
+            note = f"Claude 讀過 {hub.stall_read[1]} 次，最後一次 {_when(hub.stall_read[0])}。" if hub.stall_read else "Claude 還沒有讀過。"
+        Para(fr, text=note, font=f.small, fg=t["muted"], bg=fr.cget("bg"), anchor="w", justify="left").grid(row=1, column=1, sticky="w")
+        self.switch = Switch(fr, win, bool(until), command=self.turn, bg=fr.cget("bg"))
+        self.switch.grid(row=0, column=2, rowspan=2, sticky="e", padx=(10, 0))
+
+        # 會給什麼放在開關正下面：要按之前一定看得到，不用捲
+        self.head(1, "開之前先知道")
+        fr = self.row_frame(2, t["surface2"])
+        for i, text in enumerate((self.GIVES, self.NEVER, self.WHO, self.KEEPS)):
+            Para(fr, text="・", font=f.body, fg=t["muted"], bg=fr.cget("bg"), width=2).grid(row=i, column=0, sticky="n", pady=2)
+            Para(fr, text=text, font=f.body, fg=t["text"], bg=fr.cget("bg"), anchor="w", justify="left").grid(
+                row=i, column=1, sticky="w", pady=2)
+        self.head(3, "怎麼用")
+        steps = [("打開 AI 連線", "已經開著。" if ai else "Claude 要先連得到 Yeep Hub。第一次用要在那裡選「加進 Claude Desktop」，做一次就好。",
+                  None if ai else ("打開 AI 連線…", win.on_ai), ai),
+                 ("把最上面的開關打開", "已經開著。" if until else "在這一頁最上面的右邊。", None, bool(until)),
+                 ("照平常用，等它卡幾次", "Yeep Hub 在最前面才會記；停超過 0.1 秒才算。", None, bool(hub.stall_stats())),
+                 ("跟 Claude 說一句話", "「看一下 Yeep Hub 的畫面停頓紀錄，找出哪裡慢」", None, bool(until and hub.stall_read)),
+                 ("看完就關", "按同一個開關；忘了也沒關係，24 小時後自動關。", None, False)]
+        self.steps = []
+        for i, (title, text, btn, done) in enumerate(steps):
+            fr = self.row_frame(4 + i, t["surface2"])
+            Para(fr, text="✓" if done else str(i + 1), font=f.h3, fg=t["good"] if done else t["accent"], bg=fr.cget("bg"), width=2).grid(
+                row=0, column=0, rowspan=2, sticky="n")
+            Para(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(row=0, column=1, sticky="w")
+            Para(fr, text=text, font=f.body, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left").grid(row=1, column=1, sticky="w")
+            if btn:
+                Btn(fr, win, btn[0], command=btn[1]).grid(row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
+            self.steps.append(done)
+        self._again()
+
+    def head(self, row, text):
+        Para(self.inner, text=text, font=self.f.bold, fg=self.t["text"], bg=self.t["surface"], anchor="w").grid(
+            row=row, column=0, sticky="w", padx=8, pady=(12, 2))
+
+    def _again(self):
+        """開著這個視窗時每 5 秒看一次有沒有變（AI 連線開了、Claude 讀了、時間到了）；沒變就不重畫。"""
+        self._seen = self._now()
+        if self._tick_job is None:
+            self._tick_job = self.top.after(5000, self._tick)
+
+    def _now(self):
+        hub = self.win.hub
+        return hub.stall_share_until(), self.win.ai is not None, hub.stall_read, bool(hub.stall_stats())
+
+    def _tick(self):
+        self._tick_job = None
+        if self._now() != self._seen:
+            self.show()
+        else:
+            self._again()
+
+    def turn(self, on=None):
+        on = bool(self.win.set_stall_share(on))
+        self.top.after_idle(self.show)
+        return on
+
+    def copy(self):
+        text = self.win.hub.stall_text()
+        if not text:
+            self.win.show_flash("這一版還沒有記到畫面停頓", force=True)
+            return ""
+        return HealthDialog.copy_text(self, text)
+
+    def close(self):
+        if self._tick_job is not None:
+            try:
+                self.top.after_cancel(self._tick_job)
+            except tk.TclError:
+                pass
+            self._tick_job = None
+        super().close()
+
+
 class HealthDialog(_Dialog):
     """體檢（v0.7.0）：每個軟體現在有沒有要注意的地方（資料夾不見、找不到啟動檔、上次沒開起來、磁碟快滿…），旁邊直接給修的按鈕。"""
 
@@ -1610,6 +1711,7 @@ class HealthDialog(_Dialog):
         self.foot.add(Btn(self.foot, win, "重新檢查", command=self.show, kind="primary"))
         self.fix_btn = self.foot.add(Btn(self.foot, win, "能自動修的一次修好", command=self.fix_all))
         self.foot.add(Btn(self.foot, win, "整理空間", command=win.do_housekeep))
+        self.foot.add(Btn(self.foot, win, "讓 Claude 讀畫面停頓…", command=win.open_stall_share))
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
         self.show()
 

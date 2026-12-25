@@ -69,7 +69,7 @@
 
 ## Yeep Hub 自己的規則：30 條原則
 
-**完整的 101 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
+**完整的 102 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
 括號裡是那邊的編號。這裡只留「違反了會出事」的；新規則寫進 `docs/rules.md`（接著編號），夠重要才加到這裡，**這裡不超過 30 條**（v0.40.0 起，測試會數）。
 
 ### 更新、還原、連網
@@ -152,7 +152,7 @@
   三個 mixin 只 import `hub_util`、彼此不 import、不 import `hub`；類別屬性（常數）留在 `Hub`，方法裡照舊用 `self.…`（`tests/test_hub_split.py` 檢查）。
 - `procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
 - `scrub.py` 給 AI 看的文字先遮掉路徑、使用者名稱、信箱（v0.59.0）；`docs/隱私.md` 誰看得到什麼。
-- `stalls.py` 畫面停頓的紀錄（v0.61.0）：只有動作名稱和毫秒、只存在這台電腦、**不給 AI**（要給先問使用者兩次）。
+- `stalls.py` 畫面停頓的紀錄（v0.61.0）：只有動作名稱和毫秒、只存在這台電腦；預設**不給 AI**，使用者自己開才給、24 小時自動關（v0.63.0）。多給一種資料要先問兩次。
 - `stillpaint.py` 重排時先不畫、蓋著剛剛的畫面，排好才換過去（v0.62.0，只有 Windows 有作用；`HubWindow.still()`）。
 - `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
 - `localapps.py` yeep.json；`plugins.py` 外掛；`status.py` 即時數據；`portable.py` 整包搬家；`docs/integration.md` 給軟體作者看的格式說明。

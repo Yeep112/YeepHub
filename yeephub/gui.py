@@ -117,7 +117,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.dpi_finder = window_dpi
         self._receive_chain = False
         self.sleeping = False
-        self.minibar = self.plugins_dlg = self.activity_dlg = self.health_dlg = None
+        self.minibar = self.plugins_dlg = self.activity_dlg = self.health_dlg = self.stall_dlg = None
         self.check_dlg = None                      # 收更新前檢查（v0.9.1）
         self.summary_dlg = None                    # 一個一個收的總結（v0.10.0）
         self.on_quit = None                        # 真的結束時（main 停掉「只開一個」的伺服器）
@@ -157,7 +157,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     # ---- 建畫面（換主題時整個重建） ----
     DIALOGS = ("palette", "versions_dlg", "settings_dlg", "looks_dlg", "welcome_dlg", "rollback_dlg", "plugins_dlg", "activity_dlg",
-               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg")
+               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg", "stall_dlg")
 
     def build(self, first_screen=False):
         """整個畫面重建。first_screen（v0.53.0，換外觀、換排法用）：先畫看得到的卡片，其他的一次幾張接著畫，不用等全部好。"""
@@ -1174,6 +1174,20 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             saved[key] = geo
             self.hub.ui_set("dlg_geo", saved)
 
+    def open_stall_share(self):
+        """讓 Claude 讀「畫面停頓」：怎麼開、給什麼（v0.63.0）。"""
+        if self.stall_dlg is not None:
+            self.stall_dlg.close()
+        self.stall_dlg = StallShareDialog(self)
+        return self.stall_dlg
+
+    def set_stall_share(self, on):
+        until = self.hub.set_stall_share(on)
+        self._ai_note(f"你讓 Claude 讀畫面停頓（{_when(until)} 自動關）" if until else "你關掉了：Claude 讀不到畫面停頓")
+        self._ai_refresh_ui()
+        self.show_flash("開了：24 小時後自動關" if until else "關了：Claude 讀不到畫面停頓", force=True)
+        return until
+
     def open_health(self):
         if getattr(self, "health_dlg", None) is not None:
             self.health_dlg.close()
@@ -1739,11 +1753,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 card._anim.stop()
         self.hide_tip()
         for dlg in list(self.log_dlgs) + [self.settings_dlg, self.looks_dlg, self.rollback_dlg, self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
-                                           self.receive_dlg, self.check_dlg, self.summary_dlg]:
+                                           self.receive_dlg, self.check_dlg, self.summary_dlg, self.stall_dlg]:
             if dlg is not None:
                 dlg.close()
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None
-        self.check_dlg = self.summary_dlg = None
+        self.check_dlg = self.summary_dlg = self.stall_dlg = None
         for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
                     self._settle_job, self._live_job, self._desk_job, self._bg_job, self._auto_job,
@@ -2354,7 +2368,7 @@ def selftest_run(shot_dir, scales, many, light):
                             if dlg is not None:
                                 dlg.close()
                             # v0.7.0：動態、體檢、外掛、迷你列都打得開、關得掉
-                            for opener in (win.open_activity, win.open_health, win.open_plugins):
+                            for opener in (win.open_activity, win.open_health, win.open_plugins, win.open_stall_share):
                                 d2 = opener()
                                 _pump(root)
                                 if shot_dir:

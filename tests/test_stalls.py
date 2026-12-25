@@ -291,8 +291,135 @@ class HubTest(unittest.TestCase):
             args = {"app_id": "yeephub"} if "app_id" in (tool["schema"].get("required") or []) else {}
             got = json.dumps(tool["run"](ctx, args), ensure_ascii=False)
             self.assertNotIn(self.MARK, got, name)
-            self.assertNotIn("畫面停頓", got, name)
+            if name != "get_stalls":                                  # 它只會說「沒有開放」（v0.63.0，見 ShareTest）
+                self.assertNotIn("畫面停頓", got, name)
         self.assertIn(self.MARK, hub.stall_text())                    # 使用者自己按「複製」才拿得到
+
+
+class ShareTest(unittest.TestCase):
+    """讓 Claude 讀這份紀錄（v0.63.0，使用者 2026-12-26 確認兩次）：預設關、只有使用者能開、24 小時自動關。"""
+    MARK = "HubWindow.祕密動作記號"
+
+    def setUp(self):
+        self.hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        self.hub.note_stall(self.MARK, 777)
+
+    def ask(self):
+        return json.dumps(TL.TOOLS["get_stalls"]["run"](TL.OfflineCtx(self.hub), {}), ensure_ascii=False)
+
+    def test_off_until_the_user_turns_it_on(self):
+        hub = self.hub
+        self.assertIsNone(hub.stall_share_until())
+        got = self.ask()
+        self.assertNotIn(self.MARK, got)
+        self.assertNotIn("777", got)
+        self.assertIn("沒有開放", got)
+        hub.clear_stalls()
+        self.assertEqual(self.ask(), got)                             # 有沒有紀錄也不說
+        hub.note_stall(self.MARK, 777)
+        hub.set_stall_share(True)
+        self.assertIn("777", self.ask())
+        self.assertEqual(hub.stall_read[1], 1)                        # 讀了幾次，使用者看得到
+        hub.set_stall_share(False)
+        self.assertNotIn("777", self.ask())
+
+    def test_closes_by_itself(self):
+        hub, now = self.hub, 1_800_000_000.0
+        hub.set_stall_share(True, now)
+        self.assertTrue(hub.stalls_for_ai(now + 23.9 * 3600))
+        self.assertIsNone(hub.stalls_for_ai(now + 24 * 3600))
+        self.assertIsNone(hub.stalls_for_ai(now - 3600))              # 時鐘往回調：不會變成開很久
+        for bad in ("x", None, now + 10 ** 9, float("inf"), float("nan")):
+            hub.ui_set("stalls_ai_until", bad)
+            self.assertIsNone(hub.stalls_for_ai(now), bad)
+
+    def test_only_what_was_promised(self):
+        hub = self.hub
+        hub.set_stall_share(True)
+        got = TL.TOOLS["get_stalls"]["run"](TL.OfflineCtx(hub), {})[0]["text"]
+        self.assertEqual(got, hub.stall_text())                       # 和按「複製」一模一樣，沒有多
+        self.assertRegex(got, r"\A.+ v[\d.]+ 畫面停頓紀錄（[^\n]+）(\n- .+：\d+ 次，最久 \d+ 毫秒)+\Z")
+        for a in hub.apps(include_hub=False):
+            self.assertNotIn(a["name"], got)
+
+    def test_ai_cannot_turn_it_on(self):
+        import inspect
+        src = inspect.getsource(TL)
+        for word in ("set_stall_share", "stalls_ai_until", "open_stall_share", "stall_text", "stall_stats"):
+            self.assertNotIn(word, src)
+        self.assertNotIn("get_stalls", TL.OFFLINE_OK)                 # Yeep Hub 沒開就讀不到
+        for name, tool in TL.TOOLS.items():
+            if tool["perm"] == "read" and name != "check_updates":
+                ctx = TL.OfflineCtx(self.hub)
+                for k in ("hidden", "close_mode", "check_every", "check_label"):
+                    setattr(ctx.win, k, lambda *a: "x")
+                tool["run"](ctx, {"app_id": "yeephub"} if "app_id" in (tool["schema"].get("required") or []) else {})
+        self.assertIsNone(self.hub.stall_share_until())
+
+    def test_not_carried_to_another_computer(self):
+        from yeephub import prefs
+        self.assertNotIn("stalls_ai_until", prefs.UI_KEYS)
+
+
+@unittest.skipUnless(HAVE_TK, "沒有螢幕")
+class ShareDialogTest(unittest.TestCase):
+    def setUp(self):
+        from yeephub import gui
+        self.gui = gui
+        self.hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        self.root = tk.Tk()
+        self.root.geometry("1100x760+0+0")
+        self.win = gui.HubWindow(self.root, self.hub)
+
+        def shut():
+            if not self.win._closed:
+                self.win.close()
+            self.root.destroy()
+        self.addCleanup(shut)
+        gui._pump(self.root, 4)
+
+    def words(self, dlg):
+        return "\n".join(str(w.cget("text")) for w in self.gui._descendants(dlg.top) if "text" in w.keys())
+
+    def test_guide_then_on_then_off(self):
+        win, hub = self.win, self.hub
+        health = win.open_health()
+        next(b for b in health.foot.items if "讓 Claude 讀" in b.cget("text")).invoke()
+        dlg = win.stall_dlg
+        text = self.words(dlg)
+        for part in (dlg.GIVES, dlg.NEVER, dlg.WHO, dlg.KEEPS, "打開 AI 連線", "找出哪裡慢", "關著"):
+            self.assertIn(part, text)
+        self.assertIsNone(hub.stall_share_until())                    # 打開說明不等於開
+        dlg.switch.toggle()
+        self.gui._pump(self.root, 4)
+        self.assertTrue(hub.stall_share_until())
+        self.assertTrue(dlg.switch.on)
+        self.assertIn("自動關", dlg.state.cget("text"))
+        self.assertTrue(any("畫面停頓" in e[1] for e in win.ai_events))
+        hub.stalls_for_ai()
+        dlg._tick()                                                   # Claude 讀了：看得到
+        self.assertIn("Claude 讀過 1 次", self.words(dlg))
+        dlg.switch.toggle()
+        self.gui._pump(self.root, 4)
+        self.assertIsNone(hub.stall_share_until())
+        dlg.close()
+        self.assertIsNone(win.stall_dlg)
+
+    def test_settings_switch_shows_the_guide_first(self):
+        win, hub = self.win, self.hub
+        sw = win.open_settings().switches["stall_share"]
+        sw.toggle()
+        self.assertIsNotNone(win.stall_dlg)                           # 要開：先看說明
+        self.assertFalse(sw.on)
+        self.assertIsNone(hub.stall_share_until())
+        hub.set_stall_share(True)
+        win.settings_dlg.show()
+        win.settings_dlg.switches["stall_share"].toggle()             # 關：馬上關
+        self.assertIsNone(hub.stall_share_until())
+        self.assertTrue([1 for it in dict((x[1], x[2]) for x in win.menu_items() if x and x[0] == "sub")["進階"]
+                         if it and "讓 Claude 讀畫面停頓" in it[0]])
 
 
 @unittest.skipUnless(HAVE_TK, "沒有螢幕")

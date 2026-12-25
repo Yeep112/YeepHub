@@ -1822,7 +1822,7 @@ PERM_TEXT = {"read": "只能看", "ask": "可以操作（每次先問我）", "w
 
 AI_TOOL_TEXT = {"get_state": "看畫面", "get_app": "看軟體詳細資料", "get_receive_log": "看收更新紀錄",
                 "get_open_log": "看開啟紀錄", "check_updates": "檢查更新", "open_app": "開啟",
-                "receive_update": "收更新", "get_health": "看體檢", "get_activity": "看動態"}
+                "receive_update": "收更新", "get_health": "看體檢", "get_activity": "看動態", "get_stalls": "看畫面停頓"}
 
 
 SEARCH_STATUS = {"有新版": "update", "新版": "update", "要更新": "update", "update": "update",

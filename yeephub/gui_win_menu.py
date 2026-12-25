@@ -167,7 +167,8 @@ class MenuMixin:
         care = [("整理空間（清掉更新用完的暫存）", self.do_housekeep), None,
                 ("匯出設定…（換電腦用）", self.on_export), ("匯入設定…", self.on_import)] + move
         adv = [("AI 連線（讓 Claude 看這裡的軟體狀態）…", self.on_ai),
-               (tick(hub.ui_get("ai_auto", False), "AI 連線跟著 Yeep Hub 一起開"), self.toggle_ai_auto), None,
+               (tick(hub.ui_get("ai_auto", False), "AI 連線跟著 Yeep Hub 一起開"), self.toggle_ai_auto),
+               (tick(bool(hub.stall_share_until()), "讓 Claude 讀畫面停頓（怎麼開、給什麼）…"), self.open_stall_share), None,
                ("加入既有資料夾…（yeep.json）", self.on_add_folder), ("外掛…", self.open_plugins),
                ("說明：yeep.json、即時數據、外掛", self.open_dev_help),
                ("打開 Yeep Hub 的資料夾", lambda: open_path(hub.data_dir)), None,
@@ -234,6 +235,14 @@ class MenuMixin:
         self.settings_dlg = SettingsDialog(self)
         return self.settings_dlg
 
+    def switch_stall_share(self, on):
+        """設定裡的開關：關掉馬上關；要開先看說明那一頁，在那裡開。"""
+        if on:
+            self.open_stall_share()
+        else:
+            self.set_stall_share(False)
+        return bool(self.hub.stall_share_until())
+
     def switch_rows(self):
         """設定視窗的開關：[(key, 標題, 說明, 現在開著嗎, 切換的函式)]。和「⋯」裡打勾的是同一批設定。"""
         hub = self.hub
@@ -250,6 +259,8 @@ class MenuMixin:
                lambda on: self.toggle_ui("receive_bg", True, "收更新在背景跑", "收更新開視窗"))] if hub.owner_mode else []) + [
             ("ai_auto", "AI 連線跟著 Yeep Hub 一起開", "讓 Claude 看得到這裡的軟體狀態。只連這台電腦；沒在用 Claude 就不用開。", bool(hub.ui_get("ai_auto", False)),
              lambda on: (self.toggle_ai_auto(), bool(hub.ui_get("ai_auto", False)))[1]),
+            ("stall_share", "讓 Claude 讀畫面停頓", "只有動作名稱、次數、毫秒。預設關，開了 24 小時後自動關；打開時會先告訴你怎麼用、會給什麼。（AI）",
+             bool(hub.stall_share_until()), self.switch_stall_share),
             ("share_look", "其他軟體跟著 Yeep Hub 的外觀", "LowTempAnalysis、Magic Tool 的深色／淺色、字大小跟這裡一樣（字大小在「外觀」選）。",
              self.hub.share_look_on(), lambda on: self.toggle_share_look()),
             ("reduce_motion", "減少動畫", "會動的圖片、卡片淡入都先停；舊電腦比較不卡。",

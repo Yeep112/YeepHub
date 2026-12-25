@@ -181,6 +181,15 @@ def t_connection(ctx, args):
     return _text(ctx.main(lambda: connection(ctx.win)))
 
 
+STALLS_OFF = ("使用者沒有開放這份紀錄（預設就是關的，AI 不能自己開）。需要的話請使用者自己決定："
+              "Yeep Hub →「體檢」→「讓 Claude 讀畫面停頓…」照著開，24 小時後自動關；或按「複製」貼給你。")
+
+
+def t_stalls(ctx, args):
+    """使用者開了才有（v0.63.0）；要不要給由 hub.stalls_for_ai 決定，這裡不判斷。"""
+    return _text(ctx.main(lambda: ctx.hub.stalls_for_ai() or STALLS_OFF))
+
+
 OFFLINE_OK = ("get_state", "get_app", "get_receive_log", "get_receive_tail", "get_pending_summary", "get_open_log", "get_health",
               "get_activity")       # Yeep Hub 沒開（或 AI 連線沒開）時，直接讀這台電腦存的資料也能回答的
 
@@ -392,6 +401,9 @@ TOOLS = {
                      "schema": _schema({"app_id": dict(APP_ID["app_id"], description="只看這個軟體（可以不填）"),
                                         "limit": {"type": "integer", "description": "幾筆（預設 30）"}}),
                      "desc": "動態：最近更新、還原、收更新、沒開起來、整理空間的紀錄（新的在前；不含使用者打開了什麼）。"},
+    "get_stalls": {"perm": "read", "run": t_stalls, "schema": _schema(),
+                   "desc": "「畫面停頓」紀錄：Yeep Hub 這一版哪個動作讓畫面停超過 0.1 秒（動作名稱、次數、最久幾毫秒）。"
+                           "預設關，使用者自己在 Yeep Hub 打開才有，24 小時後自動關；沒開就只會說沒開。"},
     "check_updates": {"perm": "read", "run": t_check_updates, "schema": _schema(),
                       "desc": "按「檢查更新」，到 GitHub 看各軟體有沒有新版（不會下載、不會安裝）。"},
     "open_app": {"perm": "write", "run": t_open_app, "schema": _schema(APP_ID, ["app_id"]),

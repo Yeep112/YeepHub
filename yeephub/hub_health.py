@@ -336,6 +336,35 @@ class HealthOps:
         st = self.stall_stats()
         return ST.text_for_claude(self.name, __version__, st) if st else ""
 
+    # ---- 讓 AI 連線讀「畫面停頓」（v0.63.0，使用者 2026-12-26 兩次確認）：預設關；只有使用者在畫面上能開，24 小時自己關 ----
+    STALL_SHARE_S = 24 * 3600
+    stall_read = None               # Claude 上次什麼時候讀的、讀了幾次（只在記憶體）
+
+    def stall_share_until(self, now=None):
+        """開著 → 到什麼時候（時間戳）；沒開、過期了、時間不合理（電腦的時鐘往回調）→ None。"""
+        now = time.time() if now is None else now
+        try:
+            until = float(self.ui_get("stalls_ai_until", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+        return until if 0 < until - now <= self.STALL_SHARE_S else None
+
+    def set_stall_share(self, on, now=None):
+        """使用者按了開關。AI 的工具不能叫這個（tests/test_stalls.py）。"""
+        now = time.time() if now is None else now
+        self.ui_set("stalls_ai_until", now + self.STALL_SHARE_S if on else 0)
+        if on:
+            self.stall_read = None
+        return self.stall_share_until(now)
+
+    def stalls_for_ai(self, now=None):
+        """AI 來問「畫面停頓」：開著才給；沒開 → None（連有沒有紀錄都不說）。給的就是按「複製」拿到的那一段。"""
+        if self.stall_share_until(now) is None:
+            return None
+        n = (self.stall_read or (0, 0))[1]
+        self.stall_read = (time.time() if now is None else now, n + 1)
+        return self.stall_text() or "開著，但是這一版還沒有記到畫面停頓（超過 0.1 秒才記，而且 Yeep Hub 要在最前面）。"
+
     def clear_stalls(self):
         self.store.data.pop("stalls", None)
         self.store.save()
