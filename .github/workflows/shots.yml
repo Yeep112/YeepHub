@@ -60,6 +60,4 @@ jobs:
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
       - name: 拍截圖
-        run: |
-          python tools/film.py
-          python tools/exp_dialogs.py
+        run: python tools/exp_moves.py
