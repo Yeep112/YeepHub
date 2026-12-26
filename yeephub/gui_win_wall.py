@@ -10,6 +10,7 @@ from . import covers, estimate, localapps, looks, paint, sources
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 from .gui_coverpick import CoverDialog
+from .gui_notes import notes_for
 from .gui_cards import *  # noqa: F401,F403
 from .gui_wall import *  # noqa: F401,F403
 from .gui_wall import today
@@ -542,8 +543,11 @@ class WallMixin:
                                          ("what", "改了什麼", "ghost", lambda a=aid: self.show_what(a))]))
         rows = notes + going + ready
         if len(ready) > 1 and receiving is None:
+            times = [self.cards[r["aid"]].v.get("receive_time") or (None, None) for r in ready]
+            known = [(t[0] + t[1]) / 2 for t in times if t[0] is not None and t[1] is not None]
+            mins = f"，約 {estimate.fmt_seconds(sum(known))}" if len(known) == len(ready) else ""       # 一共要多久（v0.79.0）：先知道才好安排
             rows.append({"kind": "wide", "aid": None, "title": "", "text": "", "btns": [
-                ("batch", f"一個一個收（{len(ready)} 個）", "side", self.open_receive_batch)]})
+                ("batch", f"一個一個收（{len(ready)} 個{mins}）", "side", self.open_receive_batch)]})
         rows += testing
         n_update = len(update)
         if update:
@@ -960,7 +964,10 @@ class WallMixin:
 
     def _say_wall(self, first, ok):
         back = {"列表": "list", "精簡": "compact", "卡片": "normal"}[self.back_name()]
+        me = next((a for a in self.hub.apps() if a.get("role") == "hub"), None)
+        news = me is not None and len(notes_for(self.hub, me, self.hub.view(me))[2]) > 1               # 一次換了好幾版：看得到全部多了什麼（v0.79.0）
         self.set_notice(first + "：點封面就打開，按右鍵看更多，也可以拖著換位置。要收的更新都在右邊。", [
             (ok, lambda: self.set_notice(None), "primary"),
+            ("這次多了什麼", lambda: self.open_notes(me["id"]), "flat") if news else
             ("看別的樣子", lambda: (self.set_notice(None), self.on_looks()), "flat"),
             ("換回" + self.back_name(), lambda: (self.set_notice(None), self.set_view_mode(back)), "flat")])

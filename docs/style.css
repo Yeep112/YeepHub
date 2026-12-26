@@ -94,6 +94,11 @@ aside h3 { margin: 0 0 4px; font-size: 1.05rem; }
 aside p { margin: 0; }
 aside ul, aside ol, .news ul { margin: 4px 0 10px; padding-left: 1.3em; }
 aside li, .news li { margin: 5px 0; }
+/* 更新說明：先看得到重點，細節在下面 */
+.news .said { list-style: none; padding: 0; }
+.news .said li { margin: 14px 0; }
+.said b, .said span { display: block; }
+.said span { color: var(--muted); margin-top: 1px; }
 dl { margin: 0; }
 dt { font-weight: 700; margin-top: 8px; }
 dd { margin: 0; color: var(--muted); }

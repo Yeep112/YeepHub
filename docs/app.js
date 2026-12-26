@@ -292,9 +292,9 @@
     if (info) {
       h.push('<section class="news"><h2>v' + esc(info.version) + " 改了什麼" + (isFresh(info, opts.now) ? ' <span class="badge fresh" title="最近 24 小時發佈的">剛更新</span>' : "") + "</h2>");
       if (info.date) h.push('<p class="note">' + esc(info.date) + " 發佈</p>");
-      h.push(info.notes.length ? list(info.notes) : '<p class="note">這一版沒有寫說明</p>');
+      h.push(info.notes.length ? said(info.notes) : '<p class="note">這一版沒有寫說明</p>');
       if (info.history.length) h.push("<details><summary>更早的 " + info.history.length + " 版</summary>" + info.history.map(function (x) {
-        return "<h3>v" + esc(x[0]) + (x[1] ? "（" + esc(x[1]) + "）" : "") + "</h3>" + list(x[2]);
+        return "<h3>v" + esc(x[0]) + (x[1] ? "（" + esc(x[1]) + "）" : "") + "</h3>" + said(x[2]);
       }).join("") + "</details>");
       var pl = pendingLine(opts.pending, info);
       if (pl) h.push('<p class="pending ' + esc((opts.pending.ci || {}).state || "none") + '">' + esc(pl) + "</p>");
@@ -439,6 +439,50 @@
     return '<div class="wall' + (picked ? " picked" : "") + '">' + (picked ? "" : renderStart(cfg, opts)) + apps.map(function (a, i) {
       return renderCover(a, infoOf(a), { covers: opts.covers, now: opts.now, span: [s4[i], s3[i], s2[i]] });
     }).join("") + "</div>" + (picked ? "" : renderHow(cfg, opts));
+  }
+
+  // ---- 更新說明（v0.79.0）：開頭那句用粗的、細節在下面。和桌面版 sources.lead 同一套規則（tests/lead_cases.json 兩邊都測） ----
+  var NOT_A_LEAD = ["修正", "修好", "新功能", "新的", "改進", "其他", "另外", "電腦", "手機", "網站", "注意"];
+
+  function marks(s) {
+    var out = [], stack = [];
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if ("「（(".indexOf(ch) >= 0) stack.push(i);
+      else if ("」）)".indexOf(ch) >= 0 && stack.length) {
+        var at = stack.pop();
+        if (!stack.length && s.charAt(at) === "（" && (i + 1 === s.length || "，。；：".indexOf(s.charAt(i + 1)) >= 0)) out.push([at, "（", i + 1]);
+      } else if (!stack.length && "，：。；".indexOf(ch) >= 0) out.push([i, ch, i + 1]);
+    }
+    return out.sort(function (a, b) { return a[0] - b[0]; });
+  }
+
+  function half(c) { return /(時|時候|後|的話)$/.test(c) || /^(如果|因為|雖然)/.test(c); }
+
+  function lead(text, most) {
+    var s = String(text == null ? "" : text).trim(), m = marks(s), end = s.length, i;
+    most = most || 44;
+    for (i = 0; i < m.length; i++) if (m[i][1] === "。" || m[i][1] === "；") { end = m[i][0]; break; }
+    for (i = 0; i < m.length && m[i][0] <= end; i++) {
+      var at = m[i][0], ch = m[i][1], e = m[i][2];
+      if (ch === "：" && at >= 3 && at <= most && NOT_A_LEAD.indexOf(s.slice(0, at)) < 0) return [s.slice(0, at), s.slice(e).trim()];
+      if (ch === "（" && at >= 8 && at <= most) return [s.slice(0, at), (e === s.length ? s.slice(at + 1, -1) : s.slice(at)).trim()];
+    }
+    if (end > most) {
+      var commas = m.filter(function (x) { return x[1] === "，" && x[0] < end; }).map(function (x) { return x[0]; });
+      var good = commas.filter(function (p, k) { return p >= 8 && !half(s.slice(k ? commas[k - 1] + 1 : 0, p)); });
+      var near = good.filter(function (p) { return p <= most; });
+      if (!near.length) near = good.slice(0, 1);
+      if (near.length) { var cut = near[near.length - 1]; return [s.slice(0, cut), s.slice(cut + 1).trim()]; }
+    }
+    return [s.slice(0, end), s.slice(end + 1).trim()];
+  }
+
+  function said(items) {
+    return '<ul class="said">' + (items || []).map(function (n) {
+      var p = lead(n);
+      return "<li><b>" + esc(p[0]) + "</b>" + (p[1] ? "<span>" + esc(p[1]) + "</span>" : "") + "</li>";
+    }).join("") + "</ul>";
   }
 
   function list(items) {
@@ -694,7 +738,7 @@
     });
   }
 
-  var api = { esc: esc, phrase: phrase, safeUrl: safeUrl, assetUrl: assetUrl, groupsOf: groupsOf, renderAll: renderAll, matches: matches, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
+  var api = { esc: esc, phrase: phrase, lead: lead, safeUrl: safeUrl, assetUrl: assetUrl, groupsOf: groupsOf, renderAll: renderAll, matches: matches, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
               normalizeReleaseJson: normalizeReleaseJson, normalizeReleases: normalizeReleases,
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,

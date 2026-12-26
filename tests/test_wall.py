@@ -442,7 +442,7 @@ class SideTest(_WallCase):
         got = self.side()
         self.assertIn(str(n), got)
         self.assertIn("個更新等你收", got)
-        self.assertTrue(any(t.startswith("一個一個收") for t in got))
+        self.assertIn("一個一個收（2 個，約 16 分鐘）", got)                                    # 一共要多久（v0.79.0）
         with mock.patch.object(w, "start_receive") as go:
             w.side.button(ready[0], "receive").invoke()
             self.assertEqual(go.call_count, 1)
@@ -844,6 +844,27 @@ class UserTest(_WallCase):
         self.assertEqual(self.hub.ui_get("home"), "cards")
         w.build()
         self.assertEqual(w.home, "cards")                                                  # 記得住
+
+    def test_first_open_after_many_versions(self):
+        """v0.79.0：Yeep Hub 自己一次換了好幾版：第一次打開的那一句旁邊，看得到這次每一版多了什麼（從哪一版來的看動態）。"""
+        w, hub = self.win, self.hub
+        root, hub.demo_root = hub.demo_root, None
+        self.addCleanup(setattr, hub, "demo_root", root)
+        hub.store.section("opens")["magpie"] = {"n": 1, "at": time.time()}
+        hub.store.put_cache("yeephub", "pending", None)
+        hub.store.put_cache("yeephub", "published", {"version": "0.9.0", "notes": ["有自己的小視窗"], "history": [
+            ["0.8.0", "2026-12-26", ["冰箱"]], ["0.7.0", "2026-12-26", ["封面牆"]], ["0.6.5", "2026-12-26", ["以前的"]]]})
+        hub.log_event("receive", "yeephub", "收更新 v0.6.5：已發佈")
+        hub.log_event("receive", "yeephub", "收更新 v0.9.0：已發佈")
+        w.refresh_cards()
+        self.assertTrue(w.tell_new_home())
+        say = {b[0]: b[1] for b in w.notice_state["buttons"]}
+        self.assertEqual(list(say), ["知道了", "這次多了什麼", "換回卡片"])
+        say["這次多了什麼"]()
+        self.pump()
+        self.assertEqual([v for v, _d, _n in w.notes_dlg.vers], ["0.9.0", "0.8.0", "0.7.0"])
+        self.assertIsNotNone(w.notice_state)                                              # 看完回來，那一句還在
+        w.notes_dlg.close()
 
     def test_people_on_the_short_layouts_are_asked_once(self):
         """v0.76.0：以前自己換成精簡、列表的，首頁不會自己變——以前也完全沒說，更新了十版看起來跟沒更新一樣。"""

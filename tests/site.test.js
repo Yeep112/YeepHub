@@ -212,6 +212,17 @@ test("「剛更新」 for versions published in the last 24 hours (v0.22.0)", ()
   assert.ok(!old.includes("剛更新"));
 });
 
+test("更新說明先看得到重點（v0.79.0）：和桌面版同一套規則", () => {
+  const cases = JSON.parse(fs.readFileSync(path.join(__dirname, "lead_cases.json"), "utf8"));
+  assert.ok(cases.length >= 8);
+  for (const [text, want] of cases) assert.deepEqual(S.lead(text), want, text);
+  assert.deepEqual(S.lead(null), ["", ""]);
+  const info = { version: "0.4.0", date: "2026-12-20", notes: ["快速預覽：滑鼠停在<b>小圖</b>上，旁邊跳出大圖"], history: [["0.3.0", "", ["開得更快（快三成）"]]], downloads: [] };
+  const html = S.renderPage(cfg, "magpie", () => info, {});
+  assert.ok(html.includes("<li><b>快速預覽</b><span>滑鼠停在&lt;b&gt;小圖&lt;/b&gt;上，旁邊跳出大圖</span></li>"));                      // 照樣跳脫
+  assert.ok(html.includes("<li><b>開得更快（快三成）</b></li>") || html.includes("<li><b>開得更快</b><span>快三成</span></li>"));
+});
+
 test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
   assert.equal(S.appFromHash("#app/magictool"), "magictool");
   assert.equal(S.appFromHash("#app/"), "");

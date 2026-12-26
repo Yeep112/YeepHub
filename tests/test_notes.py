@@ -1,5 +1,6 @@
 """「改了什麼」（gui_notes.NotesDialog，v0.78.0）：一版一段，每一條先講重點、細節在下面；說明怎麼縮成一句（sources.brief、lead）。"""
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -31,12 +32,10 @@ class ShortTest(unittest.TestCase):
             self.assertEqual(sources.brief(text, 36), want)
 
     def test_lead(self):
-        for text, want in (
-                ("快速預覽：滑鼠停在小圖上，旁邊跳出大圖", ("快速預覽", "滑鼠停在小圖上，旁邊跳出大圖")),
-                ("背景在讀檔的時候畫圖也不會被拖慢（上一版反而變慢）", ("背景在讀檔的時候畫圖也不會被拖慢", "上一版反而變慢")),
-                ("微分過的資料再微分，寫成 d²V/dI²（以前寫錯）。單位跟著橫軸走", ("微分過的資料再微分，寫成 d²V/dI²", "（以前寫錯）。單位跟著橫軸走")),
-                ("短的一句", ("短的一句", "")), ("第一句。第二句。", ("第一句", "第二句。")), (None, ("", ""))):
-            self.assertEqual(sources.lead(text), want)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lead_cases.json"), encoding="utf-8") as f:
+            for text, want in json.load(f):                                                   # 網站的 lead()（docs/app.js）用同一份：tests/site.test.js
+                self.assertEqual(sources.lead(text), tuple(want))
+        self.assertEqual(sources.lead(None), ("", ""))
         first, rest = sources.lead(LONG)
         self.assertFalse(first.endswith("時"))                                                # 不停在「開著…時」
         self.assertTrue(LONG.startswith(first))
@@ -133,7 +132,9 @@ class NotesTest(unittest.TestCase):
         said = "\n".join(self.gui._all_text(card.body))
         self.assertIn("3 版一起收，收一次就好", said)
         self.assertIn("看全部…", said)
-        self.assertEqual(w.open_notes("notebook").kind, "receive")
+        dlg = w.open_notes("notebook")
+        self.assertEqual(dlg.kind, "receive")
+        dlg.close()
 
     def test_words_always_fit(self):
         """字多、視窗窄、放大的螢幕：都不能被切掉。"""
