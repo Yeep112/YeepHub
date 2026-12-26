@@ -61,9 +61,5 @@ jobs:
 
       - name: 拍截圖
         run: |
-          $env:TOPMOST = "0"
-          $env:YEEPHUB_TEST_HIDDEN = "1"
-          python tools/exp_swap.py
-          python -m unittest tests.test_smooth tests.test_leftovers -v
-          $env:YEEPHUB_TEST_HIDDEN = "0"
-          python -m unittest tests.test_smooth -v
+          python tools/film.py
+          python tools/exp_dialogs.py
