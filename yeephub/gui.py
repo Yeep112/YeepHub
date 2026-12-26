@@ -2350,6 +2350,7 @@ def selftest_run(shot_dir, scales, many, light):
                         hub.ui_set("theme", theme)
                         hub.ui_set("compact", compact)
                         win = HubWindow(root, hub)
+                        win.dpi_finder = lambda root: None         # 測的是假裝的縮放：不要發現「螢幕其實是 100%」又排回去
                         if theme == "anime" and not owner_mode:
                             # 自己的圖片（會動的 GIF）放在標題列和一張卡片上
                             for err in (win.set_header_picture(gif),

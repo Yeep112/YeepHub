@@ -193,16 +193,16 @@ class WallTest(_WallCase):
         self.assertEqual((len(w.wall.canvas.find_all()), set(w.wall.canvas.find_all())), (items, ids))
 
     def test_resize_uses_the_same_pictures_again(self):
-        """放大再還原：剛剛那個大小的圖還在，不用重畫。"""
-        w, small = self.win, {}
-        small = {i: id(t.img) for i, t in w.wall.tiles.items()}
-        self.root.geometry("1500x900")
+        """縮小再還原：剛剛那個大小的圖還在，不用重畫。（用縮小的：雲端 Mac 的螢幕很小，放大會被擋在螢幕的大小。）"""
+        w = self.win
+        big = {i: id(t.img) for i, t in w.wall.tiles.items()}
+        self.root.geometry("900x620")
         self.pump(6)
         self.assertTrue(until(self.root, lambda: not any(t.rough for t in w.wall.tiles.values())))
-        self.assertNotEqual({i: id(t.img) for i, t in w.wall.tiles.items()}, small)
+        self.assertNotEqual({i: id(t.img) for i, t in w.wall.tiles.items()}, big)
         self.root.geometry(self.SIZE)
         self.pump(6)
-        self.assertEqual({i: id(t.img) for i, t in w.wall.tiles.items()}, small)
+        self.assertEqual({i: id(t.img) for i, t in w.wall.tiles.items()}, big)
 
     def test_big_screen_shows_something_at_once_then_sharpens(self):
         w = self.win
@@ -425,11 +425,26 @@ class NarrowTest(_WallCase):
         w.side_btn.invoke()
         self.pump()
         self.assertEqual((w.side_mode, bool(w.wall.winfo_ismapped())), ("off", True))
-        w.show_detail("magpie")                                                            # 從選單看詳細：一樣打得開、回得來
+        w.show_detail("magpie")                                                            # 從封面看詳細：一樣打得開，看完回到封面
         self.pump()
         self.assertEqual(w.side_mode, "over")
         w.hide_detail()
+        self.pump()
+        self.assertEqual((w.side_mode, bool(w.wall.winfo_ismapped())), ("off", True))
+        w.toggle_side()                                                                    # 從那一塊看詳細：看完回到那一塊
+        w.show_detail("magpie")
+        w.show_detail("magictool")
+        w.hide_detail()
+        self.pump()
+        self.assertEqual((w.side_mode, w.side_aid), ("over", None))
+        w.search.set("daybook")                                                            # 打開著就開始找：封面出來，看得到找到什麼
+        self.pump()
+        self.assertEqual((w.side_mode, list(w.wall.tiles)), ("off", ["daybook"]))
+        w.toggle_side()                                                                    # 找到一半還是可以打開那一塊
+        self.pump()
+        self.assertEqual(w.side_mode, "over")
         w.toggle_side()
+        w.search.set("")
         self.pump()
         self.assertEqual(w.side_mode, "off")
         self.root.geometry("1280x800")                                                     # 變寬：在旁邊，按鈕不見

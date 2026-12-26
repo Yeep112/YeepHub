@@ -2069,6 +2069,7 @@ def _pump(root, n=4):
 
 def check_window(root, win, where, problems):
     from .yeep_core import layoutcheck
+    win.hide_tip()                                        # 滑鼠剛好停在測試的視窗上：浮出來的說明本來就在視窗外面，不算
     found, _boxes = layoutcheck.audit(root, where)
     problems += found
     width = win.scroll.canvas.winfo_width()

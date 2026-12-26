@@ -24,6 +24,8 @@ class WallMixin:
     side_aid = None              # 右邊正在看哪個軟體的完整卡片；None ＝ 總覽
     side_open = False            # 視窗很窄、右邊那一塊放不下時：現在是不是打開著（蓋過封面）
     side_mode = "off"            # beside（在旁邊）／over（蓋過封面）／off
+    _side_was = False            # 看某個軟體的詳細之前，那一塊是不是打開著：回去時回到原來的樣子
+    _picked_was = ("", "all")    # 上一次排版時的（搜尋的字, 分類）
     _wall_job = None
     _wall_ids = ()               # 封面現在的順序（開著的時候不會自己換位置）
     _wall_key = None
@@ -85,6 +87,10 @@ class WallMixin:
         for aid in [a for a in self.cards if a not in {x["id"] for x in apps}]:
             self.cards.pop(aid).destroy()
         self._wall_filters()
+        now = (self.search.get().strip(), self.filter)
+        if now != self._picked_was and now != ("", "all") and self.side_mode == "over":
+            self.side_open, self.side_aid = False, None     # 窄的視窗：開始找東西就讓封面出來（不然打了字，看到的還是蓋在上面的那一塊）
+        self._picked_was = now
         self.place_side()
         if not self._hdr_w:                                 # 剛建好：先排標題列（高度定了，封面一次就畫對）
             self._draw_header()
@@ -375,6 +381,8 @@ class WallMixin:
         card = self.cards.get(aid)
         if card is None:
             return None
+        if self.side_aid is None:
+            self._side_was = self.side_open
         self.side_aid, self.side_open = aid, True
         self.wall_notes.pop(aid, None)
         if card.unfilled:
@@ -383,8 +391,9 @@ class WallMixin:
         return card
 
     def hide_detail(self):
+        """回到打開之前的樣子：窄的視窗從封面打開的就回封面，從「N 個更新」那一塊打開的就回那一塊。"""
         self.side_aid = None
-        self.side_open = self.side_mode == "over" and bool(self.side_wanted())
+        self.side_open = self._side_was and self.side_mode == "over" and bool(self.side_wanted())
         self.layout()
 
     def wall_back(self):
@@ -796,7 +805,7 @@ class WallMixin:
         state = {}
 
         def fit(width):
-            room = width - 2 * px(self, 16)
+            room = width - 2 * px(self, 16) - 8                 # 8：Label 自己的邊，加上量字一段一段四捨五入的誤差
             beside = fl is not None and room - need >= px(self, 420)
             words = max(px(self, 160), room - (need + px(self, 16) if beside else 0))
             lines = paint.break_text(self.f.body.measure, st["text"], words).split("\n")

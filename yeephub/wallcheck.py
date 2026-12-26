@@ -24,6 +24,7 @@ def has_chinese(win):
 def check_wall(root, win, where, problems, expect=None):
     """現在的封面牆有沒有問題；有就加進 problems。expect：應該看到哪幾個軟體（預設：清單裡除了 Yeep Hub 自己的全部）。"""
     from .yeep_core import layoutcheck
+    win.hide_tip()                                    # 滑鼠剛好停在上面時浮出來的說明，不算
     words = has_chinese(win)
     found, _boxes = layoutcheck.audit(root, where) if words else ([], None)
     problems += found
@@ -71,6 +72,19 @@ def check_wall(root, win, where, problems, expect=None):
             problems.append(f"{where}：右邊那一塊超出視窗或蓋到封面")
 
 
+def _sized(root, win, w, h):
+    """換大小，等它真的變好：慢的電腦（雲端 Windows）上，剛打開的視窗要過一下才變成新的大小，太早量會量到舊的版面。"""
+    root.geometry(f"{w}x{h}")
+    last, same, end = None, 0, time.time() + 3
+    while same < 3 and time.time() < end:
+        _pump(root, 2)
+        now = (root.winfo_width(), root.winfo_height(), win.side_mode)
+        same = same + 1 if now == last else 0
+        last = now
+        if now[:2] != (w, h):                         # 螢幕比要的小時永遠到不了：等到不再變就好
+            time.sleep(0.05)
+
+
 def _states(win, hub):
     """把會出現在畫面上的樣子都做出來：一個在下載、一個收更新中、一個沒開起來。"""
     cards = [c for c in win.cards.values() if c.app.get("role") != "hub"]
@@ -98,10 +112,10 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
             root.tk.call("tk", "scaling", scale * 96 / 72)
             hub.ui_set("theme", theme)
             win = window(root, hub)
+            win.dpi_finder = lambda root: None                             # 測的是假裝的縮放：不要發現「螢幕其實是 100%」又排回去
             who = f"封面牆 {'擁有者' if owner else '使用者'} {theme}{f' {extra} 個假軟體' if extra else ''} {int(scale * 100)}%"
             for w, h in sizes:
-                root.geometry(f"{w}x{h}")
-                _pump(root, 6)
+                _sized(root, win, w, h)
                 where = f"{who} {w}x{h}"
                 check_wall(root, win, where, problems)
                 if shot_dir:
@@ -128,6 +142,8 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
             if card.winfo_width() > win.side.inside() + 2:
                 problems.append(f"{who}：詳細的卡片超出右邊那一塊")
             win.hide_detail()
+            if win.side_mode == "over":
+                problems.append(f"{who}：看完詳細沒有回到封面")
             _states(win, hub)
             _pump(root, 5)
             check_wall(root, win, f"{who} 下載、收更新、開不起來", problems)
@@ -145,8 +161,7 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
             win.set_notice("提醒的字很長的時候也要能換行，按鈕不能被擠出去，窄的視窗按鈕放到下面。" * 2, [("知道了", lambda: None, "primary"),
                                                                               ("換回卡片", lambda: None, "flat")])
             for w, h in sizes[:1] + sizes[-1:]:
-                root.geometry(f"{w}x{h}")
-                _pump(root, 5)
+                _sized(root, win, w, h)
                 check_wall(root, win, f"{who} 有提醒 {w}x{h}", problems)
             win.set_notice(None)
             dlg = win.on_looks()                                           # 換樣子：預覽圖
