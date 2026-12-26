@@ -78,7 +78,8 @@ class _Win:
                     # 剛好放在主視窗上面一層：開著的設定、別的軟體的視窗照舊在它上面；不搶焦點
                     main = self.root(hwnd, 2)
                     above = -1 if self.style(main, -20) & 8 else self.near(main, 3) or 0       # 主視窗是「最上層」的話這張也要
-                    self.place(top, above, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040)
+                    stay = 0x0004 if above == top else 0         # 剛建好就在主視窗正上面：不用換位置（叫它排在自己後面的話，Windows 說好、卻不顯示；v0.88.0）
+                    self.place(top, above, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040 | stay)
         finally:
             self.select(mem, old)
             self.dropobj(bmp)
