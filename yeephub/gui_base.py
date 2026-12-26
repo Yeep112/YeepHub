@@ -11,6 +11,7 @@ import sys
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+import weakref
 from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
 from . import covers, jumplist, looks, media, paint, shortcuts
@@ -86,6 +87,9 @@ __all__ = [
     "px",
     "Flow",
     "tall_bg",
+    "drop_timers",
+    "remove",
+    "_wheel_to",
     "ScrollFrame",
     "_wrap",
     "_descendants",
@@ -1625,6 +1629,59 @@ def hide_from_capture(top):
         return False
 
 
+def drop_timers(root, everything=False):
+    """元件拆掉以後，它排的計時還留在 Tk 裡：一起取消（v0.87.0）。everything：視窗要關了，全部取消。
+    為什麼：tkinter 用記憶體位址幫函式取名字，拆掉的那個名字很快會被新的按鈕用到，留著的計時（或之後去取消它）就動到別人的。
+    這裡只取消「時間到要叫誰」，不刪那個名字：名字是誰的由誰刪。"""
+    call, split = root.tk.call, root.tk.splitlist
+    for job in split(call("after", "info")):
+        try:
+            name = split(split(call("after", "info", job))[0])[0]
+            if everything or not split(call("info", "commands", name)):
+                call("after", "cancel", job)
+        except (tk.TclError, IndexError):
+            pass
+
+
+def remove(w):
+    """拆掉一個元件（主視窗也可以）和裡面全部的。裡面有哪一個拆不掉也照樣拿掉（v0.87.0）：
+    停在一半的話，換外觀會剩下半個舊畫面；結束的時候視窗關不掉、程式也不會結束。"""
+    try:
+        w.destroy()
+        return
+    except tk.TclError:
+        pass
+    try:
+        w.tk.call("destroy", w._w)
+    except tk.TclError:
+        pass
+    if w.master is not None:
+        w.master.children.pop(w._name, None)
+    elif getattr(tk, "_default_root", None) is w:
+        tk._default_root = None
+
+
+def _wheel_to(frame):
+    """滾輪歸哪一塊捲動區：整個視窗只綁一次，之後只記「現在是哪一塊」（v0.87.0）。
+    以前每次換外觀都再綁一次；tkinter 不會把舊的丟掉，舊的那一整塊（右邊每張卡片和它們的圖）就一直留在記憶體裡。"""
+    root = frame._root()
+    now = getattr(root, "_yeep_wheel", None)
+    if now is not None:
+        now[0] = weakref.ref(frame)
+        return
+    now = root._yeep_wheel = [weakref.ref(frame)]
+
+    def to(do):
+        def run(e):
+            f = now[0]()
+            if f is not None and f._mine(e):
+                do(f, e)
+        return run
+    root.bind_all("<MouseWheel>", to(lambda f, e: f._on_wheel(e)))
+    root.bind_all("<Button-4>", to(lambda f, e: f._turn(-3, e)))
+    root.bind_all("<Button-5>", to(lambda f, e: f._turn(3, e)))
+
+
 class ScrollFrame(tk.Frame):
     """直的放不下就能捲動（滑鼠滾輪也可以）。bg、style：封面牆右邊那一塊是深色的（v0.67.0）；thin：放得下就不畫捲軸（位置照留，不會跳）。"""
 
@@ -1649,9 +1706,7 @@ class ScrollFrame(tk.Frame):
         self.canvas.bind("<Configure>", self._on_width)
         # 整個視窗只有這一塊會捲：滑鼠在哪裡滾都捲它（游標在卡片上也可以）
         # 只有游標在主視窗裡才捲（v0.23.1，使用者 2026-12-17 影片：在「上次收更新的紀錄」小視窗裡滾，後面的主視窗也一起動）
-        self.canvas.bind_all("<MouseWheel>", lambda e: self._mine(e) and self._on_wheel(e))
-        self.canvas.bind_all("<Button-4>", lambda e: self._mine(e) and self._turn(-3, e))
-        self.canvas.bind_all("<Button-5>", lambda e: self._mine(e) and self._turn(3, e))
+        _wheel_to(self)
 
     def _on_width(self, _e=None):
         if self.on_width is not None:

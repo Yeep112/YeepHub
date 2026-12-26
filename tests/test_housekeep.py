@@ -55,6 +55,7 @@ class HousekeepTest(unittest.TestCase):
         old_log = _old(write_ret(os.path.join(logs, "magictool.log"), "old"))
         side_log = _old(write_ret(os.path.join(logs, "tallomi-1700000000.log"), "x"), time.time() - 2 * 86400)
         new_log = write_ret(os.path.join(logs, "inspectr.log"), "new")
+        hang_log = _old(write_ret(os.path.join(logs, "hang.log"), ""))                # 開了一個多月沒關：正在用的不能清
         rb = os.path.join(self.data, "rollback")
         keep_rb = write_ret(os.path.join(rb, "magictool", "rollback.json"), "{}")
         _old(write_ret(os.path.join(rb, "gone-app", "rollback.json"), "{}"))
@@ -76,7 +77,7 @@ class HousekeepTest(unittest.TestCase):
             self.assertTrue(os.path.exists(other))           # 別人的暫存不碰
         for p in (old_zip, stale_zip, old_log, side_log, half):
             self.assertFalse(os.path.exists(p), p)
-        for p in (fresh, staged_zip, new_log, keep_rb, used):
+        for p in (fresh, staged_zip, new_log, hang_log, keep_rb, used):
             self.assertTrue(os.path.exists(p), p)
         self.assertFalse(os.path.exists(os.path.join(rb, "gone-app")))
         self.assertNotIn("magpie", self.hub.store.section("staged"))

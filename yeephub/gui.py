@@ -214,8 +214,12 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self._known_w = w if w > 1 else 0
         except tk.TclError:
             self._known_w = 0
+        if self._hold is not None:                  # 蓋著的那張是舊畫面的（v0.87.0）：先拿掉，不然新畫面會被它蓋住
+            self._hold.lift()
+            self._hold = None
         for w in self.root.winfo_children():
-            w.destroy()
+            remove(w)
+        drop_timers(self.root)
         self._was, self.cards, self.sections = self.cards, {}, {}
         self.wall = self.side = None
         self._fill_job = False
@@ -482,7 +486,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         不要畫好了又跳一下。可以一層包一層，只有最外面那層做。"""
         canvas = self.scroll.canvas
         if self._hold is None or self._hold.widget is not canvas:
-            self._hold = stillpaint.Hold(canvas)
+            self._hold = stillpaint.Hold(canvas, self.root)
         hold = self._hold
         with hold:
             yield
@@ -1867,10 +1871,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                     self.on_quit()
                 except Exception:  # noqa: BLE001
                     pass
-            try:
-                self.root.destroy()
-            except tk.TclError:
-                pass
+            remove(self.root)               # 一定要關得掉：停在一半的話程式不會結束（v0.87.0）
 
     def open_versions(self, tab="released"):
         if self.versions_dlg is not None:
@@ -1960,6 +1961,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             except tk.TclError:
                 pass
         self._later_jobs.clear()
+        drop_timers(self.root, everything=True)         # 上面沒列到的（例如寬度變了等著重排的）也一起停（v0.87.0）
         if self in _WINDOWS:
             _WINDOWS.remove(self)
 
@@ -2343,11 +2345,10 @@ KEEP_SECTIONS = ("ui", "ui_aside", "dirs", "skip", "custom", "launch_args", "ins
 def _throw_away(root):
     """開到一半的視窗：排著的取消、整個拿掉（留著的話，之後的圖都會畫到它那裡去）。"""
     try:
-        for job in root.tk.splitlist(root.tk.call("after", "info")):
-            root.after_cancel(job)
-        root.destroy()
-    except tk.TclError:
-        pass
+        drop_timers(root, everything=True)
+    except tk.TclError:                 # 視窗早就沒了
+        return
+    remove(root)
 
 
 def _open_window(hub, make_root):
@@ -2425,8 +2426,10 @@ def main(argv=None, hub=None):
         return root
     root, win = _open_window(hub, make_root)
     root.report_callback_exception = win.log_error      # 長久開著：一個按鈕出錯不要整個掉（v0.13.0）
-    server = None
+    server = watch = None
     if not getattr(hub, "demo_root", None):
+        from . import hang
+        watch = hang.Watch(root, os.path.join(hub.data_dir, "logs"), hub.write_error).start()      # 整個沒有反應的時候記下停在哪裡（v0.87.0）
         try:
             server = instance.Server(hub.data_dir, lambda a, arg: win.q.put(("instance", a, arg))).start()
             win.on_quit = server.stop
@@ -2474,6 +2477,8 @@ def main(argv=None, hub=None):
     try:
         root.mainloop()
     finally:
+        if watch is not None:
+            watch.stop()
         if server is not None:
             server.stop()
     return 0
@@ -2832,9 +2837,16 @@ def shot_main(argv):
         win.show_detail("notebook")
         take("detail")
         win.hide_detail()
+        def broken():
+            """一打開就關掉的軟體（示範）：看紀錄。"""
+            c, path = win.cards["inspectr"], hub.log_path("inspectr")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Traceback (most recent call last):\n  File \"launcher.py\", line 12, in <module>\n    import qcodes\nModuleNotFoundError: No module named 'qcodes'\n")
+            c.fail = {"code": 1, "log": path, "tail": procs.tail(path)}
+            return c.on_show_log()
         for name, fn in (("health", win.open_health), ("receive", win.open_receive_batch), ("settings", win.open_settings), ("looks", win.on_looks),
                          ("welcome", lambda: WelcomeDialog(win)), ("ai", lambda: win.on_ai() or win.ai_dlg), ("activity", win.open_activity),
-                         ("log", lambda: next(c for c in win.cards.values() if (c.v or {}).get("receive_fail")).on_receive_log()),
+                         ("log", broken),
                          ("cover", lambda: win.open_cover("magpie")), ("versions", lambda: win.open_versions("pending") or win.versions_dlg), ("notes", lambda: win.open_notes("notebook")), ("palette", lambda: win.open_palette() and win.palette)):
             try:
                 take(name, fn())

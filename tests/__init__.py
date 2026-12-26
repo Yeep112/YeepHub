@@ -88,6 +88,31 @@ if sys.platform.startswith("win") and not os.environ.get("YEEPHUB_SHOTS") and os
 atexit.register(_report_times)
 
 
+# 主視窗拆到一半出錯時整個拿掉（v0.87.0）：留著的話，後面每個測試的圖都會畫到那個壞掉的視窗，
+# 一個錯變成一百多個「image doesn't exist」，看不出是哪一個先壞的（v0.86.0 的 Windows 雲端測試就是這樣）。那一個錯照樣算。
+def _no_half_windows():
+    try:
+        import tkinter
+    except ImportError:
+        return
+    real = tkinter.Tk.destroy
+
+    def destroy(self):
+        try:
+            real(self)
+        except tkinter.TclError:
+            if tkinter._default_root is self:
+                try:
+                    self.tk.call("destroy", self._w)
+                except tkinter.TclError:
+                    pass
+                tkinter._default_root = None
+            raise
+    tkinter.Tk.destroy = destroy
+
+
+_no_half_windows()
+
 # 收更新紀錄（yeep-core receivemark）只能讀寫暫存資料夾裡的（v0.23.1）：示範資料的開發資料夾是使用者電腦上真的 D:\\…，
 # 讀到真的紀錄，測試結果就跟著那台電腦最近收了什麼變（v0.23.0 在使用者電腦 5 個沒過）。在雲端那些資料夾不存在、測試會過，
 # 所以這裡直接擋：碰到暫存以外的就失敗，在雲端也抓得到。

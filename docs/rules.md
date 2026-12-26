@@ -179,6 +179,9 @@
    - 自我測試一定要包含 **40 個假軟體**（`demo.make(extra=40)`），在 100%、150% 縮放、560×420 到 1920×1040 都不能被切掉；網站測試也有 40 個假軟體。
    - 加新軟體時：給它 `group`、`color`、`icon`、`screenshot`（用假資料拍，不能有個人資料，例如 Tallomi 的照片和帳目）。
 13. **tkinter 小心**：繼承 Tk 元件的類別不能用 `self._w` 這種名字（那是 Tk 自己的元件路徑，蓋掉會出錯）；`after`／`after_idle` 排的工作在 `destroy()` 時要取消。
+    **計時一律掛在主視窗上（`root.after`）**，不要掛在會被拆掉的元件上（v0.87.0，v0.86.0 的 Windows 雲端測試倒在這裡）：tkinter 用記憶體位址幫函式取名字，元件拆掉後那個名字馬上可能被新的按鈕用到，
+    留著的計時、晚一步的取消就動到別人的；那個按鈕之後拆不掉，換外觀剩半個畫面、結束時視窗關不掉。`_build` 最後的 `drop_timers`、拆元件用 `remove(w)` 是保險。
+    綁在整個視窗的（`bind_all`、`root.bind`）只綁一次、不要每次重建都再綁：tkinter 不會丟掉舊的，它拿著的那一整塊畫面會一直留著（`_wheel_to`）。`tests/test_leftovers.py` 三種都會抓。
 15. **截圖**：`docs/shots/<id>.png` 一律 640×400、256 色、用假資料拍（不能有個人資料、真實帳本或量測資料）。
     高解析度版（v0.9.0）：網站一律用 WebP（`<id>-w480／800／960／1280.webp`，小 3～4 倍）；桌面版另外有 `<id>-w480／-w800.png`（Tk 讀不了 WebP，桌面最大用到 800），
     全彩、16:10，原圖夠寬才做；`shots_from_log.py` 自己轉 WebP（要 Pillow，`WEBP_WIDTHS`、`DESKTOP_PNG`；`WEBP_WIDTHS` 和 `app.js` 的要一樣）；`docs/shots/sizes.json` 列每個軟體有哪幾種
@@ -440,6 +443,8 @@
     以前 `_poll` 中間出了沒想到的錯就不再排，之後進度、結果、點右下角的圖示、AI 連線全部沒有反應（`tests/test_errors.py`）；
     `tray` 剛登入時工作列還沒出來 → `retry_interval_ms` 重試（2 秒×30、10 秒×30）＋TaskbarCreated；`maybe_restart_self`：藏在背景、沒在忙、這個程式資料夾的 release.json 比正在跑的新
     → 先 `on_quit`（放掉 instance）、`_spawn_background` 開新的、再 `quit_app`（看程式資料夾自己的 release.json，所以不會一直重開）；`autostart.note_background_start` 記開機那次的時間。
+    整個視窗停住 30 秒以上、或突然不見：`hang.py`（v0.87.0）把每個執行緒停在哪一行寫進 `logs/hang.log`，畫面回來或下次打開時併進 `error.log`（體檢看得到）。
+    只有程式的檔名、行號、函式名；電腦睡著、對話框開著等你按不算。使用者說「當掉」「沒反應」時先請他按體檢的「看錯誤紀錄」→「複製給 Claude」。
 
 96. **畫面不要沒事重畫、不要整頁跳**（v0.56.0，使用者 2026-12-24 的影片、「頁面刷新的時候會卡頓」「所有卡片都會重畫的樣子」）：Windows 上一個一個元件重畫看得到，電腦忙時要 2 秒。
     - 重新整理一律 `Card.refresh_if_changed`（比 `HubWindow.card_sig`）；直接 `refresh` 只用在那張卡片真的變了（展開、收起）。**卡片畫的時候讀了 `view` 以外的東西，一定要加進 `card_sig`**，

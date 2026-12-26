@@ -100,8 +100,11 @@ def api():
 class Hold:
     """with Hold(元件): …　可以一層包一層（只有最外面那層真的停、真的畫）。"""
 
-    def __init__(self, widget):
-        self.widget, self.depth, self.hwnd, self.top, self.job = widget, 0, None, None, None
+    def __init__(self, widget, clock=None):
+        """clock：「拿掉蓋著的那張」的計時掛在誰身上。要用主視窗本身：widget 換外觀時會被拆掉，掛在它身上的計時跟著沒了，
+        那張就一直蓋著；而且它的名字可能剛好被新的按鈕用到，取消的時候取消到別人的（v0.87.0，Windows 的雲端測試抓到）。"""
+        self.widget, self.clock = widget, clock if clock is not None else widget
+        self.depth, self.hwnd, self.top, self.job = 0, None, None, None
 
     def __enter__(self):
         self.depth += 1
@@ -135,14 +138,14 @@ class Hold:
             if self.top is not None:
                 try:
                     # 計時器排在「畫出來」後面：輪到它的時候底下都畫好了
-                    self.job = self.widget.after(LIFT_MS, self._idle)
+                    self.job = self.clock.after(LIFT_MS, self._idle)
                 except Exception:  # noqa: BLE001
                     self.lift()
         return False
 
     def _idle(self):
         try:
-            self.job = self.widget.after_idle(self.lift)
+            self.job = self.clock.after_idle(self.lift)
         except Exception:  # noqa: BLE001
             self.lift()
 
@@ -150,7 +153,7 @@ class Hold:
         if self.job is not None:
             job, self.job = self.job, None
             try:
-                self.widget.after_cancel(job)
+                self.clock.after_cancel(job)
             except Exception:  # noqa: BLE001
                 pass
 

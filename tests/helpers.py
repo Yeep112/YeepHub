@@ -203,3 +203,20 @@ def until(root, cond, secs=20, settle=2):
         if time.monotonic() > end:
             return False
         time.sleep(0.02)
+
+
+def strays(root):
+    """拆掉東西以後留下來的（v0.87.0）→ (命令被別人刪掉的元件, 沒有人要的計時)。兩個都要是空的：
+    tkinter 用記憶體位址幫函式取名字，拆掉的名字很快會被新的元件用到；留著的計時、晚一步的取消就動到別人的，之後那個元件會拆不掉。"""
+    call, split = root.tk.call, root.tk.splitlist
+    there = set(split(call("info", "commands")))
+    lost, late, line = [], [], [root]
+    while line:
+        w = line.pop()
+        line += w.winfo_children()
+        lost += [f"{w}：{name}" for name in (w._tclCommands or []) if name not in there]
+    for job in split(call("after", "info")):
+        name = split(split(call("after", "info", job))[0])[0]
+        if name not in there:
+            late.append(name)
+    return lost, late

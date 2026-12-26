@@ -417,6 +417,9 @@ def _pieces(line):
                 hold = p
             elif out and p[0] in _NO_START and not out[-1].isspace():
                 out[-1] += p
+            elif len(out) > 1 and p in ("✓", "✗") and out[-1] == " ":          # 「v1.2.3 ✓」的勾不要自己跑到下一行最前面（v0.87.0）
+                out.pop()
+                out[-1] += " " + p
             else:
                 out.append(p)
     if hold:

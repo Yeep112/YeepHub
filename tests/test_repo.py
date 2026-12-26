@@ -84,7 +84,7 @@ class RepoTest(unittest.TestCase):
         stdlib = set(sys.builtin_module_names) | {
             "__future__", "argparse", "ast", "atexit", "contextlib", "copy", "ctypes", "difflib", "glob", "hashlib", "io", "json", "os",
             "pathlib", "queue", "re", "shutil", "signal", "subprocess", "sys", "tempfile", "threading", "time",
-            "tkinter", "typing", "unittest", "urllib", "webbrowser", "zipfile", "collections", "functools",
+            "tkinter", "typing", "unittest", "urllib", "weakref", "webbrowser", "zipfile", "collections", "functools",
             "itertools", "math", "string", "struct", "datetime", "platform", "socket", "ssl", "errno", "stat", "fnmatch", "warnings",
             "base64", "hmac", "secrets", "http", "traceback", "colorsys", "xml", "zlib",
             "winreg", "msvcrt", "_winapi"}  # 最後三個只在 Windows 上 import（Linux 產生的清單裡沒有）

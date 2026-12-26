@@ -137,6 +137,8 @@ def sweep(hub, now=None, temp_root=None):
     logs = os.path.join(data, "logs")
     for name in _ls(logs):
         p = os.path.join(logs, name)
+        if name == "hang.log":                          # 開著的時候一直用著（hang.py），結束時它自己刪
+            continue
         base = name[:-4] if name.endswith(".log") else name
         extra = "-" in base and base.rsplit("-", 1)[1].isdigit()       # 被佔用時另開的
         if _age(p, now) > LOG_DAYS * DAY or (extra and _age(p, now) > DAY):

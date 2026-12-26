@@ -78,6 +78,13 @@ class PaintTest(unittest.TestCase):
         for w in range(5, 420, 9):                                    # 對半找和一個字一個字刪的結果一樣
             self.assertEqual(looks.clip_text(Font, long, w), one_by_one(long, w), w)
 
+    def test_a_tick_never_starts_a_line(self):
+        """「LowTempAnalysis v0.9.0 ✓」的勾不要自己跑到下一行最前面（v0.87.0，Windows 的截圖上看到的）。"""
+        text = "Notebook v0.9.0 ✓、Inspectr v0.9.0 ✓、LowTempAnalysis v0.9.0 ✓、Magpie v0.9.0 ✗"
+        for width in range(12, 60):
+            for line in paint.break_text(len, text, width).split("\n"):
+                self.assertNotIn(line[:1], "✓✗", (width, line))
+
     def test_break_text_facts_and_units(self):
         """v0.70.0：一項一項的事實整項換行、不留落單的「·」；數字和單位不拆開；最後一行不會只剩一個字。"""
         text = "下載約 1.9 MB　·　裝好約 8.6 MB　·　時間：約 1～7 秒"
