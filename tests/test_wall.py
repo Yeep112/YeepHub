@@ -1,0 +1,629 @@
+"""首頁「封面牆」（v0.67.0，使用者 2026-12-26「所有介面都可以繼續美化創新 現在太單調了」→「好 就這樣做 並且未來會有更多軟體喔」）。
+
+點封面就打開、右鍵有選單、拖著換位置、鍵盤也能用；要處理的事集中在右邊。資料都是示範的。"""
+import os
+import time
+import unittest
+from unittest import mock
+
+from tests.helpers import until, write
+from yeephub import demo
+
+try:
+    import tkinter as tk
+    _r = tk.Tk()
+    _r.destroy()
+    HAVE_TK = True
+except Exception:  # noqa: BLE001
+    HAVE_TK = False
+
+
+class _WallCase(unittest.TestCase):
+    OWNER, EXTRA, SIZE = True, 0, "1280x860"
+
+    def setUp(self):
+        from yeephub import gui
+        self.gui = gui
+        self.hub, self.d = demo.make(owner_mode=self.OWNER, extra=self.EXTRA, home="wall")
+        self.addCleanup(demo.cleanup, self.d)
+        self.root = tk.Tk()
+        self.win = gui.HubWindow(self.root, self.hub)
+        self.addCleanup(self.shut)
+        self.root.geometry(self.SIZE + "+0+0")
+        self.pump(6)
+        self.assertIsNotNone(self.win.wall)
+
+    def shut(self):
+        if not self.win._closed:
+            self.win.close()
+        self.root.destroy()
+
+    def pump(self, n=4):
+        self.gui._pump(self.root, n)
+
+    def mouse(self, what, x, y, dx=0, dy=0):
+        c = self.win.wall.canvas
+        c.event_generate(what, x=int(x), y=int(y), rootx=int(c.winfo_rootx() + x), rooty=int(c.winfo_rooty() + y))
+
+    def middle(self, aid):
+        t = self.win.wall.tiles[aid]
+        top = self.win.wall.canvas.canvasy(0)
+        return t.x + t.w // 2, int(t.y - top + t.h // 2)
+
+    def click(self, aid):
+        x, y = self.middle(aid)
+        self.mouse("<Motion>", x, y)
+        self.mouse("<ButtonPress-1>", x, y)
+        self.mouse("<ButtonRelease-1>", x, y)
+        self.pump(2)
+
+    def texts(self, aid):
+        c, t = self.win.wall.canvas, self.win.wall.tiles[aid]
+        return [c.itemcget(i, "text") for i in c.find_withtag(t.tag) if c.type(i) == "text"]
+
+    def side(self):
+        """右邊那一塊現在看得到的字（不管在哪裡換行：每台電腦的字寬不一樣）。"""
+        out = []
+
+        def walk(w):
+            if not w.winfo_ismapped():
+                return
+            if isinstance(w, tk.Label) and w.cget("text"):
+                out.append(str(w.cget("text")).replace("\n", ""))
+            for c in w.winfo_children():
+                walk(c)
+        walk(self.win.side)
+        return out
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class WallTest(_WallCase):
+    def test_every_app_has_a_cover_and_yeep_hub_is_not_one_of_them(self):
+        w = self.win.wall
+        self.assertEqual(set(w.tiles), {a["id"] for a in self.hub.apps() if a.get("role") != "hub"})
+        self.assertTrue(all(t.img is not None and not t.rough for t in w.tiles.values()))
+        for aid, t in w.tiles.items():
+            name = "".join(x for x in self.texts(aid))
+            self.assertIn(self.hub.app(aid)["name"].split()[0], name)
+        first = w.tiles[w.order[0]]
+        self.assertTrue(first.big and first.w * first.h == max(t.w * t.h for t in w.tiles.values()))
+        self.assertIn(str(time.localtime().tm_mday), self.texts("daybook"))                 # 封面上是今天幾號
+
+    def test_click_opens_and_carries_where_you_left_off(self):
+        opened = []
+        with mock.patch.object(self.win, "open_app", lambda card, *a, **k: opened.append(card.app["id"])):
+            with mock.patch.object(self.hub, "resume_of", lambda aid: {}):
+                self.click("magpie")
+                self.assertEqual(opened, ["magpie"])
+            handed = []
+            with mock.patch.object(self.hub, "resume_of", lambda aid: {"sample": "P038"}), \
+                    mock.patch.object(self.win, "handoff", lambda src, aid, ctx, *a: handed.append((aid, ctx))):
+                self.win.wall_sync()
+                self.click("magpie")
+            self.assertEqual((handed, opened), ([("magpie", {"sample": "P038"})], ["magpie"]))
+            # 按下去才發現按錯：移開再放，不算
+            x, y = self.middle("magpie")
+            self.mouse("<ButtonPress-1>", x, y)
+            x2, y2 = self.middle("daybook")
+            with mock.patch.object(self.gui.Wall, "_on_drag", lambda *a: None):
+                self.mouse("<ButtonRelease-1>", x2, y2)
+            self.assertEqual(opened, ["magpie"])
+
+    def test_not_installed_or_broken_shows_what_to_do_instead(self):
+        w = self.win
+        for card in (w.cards["magpie"],):
+            card.v = dict(card.v, is_installed=False)
+        with mock.patch.object(w, "open_app") as go:
+            w.cards["magpie"].unfilled = True
+            w.wall_open("magpie")
+            go.assert_not_called()
+        self.pump()
+        self.assertEqual(w.side_aid, "magpie")
+        self.assertTrue(w.cards["magpie"].winfo_ismapped())
+
+    def test_menu_has_the_same_things_as_the_card(self):
+        w = self.win
+        texts = [i[0] for i in w.wall_menu_items("magictool") if i]
+        for want in ("打開", "詳細", "放到最大的那一格", "釘選", "換封面圖片"):
+            self.assertTrue(any(want in t for t in texts), (want, texts))
+        run = {i[0]: i[1] for i in w.wall_menu_items("magictool") if i}
+        run["放到最大的那一格"]()
+        self.pump()
+        self.assertEqual(w.wall.order[0], "magictool")
+        self.assertTrue(w.wall.tiles["magictool"].big)
+        self.assertNotIn("放到最大的那一格", [i[0] for i in w.wall_menu_items("magictool") if i])
+        next(i[1] for i in w.wall_menu_items("magictool") if i and "詳細" in i[0])()
+        self.pump()
+        self.assertEqual(w.side_aid, "magictool")
+
+    def test_drag_changes_places_and_is_remembered(self):
+        w = self.win
+        before = list(w.wall.order)
+        (x, y), (x2, y2) = self.middle(before[-1]), self.middle(before[1])
+        with mock.patch.object(w, "open_app") as go:
+            self.mouse("<ButtonPress-1>", x, y)
+            self.mouse("<B1-Motion>", (x + x2) // 2, (y + y2) // 2)
+            self.mouse("<B1-Motion>", x2, y2)
+            self.assertTrue(w.wall.canvas.find_withtag("ring"))                             # 會換到哪一張，看得到框
+            self.mouse("<ButtonRelease-1>", x2, y2)
+            go.assert_not_called()
+        self.pump()
+        want = [before[0], before[-1]] + before[1:-1]
+        self.assertEqual(w.wall.order, want)
+        self.assertEqual([i for i in self.hub.custom_order() if i in want], want)
+        w.build()
+        self.pump()
+        self.assertEqual(w.wall.order, want)
+
+    def test_order_stays_put_while_open(self):
+        """常用的在前面，但開著的時候不會自己換：下次點才不會點錯。"""
+        w, before = self.win, list(self.win.wall.order)
+        last = before[-1]
+        self.hub.store.section("opens")[last] = {"n": 99, "at": time.time()}
+        w.layout()
+        self.pump()
+        self.assertEqual(w.wall.order, before)
+
+    def test_arrow_keys_and_enter(self):
+        w = self.win
+        w.wall.canvas.focus_force()
+        self.pump(2)
+        w.wall_move("Right")
+        self.assertIsNotNone(w.wall.picked)
+        self.assertTrue(w.wall.canvas.find_withtag("ring"))
+        first = w.wall.picked
+        w.wall_move("Down")
+        self.assertNotEqual(w.wall.picked, first)
+
+    def test_nothing_is_made_again_when_nothing_changed(self):
+        w = self.win
+        made, orig = [], tk.BaseWidget.__init__
+
+        def init(x, *a, **k):
+            made.append(type(x).__name__)
+            return orig(x, *a, **k)
+        self.assertTrue(until(self.root, lambda: not any(c.unfilled for c in w.cards.values()), settle=3))
+        items = len(w.wall.canvas.find_all())
+        ids = set(w.wall.canvas.find_all())
+        with mock.patch.object(tk.BaseWidget, "__init__", init):
+            w.wall_sync()
+            w.layout()
+            self.pump()
+        self.assertEqual(made, [])
+        self.assertEqual((len(w.wall.canvas.find_all()), set(w.wall.canvas.find_all())), (items, ids))
+
+    def test_resize_uses_the_same_pictures_again(self):
+        """放大再還原：剛剛那個大小的圖還在，不用重畫。"""
+        w, small = self.win, {}
+        small = {i: id(t.img) for i, t in w.wall.tiles.items()}
+        self.root.geometry("1500x900")
+        self.pump(6)
+        self.assertTrue(until(self.root, lambda: not any(t.rough for t in w.wall.tiles.values())))
+        self.assertNotEqual({i: id(t.img) for i, t in w.wall.tiles.items()}, small)
+        self.root.geometry(self.SIZE)
+        self.pump(6)
+        self.assertEqual({i: id(t.img) for i, t in w.wall.tiles.items()}, small)
+
+    def test_big_screen_shows_something_at_once_then_sharpens(self):
+        w = self.win
+        t = w.wall.tiles[w.wall.order[0]]
+        t.w, t.h, t.sig = 1500, 1000, None
+        w.wall._images.clear()
+        w.wall._draw(t)
+        self.assertTrue(t.rough)
+        self.assertEqual((t.img.width(), t.img.height()), (1500, 1002))                     # 低解析度放大 3 倍（多出來的不到 3 格）
+        self.assertTrue(until(self.root, lambda: not t.rough))
+        self.assertEqual((t.img.width(), t.img.height()), (1500, 1000))
+
+    def test_own_picture_and_gif_moves_only_under_the_mouse(self):
+        w = self.win
+        gif = demo.demo_gif(os.path.join(self.d, "pics", "demo.gif"))
+        self.assertIsNone(w.set_card_picture("magictool", gif))
+        self.pump()
+        t = w.wall.tiles["magictool"]
+        self.assertIsNotNone(w.wall.looks["magictool"]["picture"])
+        self.assertIn("用回原本的封面", [i[0] for i in w.wall_menu_items("magictool") if i])
+        self.assertIsNone(w.wall._gif)
+        w.wall._set_hover("magictool")
+        self.assertTrue(until(self.root, lambda: w.wall._gif is not None and w.wall._gif[2] > 0))
+        self.assertIs(w.wall._gif[1], t.img)
+        w.wall._set_hover(None)
+        self.assertIsNone(w.wall._gif)
+        self.hub.ui_set("reduce_motion", True)
+        w.wall._set_hover("magictool")
+        self.assertIsNone(w.wall._gif)
+        w.wall._set_hover(None)
+        w.cards["magictool"].on_clear_picture()
+        self.pump()
+        self.assertIsNone(w.wall.looks["magictool"]["picture"])
+
+    def test_new_apps_get_covers_by_themselves(self):
+        """自己加進來的軟體（yeep.json）：沒有圖也有封面，寫了 cover 就用它的。"""
+        from yeephub import covers, localapps
+        folder = os.path.join(self.d, "Sample")
+        man = {"yeep": 1, "id": "sampletool", "name": "樣品工具", "color": "#0f766e", "launch": ["run.bat"], "cover": "art/cover.svg"}
+        svg = covers.auto_svg("waves", "#ff0000")
+        write(os.path.join(folder, "art", "cover.svg"), svg)
+        app = localapps.to_app(localapps.validate(man), folder)
+        self.assertEqual(covers.cover_for(app).bg, covers.parse(svg).bg)
+        app = localapps.to_app(localapps.validate(dict(man, cover="rings")), folder)
+        self.assertEqual((covers.pattern_of(app), covers.file_of(app)), ("rings", None))
+        for bad in ("../x.svg", "C:\\x.svg", "x.png", 5, "/etc/x.svg"):
+            self.assertNotIn("cover", localapps.validate(dict(man, cover=bad)))
+        app = localapps.to_app(localapps.validate(dict(man, cover="沒有.svg")), folder)
+        self.assertTrue(covers.cover_for(app).layers)
+
+    def test_theme_changes_the_tone(self):
+        w, strip = self.win, self.win.wall.tiles["magpie"].strip
+        w.set_theme("dark")
+        self.pump()
+        self.assertEqual(w.home, "wall")
+        self.assertNotEqual(self.win.wall.tiles["magpie"].strip, strip)
+        self.assertEqual(self.win.wall.canvas.cget("bg"), self.gui.THEMES["dark"]["wall"])
+
+    def test_buttons_are_flat_everywhere(self):
+        """平的按鈕：沒有外框、漸層、厚度。小視窗裡的也一樣（以前兩種樣子混在一起）。"""
+        w = self.win
+        for kind in ("primary", "secondary", "soft", "owner", "danger", "ghost", "chip", "chip_on", "flat", "solid", "side"):
+            b = self.gui.Btn(w.root, w, "按鈕", kind=kind)
+            for hover, down in ((False, False), (True, False), (True, True)):
+                self.assertEqual(b.look(hover, down)[2:], (None, None, None), kind)
+            b.off("原因")
+            self.assertEqual(b.look(False, False)[2:], (None, None, None), kind)
+            b.destroy()
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class SideTest(_WallCase):
+    """右邊那一塊：要你處理的事，最要緊的在最上面。"""
+
+    def test_what_waits_for_you(self):
+        w = self.win
+        n, words, rows = w.side_rows()
+        ready = [r["aid"] for r in rows if r["kind"] == "ready"]
+        self.assertEqual((n, words), (len(ready), "個更新等你收"))
+        self.assertTrue(ready)
+        got = self.side()
+        self.assertIn(str(n), got)
+        self.assertIn("個更新等你收", got)
+        self.assertTrue(any(t.startswith("一個一個收") for t in got))
+        with mock.patch.object(w, "start_receive") as go:
+            w.side.button(ready[0], "receive").invoke()
+            self.assertEqual(go.call_count, 1)
+            self.assertEqual(go.call_args[0][0].app["id"], ready[0])
+        for r in rows:                                                                     # 雲端還在測的不會有「收下」
+            if r["kind"] == "testing":
+                self.assertEqual(r["btns"], [])
+                self.assertIn("全部通過才能收", r["text"])
+
+    def test_while_one_is_being_received_the_others_say_who_they_wait_for(self):
+        w = self.win
+        ready = [r["aid"] for r in w.side_rows()[2] if r["kind"] == "ready"]
+        card = w.cards[ready[0]]
+        card.busy, card.bg_receiving = True, True
+        w.wall_sync()
+        self.pump()
+        n, words, rows = w.side_rows()
+        self.assertIn(f"正在收 {card.app['name']}", words)
+        self.assertEqual((rows[0]["kind"], rows[0]["aid"]), ("going", ready[0]))
+        other = next(r for r in rows if r["kind"] == "ready")
+        self.assertIn(f"{card.app['name']} 收完就能收", other["text"])
+        self.assertNotIn("receive", [b[0] for b in other["btns"]])
+        if ready[0] in w.wall.tiles:
+            self.assertIn("收更新中", w.wall.looks[ready[0]]["badge"][0])
+        card.busy, card.bg_receiving = False, False
+
+    def test_downloading_shows_on_the_cover_too(self):
+        w, card = self.win, self.win.cards["magpie"]
+        card.busy, card.stage, card.stage_pct, card.stage_text = True, "download", 45, "下載中 4.5 MB / 10 MB"
+        w.wall_sync()
+        self.pump()
+        self.assertEqual(w.wall.looks["magpie"]["badge"][0], "下載中 45%")
+        self.assertIn("下載中 4.5 MB / 10 MB", self.side())
+        bars = [i for i in w.wall.canvas.find_withtag("t:magpie") if w.wall.canvas.type(i) == "rectangle"]
+        t = w.wall.tiles["magpie"]
+        widths = [w.wall.canvas.coords(i)[2] - w.wall.canvas.coords(i)[0] for i in bars]
+        self.assertIn(int(t.w * 0.45), [int(x) for x in widths])
+        card.busy, card.stage = False, None
+
+    def test_changing_one_row_keeps_the_others(self):
+        """雲端測完一個：只換那一格，其他格的元件都還是原來的（以前整塊重做，會閃一下）。"""
+        w = self.win
+        rows = w.side_rows()[2]
+        aid = next(r["aid"] for r in rows if r["kind"] == "testing")
+        frames = {s[:2]: p["frame"] for s, p in zip(w.side.shape, w.side.parts["rows"])}
+        pend = w.cards[aid].v["pending"]
+        pend.update(ci_state="success", ci_text="全部通過（6 項）")
+        w.cards[aid].v["can_receive"] = True
+        w.wall_sync()
+        self.pump()
+        after = {s[:2]: p["frame"] for s, p in zip(w.side.shape, w.side.parts["rows"])}
+        same = [k for k in after if frames.get(k) is after[k]]
+        self.assertGreaterEqual(len(same), len(after) - 2, after)
+        self.assertIn(("ready", aid), after)
+        y = [p["frame"].winfo_y() for p in w.side.parts["rows"]]
+        self.assertEqual(y, sorted(y))                                                     # 畫面上的順序跟資料的順序一樣
+
+    def test_errors_are_seen_even_though_the_card_is_hidden(self):
+        w, card = self.win, self.win.cards["magpie"]
+        card.say("更新失敗：網路斷了，再按一次「更新」", error=True)
+        self.pump()
+        self.assertTrue(any("網路斷了" in t for t in self.side()))
+        w.side.button("magpie", "ok").invoke()
+        self.pump()
+        self.assertFalse(any("網路斷了" in t for t in self.side()))
+
+    def test_details_and_back(self):
+        w = self.win
+        w.show_detail("magictool")
+        self.pump(6)
+        card = w.cards["magictool"]
+        self.assertTrue(card.winfo_ismapped() and card.open_btn.winfo_ismapped())
+        self.assertLessEqual(card.winfo_width(), w.side.inside() + 2)
+        self.assertEqual([c.app["id"] for c in w.cards.values() if c.winfo_ismapped()], ["magictool"])
+        w.show_detail("magpie")
+        self.pump()
+        self.assertEqual([c.app["id"] for c in w.cards.values() if c.winfo_ismapped()], ["magpie"])
+        w.hide_detail()
+        self.pump()
+        self.assertFalse([c for c in w.cards.values() if c.winfo_ismapped()])
+        self.assertIn("個更新等你收", self.side())
+
+    def test_jumping_in_and_escape_out(self):
+        """通知、指令面板說「看這個軟體」：右邊直接打開它；Esc 回去。"""
+        w = self.win
+        w.jump_to("magpie")
+        self.pump()
+        self.assertEqual((w.side_aid, bool(w.cards["magpie"].winfo_ismapped())), ("magpie", True))
+        key = mock.Mock(keysym="Escape", char="", state=0, widget=w.wall.canvas)
+        self.assertEqual(w.on_key(key), "break")
+        self.assertIsNone(w.side_aid)
+        self.assertNotEqual(w.on_key(key), "break")                                        # 已經在總覽：不搶 Esc
+
+    def test_what_changed_opens_the_notes(self):
+        w = self.win
+        aid = next(r["aid"] for r in w.side_rows()[2] if r["kind"] == "ready")
+        w.side.button(aid, "what").invoke()
+        self.pump(6)
+        self.assertEqual(w.side_aid, aid)
+        self.assertTrue(w.cards[aid].winfo_ismapped())
+
+    def test_check_button_cannot_run_twice(self):
+        w = self.win
+        with mock.patch.object(w, "start_refresh") as go:
+            w.side.check.invoke()
+            self.assertEqual(go.call_count, 1)
+
+    def test_nothing_private_on_the_wall(self):
+        """卡片上的個人數字、最近一筆不會寫在封面或右邊（那些只在點開的卡片裡）。"""
+        shown = " ".join(self.side() + sum((self.texts(a) for a in self.win.wall.tiles), []))
+        seen = 0
+        for app in self.hub.apps():
+            data = self.hub.card_data(app) or {}
+            for _label, value, _tone in data.get("items") or []:
+                seen += 1
+                self.assertNotIn(str(value), shown, app["id"])
+            if data.get("line"):
+                self.assertNotIn(data["line"], shown)
+        self.assertGreater(seen, 2)                                                        # 示範資料真的有數字可以比
+        self.assertNotIn(self.d, shown)
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class NarrowTest(_WallCase):
+    SIZE = "620x700"
+
+    def test_the_panel_opens_over_the_covers_and_goes_away(self):
+        w = self.win
+        self.assertEqual(w.side_mode, "off")
+        self.assertIn(w.side_btn, w.hdr_btns)
+        self.assertIn("個更新", w.side_btn.cget("text"))
+        w.side_btn.invoke()
+        self.pump()
+        self.assertEqual((w.side_mode, w.wall.winfo_ismapped()), ("over", False))
+        self.assertIn("封面", w.side_btn.cget("text"))
+        w.side_btn.invoke()
+        self.pump()
+        self.assertEqual((w.side_mode, bool(w.wall.winfo_ismapped())), ("off", True))
+        w.show_detail("magpie")                                                            # 從選單看詳細：一樣打得開、回得來
+        self.pump()
+        self.assertEqual(w.side_mode, "over")
+        w.hide_detail()
+        w.toggle_side()
+        self.pump()
+        self.assertEqual(w.side_mode, "off")
+        self.root.geometry("1280x800")                                                     # 變寬：在旁邊，按鈕不見
+        self.pump(6)
+        self.assertEqual(w.side_mode, "beside")
+        self.assertNotIn(w.side_btn, w.hdr_btns)
+        self.root.geometry(self.SIZE)                                                      # 再縮窄：先看封面，不會一縮就被蓋住
+        self.pump(6)
+        self.assertEqual(w.side_mode, "off")
+
+    def test_resizing_past_the_edge_lays_out_once(self):
+        """從小視窗放大：先決定右邊那一塊在不在，封面只排一次（以前先排一次滿的、再排一次）。"""
+        w, sizes = self.win, []
+        orig = type(w.wall).arrange
+
+        def arrange(wall):
+            sizes.append(wall.size()[0])
+            return orig(wall)
+        with mock.patch.object(type(w.wall), "arrange", arrange):
+            self.root.geometry("1400x860")
+            self.pump(6)
+        self.assertEqual(w.side_mode, "beside")
+        self.assertEqual(len(set(sizes)), 1, sizes)
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class UserTest(_WallCase):
+    OWNER = False
+
+    def test_calm_when_up_to_date_and_no_owner_things(self):
+        w = self.win
+        self.assertIsNone(w.recv_btn)
+        n, words, rows = w.side_rows()
+        self.assertEqual(words, "個有新版")
+        self.assertTrue(all(b[0] in ("update", "what", "more") for r in rows for b in r["btns"]))
+        with mock.patch.object(w, "start_update") as go:
+            w.side.button(rows[0]["aid"], "update").invoke()
+            self.assertEqual(go.call_count, 1)
+        for a in self.hub.apps():
+            pub, _ = self.hub.store.get_cache(a["id"], "published")
+            self.hub.store.put_cache(a["id"], "published", dict(pub, version="0.9.0"))
+        w.refresh_cards()
+        self.pump(6)
+        self.assertEqual(w.side_mode, "off")                                               # 沒有事：右邊整塊收起來，封面排滿
+        self.assertTrue(w.status.winfo_ismapped())
+
+    def test_marks_next_to_the_title_and_search_words_fit(self):
+        """專注中、展示模式：標題旁邊的小膠囊，按一下結束；搜尋框變窄時提示換短一點，不會切掉半個字。"""
+        w = self.win
+        w.focus_on(2)
+        self.pump()
+        self.assertIsInstance(w.focus_badge, self.gui.Btn)
+        self.assertTrue(w.focus_badge.winfo_ismapped())
+        w.focus_badge.invoke()
+        self.pump()
+        self.assertFalse(w.focus_active() or w.focus_badge.winfo_ismapped())
+        for size in ("1280x700", "980x700", "760x700"):
+            self.root.geometry(size)
+            self.pump(5)
+            for text in ("", "收更新：3/4 套用到你的資料夾並在你的電腦上測試，這一步最久"):
+                if text:
+                    w.show_flash(text, force=True)
+                    self.assertTrue(until(self.root, lambda: abs(w.island.cur_w - w.island.target_w) < 1))
+                box, ph = w.search_box, w.search_ph
+                right = ph.winfo_rootx() + ph.winfo_reqwidth()
+                if ph.cget("text") != w.SEARCH_WORDS[-1]:                                  # 最短的那句放不下就沒辦法了（字型缺中文的電腦）
+                    self.assertLessEqual(right, box.winfo_rootx() + box.winfo_width(), (size, text))
+                isl = w.header.bbox("island")
+                if isl:
+                    self.assertGreaterEqual(isl[0], box.winfo_x() + box.winfo_width(), (size, text))
+
+    def test_first_time_tells_how_to_go_back(self):
+        w = self.win
+        self.assertFalse(w.tell_new_home())                                                # 示範、截圖不說
+        root, self.hub.demo_root = self.hub.demo_root, None
+        self.addCleanup(setattr, self.hub, "demo_root", root)
+        self.hub.store.section("opens")["magpie"] = {"n": 1, "at": time.time()}
+        self.assertTrue(w.tell_new_home())
+        self.pump()
+        self.assertIn("封面牆", w.notice_state["text"])
+        self.assertFalse(w.tell_new_home())                                                # 只說一次
+        next(b[1] for b in w.notice_state["buttons"] if b[0] == "換回卡片")()
+        self.pump()
+        self.assertEqual((w.home, w.wall, w.notice_state), ("cards", None, None))
+        self.assertEqual(self.hub.ui_get("home"), "cards")
+        w.build()
+        self.assertEqual(w.home, "cards")                                                  # 記得住
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class ManyTest(_WallCase):
+    """以後軟體很多：看得到分類、搜尋，右邊不會變成一長串。"""
+    EXTRA = 40
+
+    def test_filters_search_and_short_lists(self):
+        w = self.win
+        self.assertEqual(len(w.wall.tiles), 47)
+        self.assertTrue(w.filters.winfo_ismapped())
+        chips = [b.cget("text") for b in w.filters.items]
+        self.assertTrue(chips[0].startswith("全部"))
+        rows = w.side_rows()[2]
+        self.assertLessEqual(len([r for r in rows if r["kind"] == "update"]), w.UPDATES_MAX)
+        more = next(b for r in rows for b in r.get("btns", ()) if b[0] == "more")
+        self.assertIn("還有", more[1])
+        more[3]()
+        self.pump()
+        self.assertGreater(len([r for r in w.side_rows()[2] if r["kind"] == "update"]), 20)
+        gid = next(f for f in ("g:life", "g:lab") if any(a.get("group") == f[2:] for a in self.hub.apps()))
+        w.set_filter(gid)
+        self.pump()
+        self.assertEqual({self.hub.app(i).get("group") for i in w.wall.tiles}, {gid[2:]})
+        w.set_filter("all")
+        w.search.set("magpie")
+        self.pump()
+        self.assertEqual(list(w.wall.tiles), ["magpie"])
+        w.search.set("找不到的字zz")
+        self.pump()
+        self.assertTrue(w.wall.empty.winfo_ismapped() and not w.wall.tiles)
+        w.search.set("")
+        self.pump()
+        self.assertEqual((len(w.wall.tiles), w.wall.empty), (47, None))
+
+    def test_short_window_leaves_the_room_to_the_covers(self):
+        """很矮的視窗：分類那一排先不畫（字寬的電腦會排成好幾排，把封面擠到不見）；正在篩選時照樣畫，才取消得掉。"""
+        w = self.win
+        self.root.geometry("900x420")
+        self.pump(6)
+        self.assertFalse(w.filters.winfo_ismapped())
+        self.assertGreater(w.wall.canvas.winfo_height(), 180)
+        w.set_filter("g:lab")
+        self.pump()
+        self.assertTrue(w.filters.winfo_ismapped())
+        w.set_filter("all")
+        self.root.geometry(self.SIZE)
+        self.pump(6)
+        self.assertTrue(w.filters.winfo_ismapped())
+
+    def test_only_what_is_on_screen_is_drawn_first(self):
+        w = self.win.wall
+        w._images.clear()
+        for t in w.tiles.values():
+            t.sig, t.drawn = None, False
+        w.arrange()
+        off = [t for t in w.tiles.values() if not w._on_screen(t)]
+        self.assertTrue(off and not any(t.drawn for t in off))
+        self.assertTrue(all(t.drawn for t in w.tiles.values() if w._on_screen(t)))
+        self.assertTrue(until(self.root, lambda: all(t.drawn for t in w.tiles.values()), secs=30))
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class SwitchTest(_WallCase):
+    """換樣子：封面牆和卡片之間換來換去，開著的小視窗、選好的東西都還在。"""
+
+    def test_looks_window_shows_real_previews_and_stays_open(self):
+        w = self.win
+        dlg = w.on_looks()
+        self.pump()
+        self.assertEqual(set(dlg.homes), {k for k, _n in w.VIEW_MODES})
+        self.assertTrue(dlg.homes["wall"].winfo_ismapped())
+        dlg.pick_home("normal")
+        self.pump()
+        self.assertEqual((w.home, w.wall), ("cards", None))
+        self.assertTrue(w.looks_dlg is not dlg and w.looks_dlg.top.winfo_exists())
+        w.looks_dlg.pick_home("wall")
+        self.pump()
+        self.assertEqual((w.home, len(w.wall.tiles)), ("wall", 7))
+        w.looks_dlg.pick("dark")
+        self.pump()
+        self.assertEqual((w.theme, w.home), ("dark", "wall"))
+        w.looks_dlg.close()
+
+    def test_settings_window_comes_back_to_the_same_page(self):
+        w = self.win
+        dlg = w.open_settings()
+        dlg.query.set("排法")
+        self.pump()
+        dlg._view("compact")
+        self.pump()
+        self.assertEqual(w.view_mode(), "compact")
+        self.assertTrue(w.settings_dlg is not dlg and w.settings_dlg.top.winfo_exists())
+        self.assertEqual(w.settings_dlg.query.get(), "排法")
+        w.settings_dlg._view("wall")
+        self.assertEqual(w.view_mode(), "wall")
+        self.assertNotIn("shelf_recent", [r[0] for r in w.switch_rows()])                  # 封面牆上面沒有那一列，不列沒有用的開關
+        w.settings_dlg.close()
+
+    def test_people_who_chose_compact_or_list_keep_it(self):
+        w = self.win
+        for ui, want in (({"home": None, "compact": True}, "cards"), ({"home": None, "compact": False}, "wall"), ({"home": "cards"}, "cards")):
+            for k, v in ui.items():
+                self.hub.ui_set(k, v)
+            w._load_view_prefs()
+            self.assertEqual(w.home, want, ui)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -18,12 +18,18 @@ class KeysMixin:
     HubWindow 會繼承這個類別；這裡的方法照舊用 self.hub、self.cards…（v0.37.0 從 gui.py 搬出來，內容沒改）。"""
 
     def focus_search(self):
-        self.scroll.canvas.yview_moveto(0)
+        if self.wall is None:
+            self.scroll.canvas.yview_moveto(0)
         self.search_entry.focus_set()
         return "break"
 
     def open_first(self):
         """搜尋框按 Enter：打開第一個看得到、可以開的軟體。"""
+        if self.wall is not None:
+            aid = next((i for i in self.wall.order if not self.why_closed(self.cards[i])), None) or next(iter(self.wall.order), None)
+            if aid is not None:
+                self.wall_open(aid)
+            return "break"
         for _gid, _label, apps in self.groups()[0]:
             for app in apps:
                 card = self.cards.get(app["id"])
@@ -45,6 +51,10 @@ class KeysMixin:
 
     def kb_select(self, aid):
         old, self.kb_aid = self.kb_aid, aid
+        if self.wall is not None:
+            self.wall.canvas.focus_set() if aid else None
+            self.wall.pick(aid)
+            return aid
         for a in (old, aid):
             c = self.cards.get(a) if a else None
             if c is not None:
@@ -58,6 +68,8 @@ class KeysMixin:
 
     def kb_move(self, key):
         """方向鍵在卡片間移動（v0.32.0）：左右＝前一張／下一張；上下＝上一列／下一列裡最靠近的那張。"""
+        if self.wall is not None:
+            return self.wall_move(key)
         rows = self.kb_cards()
         if not rows:
             return None
@@ -82,6 +94,9 @@ class KeysMixin:
             return self.kb_select(None)
         if card is None:
             return None
+        if self.wall is not None and key == "Return":
+            self.wall_open(self.kb_aid)
+            return key
         btn = {"Return": card.open_btn, "u": card.update_btn, "r": card.receive_btn}.get(key)
         if btn is None:
             return None
@@ -108,6 +123,8 @@ class KeysMixin:
             if e.keysym in ("Left", "Right", "Up", "Down"):
                 self.kb_move(e.keysym)
                 return "break"
+            if e.keysym == "Escape" and self.wall_back():
+                return "break"
             if self.kb_aid and (e.keysym != "Return" or cls not in ("Button", "TButton")):
                 return "break" if self.kb_act(e.keysym) is not None or e.keysym == "Escape" else None
             return None
@@ -122,7 +139,7 @@ class KeysMixin:
                 return None
             if int(e.state) & 0x0004:            # Ctrl 按著
                 return None
-            pins = [p for p in self.pins if self.hub.app(p)]
+            pins = self.wall.order if self.wall is not None else [p for p in self.pins if self.hub.app(p)]     # 封面牆：第幾張
             i = int(e.char) - 1
             if i < len(pins):
                 self.dock_open(pins[i])
@@ -190,6 +207,8 @@ class KeysMixin:
                              "run": self.open_receive_batch})
         acts += [{"text": f"外觀：{nm}", "keys": f"theme look {k} 外觀 主題", "hint": "現在用的" if k == self.theme else "",
                   "run": lambda k=k: self.set_theme(k)} for k, nm in THEME_ORDER]
+        acts += [{"text": f"首頁：{nm[2:]}", "keys": f"home view {k} 首頁 排法", "hint": "現在用的" if k == self.view_mode() else "",
+                  "run": lambda k=k: self.set_view_mode(k)} for k, nm in self.VIEW_MODES]
         acts += [
             {"text": "結束專注" if self.focus_active() else "專注模式（2 小時）",
              "keys": "focus 專注 安靜 勿擾 quiet", "hint": self.focus_text(),
@@ -209,8 +228,7 @@ class KeysMixin:
             {"text": "外掛…", "keys": "plugin extension 外掛 擴充", "hint": "", "run": self.open_plugins},
             {"text": "匯出設定…", "keys": "export backup 匯出 備份 設定", "hint": "", "run": self.on_export},
             {"text": "匯入設定…", "keys": "import restore 匯入 還原 設定", "hint": "", "run": self.on_import},
-            {"text": "排法：換成" + self._view_text()[2:], "keys": "compact view list 排法 精簡 完整 列表 卡片", "hint": "",
-             "run": self.toggle_view},
+            {"text": "換樣子…", "keys": "look theme view 換樣子 外觀 首頁 排法 預覽", "hint": "有預覽圖", "run": self.on_looks},
             {"text": "設定…", "keys": "settings preferences 設定 開關 選項", "hint": "", "run": self.open_settings},
             {"text": "第一次使用（裝哪幾個、自動更新、開機啟動）", "keys": "welcome first start 第一次 引導 開始 安裝",
              "hint": "", "run": self.open_welcome},
@@ -431,7 +449,7 @@ class Palette:
             hint.configure(fg=t["sub"] if on else t["muted"])
 
     # 動作的小圖示：字裡有這個詞就用這個圖（照順序，先中先用）
-    ICON_WORDS = (("收更新", "receive"), ("一個一個收", "receive"), ("更新", "refresh"), ("外觀", "looks"), ("排法", "cards"),
+    ICON_WORDS = (("收更新", "receive"), ("一個一個收", "receive"), ("更新", "refresh"), ("外觀", "looks"), ("換樣子", "looks"), ("首頁：", "wall"),
                   ("版本", "history"), ("動態", "history"), ("小結", "history"), ("體檢", "health"), ("AI", "spark"),
                   ("資料夾", "folder"), ("組合", "cards"), ("搜尋", "search"), ("結束", "close"), ("設定", "more"), ("只看", "list"))
 

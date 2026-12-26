@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" data-strip="#2a3145">
+<rect width="100%" height="100%" fill="#404a63"/>
+<svg viewBox="0 0 960 240" preserveAspectRatio="xMidYMid slice" overflow="visible">
+<circle cx="430" cy="82" r="46" fill="#ffd36b"/>
+<path d="M-40 260 130 60 240 176 330 92 470 236 600 70 740 210 850 110 1000 250V300H-40Z" fill="#5b6785"/>
+<path d="M-40 270 90 168 210 236 380 138 520 244 660 158 800 246 900 180 1000 240V300H-40Z" fill="#8b98b8"/>
+<path d="M-40 280 160 214 340 250 540 204 700 252 880 212 1000 246V300H-40Z" fill="#2a3145"/>
+</svg>
+</svg>

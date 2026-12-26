@@ -1,0 +1,207 @@
+"""縮小的預覽圖（v0.67.0 從 gui_dialogs 拆出來）：「換樣子」和第一次使用，選之前就看得到首頁長什麼樣子、每種顏色是什麼感覺。
+
+只 import gui_base；要用主視窗的東西一律走傳進來的 `win`。"""
+from __future__ import annotations
+
+import tkinter as tk
+
+from . import covers, wallplan
+from .gui_base import *  # noqa: F401,F403
+
+__all__ = ["press_all", "look_tile", "home_tile", "draw_home", "draw_preview"]
+
+
+def press_all(fr, fn):
+    """整塊都可以按（框和裡面的每一個元件；Enter、空白鍵也可以）。"""
+    for w in [fr] + [w for w in fr.winfo_children() if not getattr(w, "corner", False)]:
+        w.bind("<ButtonRelease-1>", lambda e: fn())
+    for ev in ("<Return>", "<space>"):
+        fr.bind(ev, lambda e: fn())
+
+
+LOOK_CARD = (156, 104)
+
+
+def look_tile(master, win, key, name, pick):
+    """一種外觀的預覽磚（v0.52.0；「外觀」和第一次使用共用）：縮小的首頁＋名字，現在用的打勾。"""
+    t, f = win.t, win.f
+    on = win.theme_pref == key
+    fr = RoundFrame(master, win, r=12, fill=t["info_bg"] if on else t["surface2"], border=t["accent"] if on else t["border"],
+                    padx=px(win, 8), pady=px(win, 8), cursor="hand2", takefocus=1)
+    w, h = (px(win, n) for n in LOOK_CARD)
+    c = tk.Canvas(fr, width=w, height=h, bg=t["surface"], highlightthickness=0, bd=0, cursor="hand2")
+    c.wrap = False
+    wall = getattr(win, "home", "") == "wall"
+    if key == "auto":                  # 左半淺色、右半深色
+        draw_preview(c, THEMES["light"], w, h, wall=wall)
+        draw_preview(c, THEMES["dark"], w, h, x0=w // 2, wall=wall)
+    else:
+        draw_preview(c, THEMES[key], w, h, wall=wall)
+    _tile_name(fr, win, c, name, on, lambda: pick(key))
+    return fr
+
+
+def _tile_name(fr, win, c, name, on, press, note="", wide=0):
+    """預覽磚下面那一行：名字（現在用的打勾）、一句話；整塊都可以點。"""
+    t, f = win.t, win.f
+    c.grid(row=0, column=0, columnspan=2)
+    lb = tk.Label(fr, text=name, font=f.bold if on or note else f.body, fg=t["accent"] if on else t["text"],
+                  bg=fr.cget("bg"), anchor="w", bd=0, cursor="hand2")
+    lb.wrap = False
+    lb.grid(row=1, column=0, sticky="w", pady=(px(win, 7), 0))
+    fr.name_lbl = lb
+    fr.columnconfigure(0, weight=1)
+    if on:
+        ic = painter(win).icon("check", px(win, 16), t["accent"], t["info_bg"])
+        m = tk.Label(fr, image=ic, bg=fr.cget("bg"), bd=0)
+        m.image, m.wrap = ic, False
+        m.grid(row=1, column=1, sticky="e", pady=(px(win, 7), 0))
+    if note:
+        Para(fr, text=note, font=f.small, fg=t["muted"], bg=fr.cget("bg"), anchor="w", justify="left", wraplength=wide).grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(px(win, 2), 0))
+    press_all(fr, press)
+    if not on:
+        fr.bind("<Enter>", lambda e: fr.configure(highlightbackground=t["accent"]))
+        fr.bind("<Leave>", lambda e: fr.configure(highlightbackground=t["border"]))
+
+
+HOME_CARD = (272, 158)
+HOME_NOTES = {"wall": "一張封面一個軟體，要處理的事在右邊",
+              "normal": "一個軟體一張卡片，版本和按鈕都寫在上面",
+              "compact": "一格一格，名字和按鈕而已",
+              "list": "一行一個，最不佔地方"}
+
+
+def home_tile(master, win, key, name, pick):
+    """首頁一種樣子的預覽（v0.67.0）：用這台電腦上自己的軟體、現在的顏色縮小畫。"""
+    t = win.t
+    on = win.view_mode() == key
+    fr = RoundFrame(master, win, r=14, fill=t["info_bg"] if on else t["surface2"], border=t["accent"] if on else t["border"],
+                    padx=px(win, 8), pady=px(win, 8), cursor="hand2", takefocus=1)
+    w, h = (px(win, n) for n in HOME_CARD)
+    c = tk.Canvas(fr, width=w, height=h, bg=t["surface"], highlightthickness=0, bd=0, cursor="hand2")
+    c.wrap = False
+    draw_home(c, win, key, w, h)
+    _tile_name(fr, win, c, name, on, lambda: pick(key), HOME_NOTES[key], w)
+    return fr
+
+
+def _boxer(c, s, x0=0):
+    def box(x, y, x2, y2, color, r=3):
+        x, y, x2, y2, r = x * s, y * s, x2 * s, y2 * s, r * s
+        if x2 <= x0:
+            return
+        x = max(x, x0)
+        c.create_polygon(x + r, y, x2 - r, y, x2, y, x2, y + r, x2, y2 - r, x2, y2, x2 - r, y2, x + r, y2, x, y2, x, y2 - r,
+                         x, y + r, x, y, smooth=True, fill=color, outline="")
+    return box
+
+
+def draw_home(c, win, key, w, h):
+    """縮小的首頁（四種樣子）。封面牆：真的封面、真的排法（wallplan），其他三種用每個軟體的顏色畫方塊。"""
+    t, s = win.t, w / 272.0
+    box = _boxer(c, s)
+    apps = [a for a in win.hub.apps() if a.get("role") != "hub"]
+    if key == "wall":
+        by = {a["id"]: a for a in apps}
+        apps = [by[i] for i in win.wall_order() if i in by][:9]
+        c.create_rectangle(0, 0, w, h, fill=t["wall"], outline="")
+        box(8, 7, 44, 13, t["text"], 2)
+        box(52, 5, 214, 15, t["pill"], 5)
+        for x in (222, 240):
+            box(x, 5, x + 14, 15, t["pill"], 5)
+        box(206, 22, 264, 152, t["side"], 7)
+        box(212, 28, 222, 40, t["side_fg"], 2)
+        box(226, 32, 256, 37, t["side_sub"], 2)
+        for y in (46, 80, 114):
+            box(212, y, 258, y + 29, t["item"], 4)
+            box(217, y + 6, 244, y + 10, t["item_fg"], 1)
+            box(217, y + 16, 240, y + 24, t["accent"], 3)
+        c.pics, tone = [], win._tone()[0]
+        gap = max(2, int(5 * s))
+        rects, _total = wallplan.plan(len(apps), int(192 * s), int(130 * s), gap, w / 1500.0)
+        for a, (x, y, tw, th) in zip(apps, rects):
+            if y + th > 131 * s:
+                continue
+            img, texts = covers.raster(covers.cover_for(a, t["accent"]), tw, th, label=int(th * 0.22), radius=max(2, int(6 * s)),
+                                       page=t["wall"], tone=tone)
+            pic = tk.PhotoImage(master=c, data=img.ppm(), format="PPM")
+            c.pics.append(pic)
+            x, y = x + int(8 * s), y + int(22 * s)
+            c.create_image(x, y, image=pic, anchor="nw")
+            for live, tx, ty, size, color, _angle, _anchor, raw in texts:
+                c.create_text(x + tx, y + ty - size * 0.36, text=win.today_words().get(live, raw), fill=color,
+                              font=(win.f.family, -max(6, int(size)), "bold"))
+        return
+    c.create_rectangle(0, 0, w, h, fill=t["bg"], outline="")
+    a, b = t["grad"]
+    for i in range(24):
+        c.create_rectangle(w * i / 24, 0, w * (i + 1) / 24 + 1, 30 * s, fill=_mix(a, b, i / 23), outline="")
+    box(10, 10, 62, 17, t["on_grad"], 2)
+    box(226, 8, 262, 21, t["glass"], 5)
+    colors = [x.get("color") or t["accent"] for x in apps] or [t["accent"]]
+    pick = lambda i: colors[i % len(colors)]
+    if key == "normal":
+        for i in range(6):
+            x, y = 10 + (i % 3) * 86, 38 + (i // 3) * 62
+            box(x, y, x + 80, y + 56, t["surface"], 5)
+            box(x, y, x + 80, y + 15, _mix(t["surface"], pick(i), 0.45), 4)
+            box(x + 7, y + 20, x + 44, y + 25, t["text"], 1)
+            box(x + 7, y + 29, x + 66, y + 32, t["border"], 1)
+            box(x + 7, y + 38, x + 34, y + 50, t["accent"], 4)
+    elif key == "compact":
+        for i in range(12):
+            x, y = 10 + (i % 3) * 86, 38 + (i // 3) * 29
+            box(x, y, x + 80, y + 24, t["surface"], 5)
+            box(x + 6, y + 6, x + 18, y + 18, pick(i), 3)
+            box(x + 24, y + 9, x + 52, y + 14, t["text"], 1)
+            box(x + 58, y + 6, x + 74, y + 18, t["accent"], 4)
+    else:
+        for i in range(8):
+            y = 38 + i * 15
+            box(10, y, 262, y + 12, t["surface"], 3)
+            box(15, y + 2, 23, y + 10, pick(i), 2)
+            box(30, y + 4, 84, y + 8, t["text"], 1)
+            box(96, y + 4, 180, y + 8, t["border"], 1)
+            box(236, y + 2, 256, y + 10, t["accent"], 3)
+
+
+def draw_preview(c, k, w, h, x0=0, wall=False):
+    """縮小的首頁：標題列、一塊啟動磚、三張卡片（每張有名字和一顆「開啟」）。用那個外觀自己的顏色。wall：封面牆的樣子。"""
+    s = w / 156.0
+    box = _boxer(c, s, x0)
+    if wall:
+        base = k.get("cover_tone")
+        tint = (lambda col: covers.mix(col, base[0], base[1])) if base else (lambda col: col)
+        c.create_rectangle(x0, 0, w, h, fill=k["wall"], outline="")
+        box(7, 6, 34, 11, k["text"], 2)
+        box(40, 5, 120, 12, k["pill"], 3)
+        box(126, 5, 149, 12, k["pill"], 3)
+        for x, y, x2, y2, col, top in ((7, 18, 59, 98, "#14213d", "#e3b457"), (63, 18, 88, 56, "#7c3f91", "#ffc83d"), (92, 18, 117, 56, "#ff7b5c", "#1b48b0"),
+                                       (63, 60, 88, 98, "#22a699", "#ffd166"), (92, 60, 117, 98, "#ffb01f", "#ffffff")):
+            box(x, y, x2, y2, tint(col), 5)
+            box(x + (x2 - x) * 0.28, y + (y2 - y) * 0.2, x2 - (x2 - x) * 0.22, y + (y2 - y) * 0.62, tint(top), 4)
+        box(122, 18, 149, 98, k["side"], 5)
+        for y in (32, 54, 76):
+            box(125, y, 146, y + 18, k["item"], 3)
+            box(128, y + 10, 139, y + 15, k["accent"], 2)
+        return
+    c.create_rectangle(x0, 0, w, h, fill=k["bg"], outline="")
+    a, b = k["grad"]
+    for i in range(24):
+        xa, xb = w * i / 24, w * (i + 1) / 24 + 1
+        if xb > x0:
+            c.create_rectangle(max(xa, x0), 0, xb, 27 * s, fill=_mix(a, b, i / 23), outline="")
+    box(8, 8, 46, 13, k["on_grad"], 2)
+    box(8, 17, 74, 20, k["on_grad2"], 1)
+    box(118, 8, 148, 19, k["glass"], 4)
+    tone = k.get("tile_tone")
+    for i, col in enumerate(("#2e7d6b", "#5b5bd6", "#d9730d")):
+        col = _mix(col, tone[0], tone[1]) if tone else col
+        x = 8 + i * 48
+        box(x, 33, x + 44, 45, col, 4)
+        box(x, 51, x + 44, 98, k["surface"], 4)
+        box(x + 5, 57, x + 28, 61, k["text"], 1)
+        box(x + 5, 65, x + 38, 68, k["muted"], 1)
+        box(x + 5, 71, x + 32, 74, k["muted"], 1)
+        box(x + 5, 82, x + 26, 92, col, 4)

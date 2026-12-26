@@ -441,6 +441,30 @@ class PendingSummaryTest(unittest.TestCase):
         self.assertEqual(hub.pending_stack(aid, None), [])                         # 收完：清掉
         self.assertNotIn(aid, hub.store.section("pending_stack"))
 
+    def test_stack_forgets_published(self):
+        """剛發佈完又推了新的一版：已經發佈的那幾版不算在「疊了幾版」裡（v0.67.0）。"""
+        hub, aid = self.hub, self.aid
+        hub.store.section("pending_stack")[aid] = ["1.0.0", "1.1.0", "1.2.0"]
+        self.assertEqual(hub.pending_stack(aid, {"version": "1.3.0"}, "1.1.0"), ["1.2.0", "1.3.0"])
+        self.assertEqual(hub.pending_stack(aid, {"version": "1.3.0"}, "1.2.0"), ["1.3.0"])
+        self.assertEqual(hub.store.section("pending_stack")[aid], ["1.3.0"])
+
+    def test_summary_running_is_not_ready(self):
+        """雲端還在跑：不能寫「可以收」（v0.67.0）。"""
+        hub, aid = self.hub, self.aid
+        pend, _ = hub.store.get_cache(aid, "pending")
+        hub.store.put_cache(aid, "pending", dict(pend, ci_state="running", ci_text="還在跑：Windows"))
+
+        class Ctx:
+            @staticmethod
+            def main(fn):
+                return fn()
+        Ctx.hub = hub
+        name = hub.app(aid)["name"]
+        line = next(x for x in tools.t_pending_summary(Ctx, {})[0]["text"].split("\n") if name in x)
+        self.assertIn("還不能收", line)
+        self.assertNotIn("可以收", line)
+
     def test_summary_tool(self):
         rows = self.hub.pending_summary()
         mine = next(r for r in rows if r["id"] == self.aid)

@@ -8,6 +8,7 @@
     "name": "樣品工具",
     "tagline": "一句話說明",  "plain": "給完全不懂的人看的一句話（可以不寫）",  "description": "長一點的說明",
     "icon": "icon.png",                  資料夾裡的 PNG／GIF（相對路徑）
+    "cover": "cover.svg",                封面牆上的那張圖（v0.67.0）：資料夾裡的 SVG，或自動圖樣的名字（covers.PATTERNS，例如 "waves"）；不寫就自動挑一種
     "color": "#7c5cff",  "group": "lab",
     "launch": ["run.bat", "run.command"],    第一個存在的檔案用來打開（跟 apps.json 一樣）
     "version": {"file": "release.json", "json": "version"}    或 {"file": "x.py", "regex": "VERSION = \"(.+)\""}
@@ -36,6 +37,8 @@ from __future__ import annotations
 import json
 import os
 import re
+
+from .covers import PATTERNS
 
 MANIFEST = "yeep.json"
 FORMAT = 1
@@ -120,6 +123,9 @@ def validate(man):
             out[k] = man[k].strip()[:n]
     if _rel_ok(man.get("icon")):
         out["icon"] = man["icon"]
+    cover = man.get("cover")
+    if isinstance(cover, str) and (cover in PATTERNS or _rel_ok(cover) and cover.lower().endswith(".svg")):
+        out["cover"] = cover
     if isinstance(man.get("color"), str) and COLOR_RE.match(man["color"]):
         out["color"] = man["color"]
     if isinstance(man.get("group"), str) and ID_RE.match(man["group"]):
@@ -164,8 +170,8 @@ def to_app(man, folder):
         man = dict(man, launch=[bundle])
         if man.get("version"):
             man["version"] = dict(man["version"], file=bundle + "/" + man["version"]["file"])
-        for k in ("icon", "status"):
-            if man.get(k):
+        for k in ("icon", "status", "cover"):
+            if man.get(k) and man[k] not in PATTERNS:
                 man[k] = bundle + "/" + man[k]
     app = {"id": man["id"], "name": man["name"], "tagline": man.get("tagline", ""), "plain": man.get("plain", ""),
            "description": man.get("description", ""), "repo": man.get("repo", ""),
@@ -184,6 +190,10 @@ def to_app(man, folder):
         p = os.path.join(folder, *man["icon"].replace("\\", "/").split("/"))
         if os.path.isfile(p) and p.lower().endswith((".png", ".gif")):
             app["icon_file"] = p
+    if man.get("cover") in PATTERNS:
+        app["cover"] = man["cover"]
+    elif man.get("cover"):                           # 檔案不在、看不懂 → 畫的時候自己換成自動的圖樣（covers.cover_for）
+        app["cover_file"] = os.path.join(folder, *man["cover"].replace("\\", "/").split("/"))
     if man.get("status"):
         app["status_file"] = os.path.join(folder, *man["status"].replace("\\", "/").split("/"))
     return app

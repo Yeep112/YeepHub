@@ -76,7 +76,7 @@
 
 ## Yeep Hub 自己的規則：30 條原則
 
-**完整的 104 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
+**完整的 107 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
 括號裡是那邊的編號。這裡只留「違反了會出事」的；新規則寫進 `docs/rules.md`（接著編號），夠重要才加到這裡，**這裡不超過 30 條**（v0.40.0 起，測試會數）。
 
 ### 更新、還原、連網
@@ -105,8 +105,8 @@
 15. tkinter：`after` 排的工作關掉時要取消（一次性的用 `self._later`）；類別不用 `self._w`；小視窗用 `_Dialog`、不用 `ScrollFrame`；會長很高的 Frame 用 `tall_bg()`。（13、33、64、70）
 16. 背景執行緒一直丟給畫面的東西要併在一起畫；跟著寬度重算的工作走 `defer`；動畫先問 `motion_ok()`。
     重排、整批重畫包在 `with self.still():`；只差幾個字的改字（`Card.patch`），不要整張重做。（46、57、65、101）
-17. 每張卡片只有一顆實心按鈕，就是「開啟」（還沒裝時是「安裝」）；灰掉的按鈕一定給原因（`Btn.off(原因)`）。
-    畫面元件用 `Btn`／`Para`／`Pill`／`RoundFrame`／`Check`，圖示加在 `paint.py`，不用系統原生的勾選框、不用字型符號當圖示。（57、89）
+17. 首頁是封面牆（第 105～107 條）：點封面＝打開，要處理的事都在右邊，沒有按鈕的那一格寫為什麼。每張卡片只有一顆實心按鈕，就是「開啟」（還沒裝時是「安裝」）；灰掉的按鈕一定給原因（`Btn.off(原因)`）。
+    畫面元件用 `Btn`／`Para`／`Pill`／`RoundFrame`／`Check`，圖示加在 `paint.py`，不用系統原生的勾選框、不用字型符號當圖示。（57、89、105）
 18. 指令面板、右下角選單、鍵盤、第一次使用的引導，裡面的動作**只能是畫面上本來就有的按鈕**（一樣跳確認、擁有者才有的照舊只有擁有者有）。（20、49、78、80）
 19. 展示模式：新的擁有者按鈕、會露出路徑或金額的畫面，一律看 `show_owner`／`display_folder`。（73）
 20. 新的開關「⋯」和設定視窗都要有；要不要放進設定備份（`prefs.UI_KEYS`）要想清楚。改名字、圖示、啟動參數只存在這台電腦。（24、27、57）
@@ -116,7 +116,7 @@
 21. yeep.json、外掛、即時數據**只能宣告**：按鈕只開 https 網址、資料夾、文件；不能執行指令、不能刪檔；路徑一律相對、不能 `..`；`{名字}` 的值的限制（`SAFE_VALUE`）不要放寬。
     自己加的軟體要更新只有一條路：那個 repo 最新的正式 GitHub Release、一定比對 SHA-256、使用者在卡片上同意過那個 repo、不自動更新；AI 不能代為同意。（28、34、84）
 22. 軟體之間只傳種類＋一句話＋context；收的人只能照自己認得的 key、比對自己已經知道的東西。**不要改 `hubstatus`**（別的軟體的 CI 互相比對它的指紋）。（63）
-23. `docs/apps.json` 是清單；和各軟體 `yeep.json` 都有的欄位以 yeep.json 為準，先改那邊。加新軟體先跑 `python tools/add_app.py <資料夾或 Owner/Repo>`（剩下的它會列，第一件是隱私規則）：分組、顏色、圖示、假資料拍的截圖、`tools/capture_shots.py` 一步、`docs/交接.md` 一列。（1、9、15）
+23. `docs/apps.json` 是清單；和各軟體 `yeep.json` 都有的欄位以 yeep.json 為準，先改那邊。加新軟體先跑 `python tools/add_app.py <資料夾或 Owner/Repo>`（剩下的它會列，第一件是隱私規則）：分組、顏色、圖示、封面（`docs/covers/<id>.svg`，工具會先做一張）、假資料拍的截圖、`tools/capture_shots.py` 一步、`docs/交接.md` 一列。（1、9、15）
 
 ### AI 連線
 
@@ -143,8 +143,8 @@
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
-- **畫面拆成四個檔**（v0.33.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）←
-  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_cards.py`（Card）← `gui.py`（HubWindow、Palette、selftest、main）。
+- **畫面拆成六個檔**（v0.33.0、v0.67.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）← `gui_preview.py`（換樣子的預覽圖）←
+  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_cards.py`（Card）← `gui_wall.py`（封面牆 Wall、右邊那一塊 Side）← `gui.py`（HubWindow、Palette、selftest、main）。
   **只能往左 import**（`tests/test_gui_split.py` 檢查）；小視窗、卡片要用主視窗的東西一律走 `win`／`self.win`。
   對外照舊 `from yeephub import gui`：gui.py 用 `import *` 把名字全部帶進來（每個檔的 `__all__` 要列出新加的最上層名字，底線開頭的也要），
   `patch.object(gui, "名字")` 會同步到各個檔（gui.py 最下面的 `_Facade`）。新的小視窗放 gui_dialogs、新的小元件放 gui_base；
@@ -163,6 +163,8 @@
 - `stillpaint.py` 重排時先不畫、蓋著剛剛的畫面，排好才換過去（v0.62.0，只有 Windows 有作用；`HubWindow.still()`）。
 - `moving.py` 搬家檔（v0.65.0）：發佈私鑰加密後存到使用者選的位置、還原；只有畫面上的按鈕能叫。
 - `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
+- **首頁「封面牆」**（v0.67.0，`docs/rules.md` 第 105～107 條）：`covers.py` 把 `docs/covers/<id>.svg` 畫成圖（純計算）、`wallplan.py` 排法（純計算）、`gui_wall.py` 畫、
+  `gui_win_wall.py`（WallMixin）決定寫什麼、`wallcheck.py` 排版自我測試。首頁樣子存在 `ui["home"]`（"wall"／"cards"）；每個軟體照舊有一張 `Card`，平常藏著，更新、收更新、AI 連線都還是走它。
 - `localapps.py` yeep.json；`plugins.py` 外掛；`status.py` 即時數據；`portable.py` 整包搬家；`docs/integration.md` 給軟體作者看的格式說明。
 - `paint.py` 圓角、圖示、按鈕底圖、中文換行、對比（v0.50.0）；`looks.py` 動態島、圖片、漸層、裝飾；`media.py` 使用者自己的圖片；`jumplist.py` 工作列最近用過；`shortcuts.py` 舊捷徑檢查；
   `ai/` AI 連線（bridge、tools、mcp_server；`python -m yeephub mcp`）；`hotkey.py` 全域快捷鍵（Windows）。

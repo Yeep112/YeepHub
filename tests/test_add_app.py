@@ -70,6 +70,26 @@ class AddAppTest(unittest.TestCase):
             self.assertEqual(add_app.main([folder, "--write"], root=root, out=said.append), 1)      # 第二次：已經有了
             self.assertEqual(json.loads(read(root, "docs", "apps.json")), cfg)
 
+    def test_cover_comes_along_or_a_pattern_is_made(self):
+        """新軟體一加進來就有封面（v0.67.0）：自己帶的看得懂就用，沒有或看不懂就照顏色做一張。"""
+        from yeephub import covers
+        own = covers.auto_svg("orbit", "#ff0000")
+        for cover, body, want in ((None, None, None), ("waves", None, "waves"), ("art/c.svg", own, own), ("art/c.svg", "<svg", None)):
+            with tempdir() as d:
+                root, folder, said = fake_root(d), new_tool(d, cover=cover), []
+                if body:
+                    write(os.path.join(folder, "art", "c.svg"), body)
+                self.assertEqual(add_app.main([folder, "--write"], root=root, out=said.append), 0)
+                got = read(root, "docs", "covers", "newtool.svg")
+                covers.parse(got)
+                if want == own:
+                    self.assertEqual(got, own)
+                    self.assertFalse(any("自動圖樣" in s for s in said))
+                else:
+                    name = want or covers.pattern_of({"id": "newtool"})
+                    self.assertEqual(got, covers.auto_svg(name, "#123456"))
+                    self.assertTrue(any("自動圖樣" in s for s in said))
+
     def test_receive_that_asks_opens_a_window(self):
         with tempdir() as d:
             folder = new_tool(d)

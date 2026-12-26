@@ -13,6 +13,7 @@ import functools
 import math
 import re
 import tkinter as tk
+import zlib
 
 
 # ---- 顏色 ----
@@ -94,6 +95,8 @@ ICONS = {
     "cards": [("line", [(4, 4), (10, 4), (10, 10), (4, 10), (4, 4)]), ("line", [(14, 4), (20, 4), (20, 10), (14, 10), (14, 4)]),
               ("line", [(4, 14), (10, 14), (10, 20), (4, 20), (4, 14)]),
               ("line", [(14, 14), (20, 14), (20, 20), (14, 20), (14, 14)])],
+    "wall": [("line", [(3.5, 4), (13.5, 4), (13.5, 20), (3.5, 20), (3.5, 4)]), ("fill", [(3.5, 4), (13.5, 4), (13.5, 20), (3.5, 20)]),
+             ("line", [(17.5, 4), (20.5, 4), (20.5, 10), (17.5, 10), (17.5, 4)]), ("line", [(17.5, 14), (20.5, 14), (20.5, 20), (17.5, 20), (17.5, 14)])],
     "compact": [("line", [(4, 5), (20, 5), (20, 10.5), (4, 10.5), (4, 5)]),
                 ("line", [(4, 14), (20, 14), (20, 19.5), (4, 19.5), (4, 14)])],
     "list": [("line", [(9, 6), (20, 6)]), ("line", [(9, 12), (20, 12)]), ("line", [(9, 18), (20, 18)]),
@@ -117,7 +120,7 @@ ICONS = {
 }
 
 # 按鈕文字開頭的符號 → 換成自己畫的圖示（文字本身不變：cget("text") 照舊，讀螢幕的程式和測試都認得）
-GLYPHS = {"⟳": "refresh", "⇩": "receive", "✿": "looks", "▦": "cards", "☰": "compact", "≡": "list", "⋯": "more",
+GLYPHS = {"⟳": "refresh", "⇩": "receive", "✿": "looks", "◧": "wall", "▦": "cards", "☰": "compact", "≡": "list", "⋯": "more",
           "♥": "health", "⌘": "command", "◷": "history", "⌕": "search", "▤": "folder", "↗": "link", "▶": "play", "☆": "star",
           "★": "star_on", "▾": "down", "▴": "up", "✕": "close", "✓": "check", "＋": "plus", "✦": "spark"}
 
@@ -183,6 +186,14 @@ def corner_mask(r, inset=0.0):
     rad = r - inset
     return tuple(tuple(min(1.0, max(0.0, rad + 0.5 - math.hypot(r - x - 0.5, r - y - 0.5))) for x in range(r))
                  for y in range(r))
+
+
+def alpha_png(w, h, rows):
+    """有透明度的 PNG（每列是 RGBA 的 bytes）：疊在封面上的膠囊、外框要透得出下面的圖（v0.67.0）。"""
+    def chunk(kind, data):
+        return len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+    head = w.to_bytes(4, "big") + h.to_bytes(4, "big") + b"\x08\x06\x00\x00\x00"
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows), 6)) + chunk(b"IEND", b"")
 
 
 class Painter:
@@ -300,6 +311,41 @@ class Painter:
                 row.append(mix(bg, c, o))
             data.append("{" + " ".join(row) + "}")
         return " ".join(data)
+
+    def glass(self, w, h, r, color, alpha=1.0):
+        """圓角的一塊，後面是透明的（放在封面、照片上面）。alpha：整塊多透明（1＝不透明）。"""
+        w, h = max(1, int(w)), max(1, int(h))
+        r = max(0, min(int(r), w // 2, h // 2))
+        key = ("g", w, h, r, color, alpha)
+        hit = self.cache.get(key)
+        if hit is not None:
+            return hit
+        body, full = bytes(rgb(color)), round(255 * alpha)
+        mid = (body + bytes([full])) * w
+        rows = [mid] * h
+        mask = corner_mask(r) if r else ()
+        for j in range(r):
+            side = [body + bytes([round(full * m)]) for m in mask[j]]
+            row = b"".join(side) + (body + bytes([full])) * (w - 2 * r) + b"".join(reversed(side))
+            rows[j] = rows[h - 1 - j] = row
+        return self._keep(key, tk.PhotoImage(master=self.master, data=alpha_png(w, h, rows), format="png"))
+
+    def ring(self, r, t, color, which):
+        """圓角外框的一個角（粗 t），裡外都透明。"""
+        key = ("q", r, t, color, which)
+        hit = self.cache.get(key)
+        if hit is not None:
+            return hit
+        body, outer, inner = bytes(rgb(color)), corner_mask(r), corner_mask(r, float(t))
+        rows = []
+        for y in range(r):
+            my = r - 1 - y if which[0] == "s" else y
+            row = b""
+            for x in range(r):
+                mx = r - 1 - x if which[1] == "e" else x
+                row += body + bytes([round(255 * max(0.0, outer[my][mx] - inner[my][mx]))])
+            rows.append(row)
+        return self._keep(key, tk.PhotoImage(master=self.master, data=alpha_png(r, r, rows), format="png"))
 
     def dotted(self, icon, d, color, ring, bg):
         """圖示右下角疊一個狀態點（外面一圈底色，看起來是分開的）：直接畫進圖裡，邊緣不會有方形的底。"""

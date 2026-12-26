@@ -249,6 +249,31 @@ def rules_only(pend, published):
     return bool(todo) and str(todo[0][0]) == str((pend or {}).get("version")) and all(r[1] for r in todo)
 
 
+def pending_said(pend):
+    """待收那一版給使用者看的說明（v0.67.0）→ {title, points}：有更新說明（release.json 的 notes，寫給使用者看的）就用它；
+    沒有才用 worklog 那一段（開發紀錄，寫給其他對話看的；完整的在「版本紀錄 → 待收」）。"""
+    pend = pend or {}
+    if pend.get("notes"):
+        return {"title": "", "points": list(pend["notes"])}
+    wl = pend.get("worklog") or {}
+    return {"title": wl.get("title") or "", "points": list(wl.get("points") or [])}
+
+
+def pending_line(pend):
+    """這版多了什麼，一句話。沒有說明 → ""。"""
+    said = pending_said(pend)
+    return said["title"] or (said["points"] or [""])[0]
+
+
+def _notes_in(text):
+    """release.json 的文字 → 更新說明；讀不懂、沒有 → []。"""
+    try:
+        got = json.loads(text).get("notes")
+    except (TypeError, ValueError, AttributeError):
+        return []
+    return _clean_notes(got, 8) if isinstance(got, list) else []
+
+
 def _plain(s, n=140):
     s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
     s = re.sub(r"`([^`]*)`", r"\1", s)
@@ -278,7 +303,7 @@ def pending(app, net, worklogs=None):
         rel = main_relation(net, repo, refs.get("main"), sha)
         return {"version": version, "sha": sha, "ci_state": state, "ci_text": text_ci,
                 "ci_seconds": secs, "same_as_main": rel in ("behind", "identical"), "main_relation": rel,
-                "worklog": _worklog(net, repo, sha, version, worklogs)}
+                "notes": _notes_in(text) if src.get("json") else [], "worklog": _worklog(net, repo, sha, version, worklogs)}
     if spec["kind"] == "tallomi_update_json":
         repo = app["repo"]
         refs = net.refs(repo)
@@ -300,7 +325,7 @@ def pending(app, net, worklogs=None):
             state, text_ci = "none", "還沒有雲端測試紀錄"
         notes = _clean_notes(info.get("notes") or [], 8) if isinstance(info.get("notes"), list) else []
         return {"version": str(info.get("version", "")), "sha": sha, "ci_state": state, "ci_text": text_ci,
-                "ci_seconds": 0.0, "same_as_main": False,
+                "ci_seconds": 0.0, "same_as_main": False, "notes": notes,
                 "worklog": {"title": "", "points": notes} if notes else None}
     return None
 

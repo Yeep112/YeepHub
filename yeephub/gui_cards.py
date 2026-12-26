@@ -43,7 +43,8 @@ class Card(RoundFrame):
         self.win, self.app, self.t, self.f = win, app, win.t, win.f
         self._shot = None                  # 上緣現在放的圖（圓角要照它的像素畫）
         self._top_fill = None              # 沒有截圖時上緣的顏色
-        super().__init__(master, win, r=14, fill=self.t["surface"], border=self.t["border"], outer=self.t["bg"])
+        super().__init__(master, win, r=14, fill=self.t["surface"], border=self.t["border"],
+                         outer=self.t["side"] if win.wall is not None else self.t["bg"])        # 封面牆：放在右邊深色那一塊裡
         self.busy = False
         self.notes_open = False
         self.owner_notes_open = False   # 待收那一版的重點（worklog）展開了嗎
@@ -459,6 +460,7 @@ class Card(RoundFrame):
         self.drop_old_fail(v)
         self._refresh(v)
         self._sig = self.win.card_sig(self, v)
+        self.win.card_touched(self)
 
     def needs_redraw(self, v):
         """要整張重做嗎（不是改幾個字就好）。"""
@@ -475,6 +477,7 @@ class Card(RoundFrame):
         self.v = v
         self.patch(v)
         self.show_opening()
+        self.win.card_touched(self)
         return False
 
     # ---- 只差幾個字的不重做（v0.62.0）----
@@ -892,9 +895,9 @@ class Card(RoundFrame):
                         note += ("\n" if note else "") + "上次收更新：" + v["receive_last"]
                 if note and not compact:
                     self.label(p, note, "muted").grid(row=2, column=0, sticky="ew", pady=(4, 0))
-                # 這一版改了什麼（worklog 那一段）：直接在卡片上看，不用另外開「版本紀錄」（v0.6.0）
-                wl = pend.get("worklog") or {}
-                pts = list(wl.get("points") or [])
+                # 這一版改了什麼：直接在卡片上看，不用另外開「版本紀錄」（v0.6.0）。寫給使用者看的說明；開發紀錄留在「版本紀錄 → 待收」（v0.67.0）
+                wl = sources.pending_said(pend)
+                pts = wl["points"]
                 rr = 3
                 if wl.get("title") and opened:
                     self.label(p, wl["title"], "body", font=self.f.bold).grid(row=rr, column=0, sticky="ew",
@@ -1290,6 +1293,8 @@ class Card(RoundFrame):
             else:
                 text = f"收更新中 {step[0]}/{step[1]}" if step else "收更新中…"
             self.receive_btn.set_progress(self.recv_pct() or 3, text)
+        if self.busy:
+            self.win.card_touched(self)             # 封面上的進度、右邊那一格（v0.67.0）
 
     def fade_in(self, steps=6, ms=40):
         """新出現的卡片：外框從主題色淡回平常的顏色（Tk 沒有半透明，只能做到這樣；v0.15.0）。「減少動畫」、休眠、專注時不跑。"""
@@ -1421,6 +1426,7 @@ class Card(RoundFrame):
                 self._msg_job = self.after(self.MSG_SETTLE_MS, self.settle_msg)
             except tk.TclError:
                 pass
+        self.win.card_said(self, text, error)
 
     def own_height(self):
         """這張卡片自己要多高，不算下面那行訊息（v0.57.0）：訊息來來去去，不能讓隔壁那張一下拉長、一下縮短。"""

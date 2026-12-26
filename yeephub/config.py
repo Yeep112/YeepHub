@@ -12,6 +12,7 @@ import sys
 import time
 
 from . import ROOT
+from .covers import PATTERNS
 
 APPS_FILE = os.path.join(ROOT, "docs", "apps.json")
 KNOWN_PUBLISHED = {"main_release_json", "github_release", "tallomi_manifest"}
@@ -54,6 +55,8 @@ def validate(cfg):
         added = app.get("added")                   # 哪一天加進清單（v0.44.0）：兩週內卡片和網站標「新加入」
         if added is not None and not (isinstance(added, str) and parse_day(added)):
             raise ConfigError(f"{aid} 的 added 要寫成 2026-12-23 這種日期")
+        if app.get("cover") is not None and app["cover"] not in PATTERNS:      # 沒有自己封面檔時用哪一種自動圖樣（v0.67.0，可省略）
+            raise ConfigError(f"{aid} 的 cover 要是這幾種圖樣之一：{'、'.join(PATTERNS)}")
         acc = app.get("accepts")                   # 帶資料打開時認得哪幾個 key（v0.17.0，和即時數據的 context 一樣）
         if acc is not None and (not isinstance(acc, list) or not all(
                 isinstance(k, str) and re.match(r"^[a-z][a-z0-9_]{0,23}$", k) for k in acc)):

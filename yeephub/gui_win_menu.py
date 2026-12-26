@@ -21,15 +21,25 @@ class MenuMixin:
     HubWindow 會繼承這個類別；這裡的方法照舊用 self.hub、self.cards…（v0.36.0 從 gui.py 搬出來，內容沒改）。"""
 
     def view_mode(self):
-        return "list" if self.list_mode else "compact" if self.compact else "normal"
+        return "wall" if self.home == "wall" else "list" if self.list_mode else "compact" if self.compact else "normal"
 
     def set_view_mode(self, mode):
-        """排法三段：卡片、精簡、列表（一行一個）。"""
+        """首頁的樣子：封面牆，或三種卡片排法（卡片、精簡、列表＝一行一個）。"""
         if mode not in dict(self.VIEW_MODES):
             return
-        self.list_mode, self.compact = mode == "list", mode != "normal"
-        self.hub.ui_set("compact", mode != "normal")
-        self.hub.ui_set("list", mode == "list")
+        was = self.home
+        self.home = "wall" if mode == "wall" else "cards"
+        self.hub.ui_set("home", self.home)
+        if mode != "wall":                       # 封面牆不動卡片的排法：換回來還是原本那種
+            self.hub.ui_set("compact", mode != "normal")
+            self.hub.ui_set("list", mode == "list")
+        self.list_mode, self.compact = mode == "list", mode in ("compact", "list")
+        if self.home != was:                     # 整個骨架不一樣：重建（開著的小視窗會先關掉）
+            self.side_aid = None
+            self.build(first_screen=True)
+            return
+        if mode == "wall":
+            return
         with self.still(), self.hub.same_moment():      # 整頁換好才畫（v0.62.0）
             self._switch_view()
 
@@ -179,7 +189,7 @@ class MenuMixin:
                (tick(hub.present, "展示模式（投影、給別人看：藏起路徑、即時數據、擁有者按鈕）"), self.toggle_present),
                (tick(hub.ui_get("reduce_motion", False), "減少動畫"), self.toggle_motion)]
         return [("設定…", self.open_settings),
-                ("外觀…", self.on_looks),
+                ("換樣子（首頁、顏色）…", self.on_looks),
                 ("迷你列（貼在螢幕邊緣）", self.open_minibar),
                 ("sub", "專注模式" + ("（" + self.focus_text() + "）" if self.focus_active() else ""), focus),
                 None,
@@ -249,7 +259,7 @@ class MenuMixin:
     def switch_rows(self):
         """設定視窗的開關：[(key, 標題, 說明, 現在開著嗎, 切換的函式)]。和「⋯」裡打勾的是同一批設定。"""
         hub = self.hub
-        return [
+        rows = [
             ("autostart", "開機時在背景開 Yeep Hub", "開好就藏在右下角。" + _autostart_note(hub), _autostart_on(),
              lambda on: (self.toggle_autostart(), _autostart_on())[1]),
             ("autostart_delay", "開機後等 1 分半再開", "不跟其他開機程式搶。", bool(hub.ui_get("autostart_delay", True)),
@@ -264,7 +274,7 @@ class MenuMixin:
              lambda on: (self.toggle_ai_auto(), bool(hub.ui_get("ai_auto", False)))[1]),
             ("stall_share", "讓 Claude 讀畫面停頓", "只有動作名稱、次數、毫秒。預設關，開了 24 小時後自動關；打開時會先告訴你怎麼用、會給什麼。（AI）",
              bool(hub.stall_share_until()), self.switch_stall_share),
-            ("share_look", "其他軟體跟著 Yeep Hub 的外觀", "LowTempAnalysis、Magic Tool 的深色／淺色、字大小跟這裡一樣（字大小在「外觀」選）。",
+            ("share_look", "其他軟體跟著 Yeep Hub 的外觀", "LowTempAnalysis、Magic Tool 的深色／淺色、字大小跟這裡一樣（字大小在「換樣子」選）。",
              self.hub.share_look_on(), lambda on: self.toggle_share_look()),
             ("reduce_motion", "減少動畫", "會動的圖片、卡片淡入都先停；舊電腦比較不卡。",
              bool(hub.ui_get("reduce_motion", False)), lambda on: self.toggle_motion()),
@@ -273,6 +283,7 @@ class MenuMixin:
             ("shelf_recent", "上面顯示「最近開過」的軟體", "", bool(hub.ui_get("shelf_recent", True)),
              lambda on: (self.toggle_shelf("shelf_recent"), bool(hub.ui_get("shelf_recent", True)))[1]),
         ]
+        return [r for r in rows if self.home != "wall" or not r[0].startswith("shelf_")]     # 封面牆上面沒有那兩列
 
     def on_focus_out(self, e=None):
         if (e is not None and e.widget is not self.root) or self._closed:

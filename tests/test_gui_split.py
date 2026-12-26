@@ -1,13 +1,14 @@
-"""gui.py 拆檔（v0.33.0）：gui_base ← gui_dialogs ← gui_cards ← gui，只能往左 import；對外照舊用 yeephub.gui。"""
+"""gui.py 拆檔（v0.33.0）：gui_base ← gui_preview ← gui_dialogs ← gui_cards ← gui_wall ← gui，只能往左 import；對外照舊用 yeephub.gui。"""
 import ast
 import os
 import unittest
 from unittest import mock
 
 HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "yeephub")
-ORDER = ["gui_base", "gui_dialogs", "gui_cards", "gui_win_receive", "gui_win_background", "gui_win_menu",
-         "gui_win_layout", "gui_win_keys", "gui"]
-MIXINS = ORDER[3:8]          # v0.36.0 三個、v0.37.0 再兩個：HubWindow 的 mixin，彼此不 import
+PARTS = ["gui_base", "gui_preview", "gui_dialogs", "gui_cards", "gui_wall"]
+# v0.36.0 三個、v0.37.0 再兩個、v0.67.0 封面牆：HubWindow 的 mixin，彼此不 import
+MIXINS = ["gui_win_receive", "gui_win_background", "gui_win_menu", "gui_win_layout", "gui_win_keys", "gui_win_wall"]
+ORDER = PARTS + MIXINS + ["gui"]
 
 
 def imports_of(name):
@@ -23,16 +24,16 @@ def imports_of(name):
 class SplitTest(unittest.TestCase):
     def test_parts_only_import_lower_layers(self):
         for i, name in enumerate(ORDER[:-1]):
-            allowed = set(ORDER[:3]) if name in MIXINS else set(ORDER[:i])
+            allowed = set(PARTS) if name in MIXINS else set(ORDER[:i])
             self.assertLessEqual(imports_of(name), allowed, name)
 
     def test_window_is_built_from_mixins(self):
-        from yeephub import gui, gui_win_background, gui_win_keys, gui_win_layout, gui_win_menu, gui_win_receive
+        from yeephub import gui, gui_win_background, gui_win_keys, gui_win_layout, gui_win_menu, gui_win_receive, gui_win_wall
         for base in (gui_win_receive.ReceiveMixin, gui_win_background.BackgroundMixin, gui_win_menu.MenuMixin,
-                     gui_win_layout.LayoutMixin, gui_win_keys.KeysMixin):
+                     gui_win_layout.LayoutMixin, gui_win_keys.KeysMixin, gui_win_wall.WallMixin):
             self.assertTrue(issubclass(gui.HubWindow, base), base.__name__)
         self.assertIs(gui.Palette, gui_win_keys.Palette)
-        for name in ("start_receive", "tell_news", "settings_items", "refresh_cards", "on_key", "draw_dock", "layout"):
+        for name in ("start_receive", "tell_news", "settings_items", "refresh_cards", "on_key", "draw_dock", "layout", "wall_open"):
             self.assertTrue(callable(getattr(gui.HubWindow, name)), name)
         seen = {}
         for cls in gui.HubWindow.__mro__[:-1]:              # 同一個方法不能在兩個地方都有（搬的時候漏刪）
@@ -42,8 +43,8 @@ class SplitTest(unittest.TestCase):
                     seen[k] = cls.__name__
 
     def test_facade_keeps_every_name_and_patches_reach_the_parts(self):
-        from yeephub import gui, gui_base, gui_cards, gui_dialogs
-        for mod in (gui_base, gui_dialogs, gui_cards):
+        from yeephub import gui, gui_base, gui_cards, gui_dialogs, gui_preview, gui_wall
+        for mod in (gui_base, gui_preview, gui_dialogs, gui_cards, gui_wall):
             for n in mod.__all__:
                 self.assertIs(getattr(gui, n), getattr(mod, n), n)       # 以前在 gui 的名字都還在
         orig = gui_base.open_path

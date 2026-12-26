@@ -33,6 +33,9 @@ NAMES = ["量測排程器", "光譜小幫手", "晶片相簿", "溫度記錄", "
          "Raman 分析", "磁場掃描", "電阻量測", "共用行事曆"]
 
 
+COLORS = ["#2f6fdb", "#c2410c", "#0f766e", "#9d174d", "#6d28d9", "#a16207", "#1d4ed8", "#15803d", "#be123c", "#475569"]
+
+
 def extra_apps(cfg, n):
     """n 個假軟體（測試「以後軟體很多」時的排版）：名字長短不一、分在不同組、有的沒有組。"""
     base = [a for a in cfg["apps"] if a.get("role") != "hub" and a["published"]["kind"] != "tallomi_manifest"][0]
@@ -51,13 +54,14 @@ def extra_apps(cfg, n):
         a.pop("icon", None) if i % 3 else None
         a.pop("entries", None)
         a.pop("unofficial", None)
+        a["color"] = COLORS[i % len(COLORS)]
         out.append(a)
     return out
 
 
-def make(owner_mode=True, root=None, extra=0):
+def make(owner_mode=True, root=None, extra=0, home="cards"):
     """回傳 (hub, 暫存資料夾)。每個軟體都「裝好了舊版」、GitHub 上有新版；擁有者模式時也有 pending。
-    extra=N：多加 N 個假軟體（看軟體很多時的排版）。"""
+    extra=N：多加 N 個假軟體（看軟體很多時的排版）。home：首頁的樣子（"cards" 卡片、"wall" 封面牆；v0.67.0 起真的預設是封面牆）。"""
     root = root or tempfile.mkdtemp(prefix="yeephub-demo-")
     cfg = config.load()
     for a in cfg["apps"]:
@@ -118,6 +122,7 @@ def make(owner_mode=True, root=None, extra=0):
               exists=exists, offline_mode=True, proc_runner=lambda *a, **k: None, status_dir=sdir,
               owner_check=lambda apps, exists: owner_mode)          # 示範資料沒有真的私鑰
     hub.demo_root = root
+    hub.ui_set("home", os.environ.get("YEEPHUB_DEMO_HOME") or home)
     hub.marks = False          # 示範的開發資料夾是真的路徑（D:\\YeepHub…）：不讀寫那裡的收更新紀錄（使用者電腦上收更新時跑測試，v0.9.1）
     hub.ui_set("receive_bg", False)   # 示範資料：收更新照舊「開視窗」那條路（背景的另外測，v0.12.0）
     return hub, root

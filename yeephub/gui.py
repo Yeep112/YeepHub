@@ -41,26 +41,29 @@ from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
 # ---- 拆檔（v0.33.0）：小元件在 gui_base、小視窗在 gui_dialogs、卡片在 gui_cards；名字全部帶進來，對外照舊用 yeephub.gui ----
-from . import gui_base, gui_cards, gui_dialogs  # noqa: E402
+from . import gui_base, gui_cards, gui_dialogs, gui_preview, gui_wall  # noqa: E402
 from .gui_base import *  # noqa: E402,F401,F403
+from .gui_preview import *  # noqa: E402,F401,F403
 from .gui_dialogs import *  # noqa: E402,F401,F403
 from .gui_cards import *  # noqa: E402,F401,F403
+from .gui_wall import *  # noqa: E402,F401,F403
 from . import gui_win_background, gui_win_menu, gui_win_receive  # noqa: E402
 from .gui_win_receive import ReceiveMixin  # noqa: E402
 from .gui_win_background import BackgroundMixin  # noqa: E402
 from .gui_win_menu import MenuMixin  # noqa: E402
-from . import gui_win_keys, gui_win_layout  # noqa: E402
+from . import gui_win_keys, gui_win_layout, gui_win_wall  # noqa: E402
 from .gui_win_layout import LayoutMixin  # noqa: E402
 from .gui_win_keys import KeysMixin, Palette  # noqa: E402
+from .gui_win_wall import WallMixin  # noqa: E402
 
-_PARTS = (gui_base, gui_dialogs, gui_cards, gui_win_receive, gui_win_background, gui_win_menu,
-          gui_win_layout, gui_win_keys)
+_PARTS = (gui_base, gui_preview, gui_dialogs, gui_cards, gui_wall, gui_win_receive, gui_win_background, gui_win_menu,
+          gui_win_layout, gui_win_keys, gui_win_wall)
 
 
 # ---------------------------------------------------------------------------
 # 主視窗
 # ---------------------------------------------------------------------------
-class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin):
+class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin, WallMixin):
     FILTERS = [("all", "全部"), ("update", "有新版"), ("receive", "等你收"), ("installed", "已安裝"),
                ("missing", "還沒裝")]
 
@@ -85,6 +88,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.looks_dlg = None
         self.rollback_dlg = None
         self._shown = None
+        self.wall_notes = {}          # 封面牆：打不開、更新失敗…要讓你看到的訊息（v0.67.0）
         self._load_view_prefs()
         self.sort = hub.ui_get("sort", "used")
         self.filter = "all"
@@ -191,22 +195,36 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         for w in self.root.winfo_children():
             w.destroy()
         self.cards, self.sections = {}, {}
-        self.root.configure(bg=t["bg"])
+        self.wall = self.side = None
+        self._fill_job = False
+        self._hdr_w = 0
         self._style()
-        # 整個畫面（標題列、篩選、卡片）都在可以捲動的區域裡：視窗再矮也不會把卡片擠不見
-        self.scroll = ScrollFrame(self.root, self)
-        self.scroll.grid(row=0, column=0, sticky="nsew")
-        self.scroll.on_view = self._lazy_shots_soon
-        if self._known_w:
-            self.scroll.canvas.itemconfigure(self.scroll._win, width=self._known_w)
-        self.inner = self.scroll.inner
-        self.inner.columnconfigure(0, weight=1)
-        # 漸層標題列
-        self.header = tk.Canvas(self.inner, highlightthickness=0, bd=0, width=1, height=150, bg=t["grad"][0])
+        if self.home == "wall":                    # 封面牆（v0.67.0）：標題列、提醒固定在上面，下面左邊封面、右邊要處理的事
+            top, chips_in = self._wall_shell()
+        else:
+            self.root.configure(bg=t["bg"])
+            # 整個畫面（標題列、篩選、卡片）都在可以捲動的區域裡：視窗再矮也不會把卡片擠不見
+            self.scroll = ScrollFrame(self.root, self)
+            self.scroll.grid(row=0, column=0, sticky="nsew")
+            self.scroll.on_view = self._lazy_shots_soon
+            if self._known_w:
+                self.scroll.canvas.itemconfigure(self.scroll._win, width=self._known_w)
+            self.inner = top = chips_in = self.scroll.inner
+            self.inner.columnconfigure(0, weight=1)
+            for r in range(4):
+                self.root.rowconfigure(r, weight=1 if r == 0 else 0)
+        flat = self.wall is not None
+        page = t["wall"] if flat else t["bg"]
+        glass = "flat" if flat else "glass"
+        # 漸層標題列（封面牆是平的）
+        self.header = tk.Canvas(top, highlightthickness=0, bd=0, width=1, height=px(self, 78) if flat else 150, bg=page if flat else t["grad"][0])
         self.header.grid(row=0, column=0, sticky="ew")
         self.header.bind("<Configure>", lambda e: self._queue_header())
         self.island = looks.Island(self.header, self.f.bold, self.f.small, on_resize=self._queue_header)
-        if t.get("clear"):                    # 清爽、深色：動態島比標題列深一點，不搶按鈕（v0.50.0；以前是整塊白的）
+        if flat:
+            self.island.BG, self.island.FG, self.island.SUB = t["side"], t["side_fg"], t["side_sub"]
+            self.island.TRACK = t["side_line"]
+        elif t.get("clear"):                  # 清爽、深色：動態島比標題列深一點，不搶按鈕（v0.50.0；以前是整塊白的）
             self.island.BG, self.island.FG = _mix(t["grad"][0], "#000000", 0.30), "#ffffff"
             self.island.SUB, self.island.TRACK = "#c3cdf0", _mix(t["grad"][1], "#ffffff", 0.15)
         elif int(t["bg"][1:3], 16) > 128:     # 其他淺色外觀：白底強調色字（v0.24.0，以前黑底對比太重）
@@ -215,25 +233,32 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.island.lines = self.island_lines()
         self.hdr_icon = self.img.fit(asset("icons/yeephub.png"), px(self, 34))
         # 標題列的按鈕：一顆一顆直接放在 Canvas 上（後面是漸層，每顆的圓角要配自己那裡的顏色）
-        self.check_btn = Btn(self.header, self, "⟳ 檢查更新", command=lambda: self.start_refresh(auto=False), kind="glass")
-        self.view_btn = Btn(self.header, self, self._view_text(), command=self.toggle_view, kind="glass",
-                            tip="換一種排法：卡片、精簡、列表")
-        self.looks_btn = Btn(self.header, self, "✿ 外觀", command=self.on_looks, kind="glass")
-        self.ai_btn = Btn(self.header, self, self._ai_btn_text(), command=self.on_ai, kind="glass")
-        self.more_btn = Btn(self.header, self, "⋯", command=self.on_settings, kind="glass", tip="設定和其他功能")
+        self.check_btn = Btn(self.header, self, "⟳ 檢查更新", command=lambda: self.start_refresh(auto=False), kind=glass)
+        self.view_btn = Btn(self.header, self, self._view_text(), command=self.toggle_view, kind=glass,
+                            tip="換一種排法：封面牆、卡片、精簡、列表")
+        self.looks_btn = Btn(self.header, self, "✿ 換樣子", command=self.on_looks, kind=glass)
+        self.ai_btn = Btn(self.header, self, self._ai_btn_text(), command=self.on_ai, kind=glass)
+        self.more_btn = Btn(self.header, self, "⋯", command=self.on_settings, kind=glass, tip="設定和其他功能")
+        self.side_btn = Btn(self.header, self, "更新", command=self.toggle_side, kind="flat", color=t["accent"])   # 封面牆、窄的視窗才用得到
         self.hdr_btns = [self.check_btn, self.view_btn, self.looks_btn, self.ai_btn, self.more_btn]
+        if flat:
+            self.hdr_btns.remove(self.view_btn)        # 「換樣子」裡就有
         if not self.hub.owner_mode and self.ai is None and not self.hub.ui_get("ai_auto", False):
             self.hdr_btns.remove(self.ai_btn)          # 一般使用者沒在用 AI 連線就不放上面（v0.52.0）；在「⋯」→「進階」
             self.ai_btn.place_forget()
         # 收更新的地方（v0.15.0，使用者：「除了幫各個軟體更新外，也要有地方可以收更新」）：擁有者的電腦上，標題列第一顆
         self.recv_btn = None
         if self.hub.show_owner:
-            self.recv_btn = Btn(self.header, self, "⇩ 收更新", command=self.open_receive_batch, kind="glass")
-            self.hdr_btns.insert(0, self.recv_btn)
+            self.recv_btn = Btn(self.header, self, "⇩ 收更新", command=self.open_receive_batch, kind=glass)
+            if not flat:                               # 封面牆：右邊那一塊就是收更新的地方
+                self.hdr_btns.insert(0, self.recv_btn)
         self.badge = None
         if self.hub.show_owner:
-            self.badge = Pill(self.header, self, "擁有者模式", t["on_grad"], _mix(t["grad"][0], "#ffffff", 0.22),
-                              outer=_mix(t["grad"][0], t["grad"][1], 0.15))
+            self.badge = Pill(self.header, self, "擁有者模式", t["owner"] if flat else t["on_grad"],
+                              t["owner_bg"] if flat else _mix(t["grad"][0], "#ffffff", 0.22),
+                              outer=page if flat else _mix(t["grad"][0], t["grad"][1], 0.15))
+        elif self.hub.present and flat:
+            self.badge = self.wall_mark("展示模式 ✕", self.toggle_present, "#7c3aed")
         elif self.hub.present:     # 展示模式（v0.26.0）：標題旁一個小標籤，點一下結束
             self.badge = tk.Label(self.header, text="展示模式 ✕", font=self.f.chip, fg="#ffffff", bg="#7c3aed",
                                   padx=8, pady=1, cursor="hand2")
@@ -242,39 +267,44 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.focus_badge = tk.Label(self.header, text="", font=self.f.chip, fg="#ffffff", bg="#1f2937",
                                     padx=8, pady=1, cursor="hand2")
         self.focus_badge.bind("<ButtonRelease-1>", lambda e: self.focus_off())
+        if flat:
+            self.focus_badge = self.wall_mark("", self.focus_off, "#1f2937")
         self._schedule_focus_end()
         fbg, ffg, fhint = t.get("field", "#ffffff"), t.get("field_fg", "#111827"), t.get("field_hint", "#8a92a0")
-        self.search_box = RoundFrame(self.header, self, r=10, fill=fbg, outer=t["grad"][0])
+        if flat:
+            fbg, ffg, fhint = t["pill"], t["text"], paint.readable(t["muted"], t["pill"], 4.5)
+        self.search_box = RoundFrame(self.header, self, r=21 if flat else 10, fill=fbg, outer=page if flat else t["grad"][0])
         self.search_box.columnconfigure(1, weight=1)
         mag = self.paint.icon("search", px(self, 16), fhint, fbg)
         ml = tk.Label(self.search_box, image=mag, bg=fbg, bd=0)
         ml.image = mag
-        ml.grid(row=0, column=0, padx=(px(self, 12), px(self, 8)))
+        ml.grid(row=0, column=0, padx=(px(self, 18 if flat else 12), px(self, 8)))
         self.search_entry = tk.Entry(self.search_box, textvariable=self.search, font=self.f.body, bd=0,
                                      relief="flat", bg=fbg, fg=ffg, insertbackground=ffg,
                                      highlightthickness=0)
-        self.search_entry.grid(row=0, column=1, sticky="ew", ipady=px(self, 6), pady=px(self, 2))
+        self.search_entry.grid(row=0, column=1, sticky="ew", ipady=px(self, 8 if flat else 6), pady=px(self, 3 if flat else 2))
         # 沒打字時告訴你可以打什麼（v0.50.0：以前是空白一條，第一次用不知道能幹嘛）
         self.search_ph = tk.Label(self.search_box, text=self.SEARCH_PH, font=self.f.body, fg=fhint, bg=fbg, bd=0,
                                   cursor="xterm")
         self.search_ph.wrap = False
         self.search_ph.bind("<Button-1>", lambda e: self.search_entry.focus_set())
         self.search_hint = tk.Label(self.search_box, text="Ctrl+K 指令", font=self.f.small, fg=fhint, bg=fbg)
-        self.search_hint.grid(row=0, column=2, padx=(6, px(self, 12)))
+        self.search_hint.grid(row=0, column=2, padx=(6, px(self, 18 if flat else 12)))
         self.search_box.lift_corners()
         self._search_placeholder()
         self.search_entry.bind("<Return>", lambda e: self.open_first())
         self.search_entry.bind("<Escape>", lambda e: self.search.set(""))
         # 提醒（舊捷徑）
-        self.notice = tk.Frame(self.inner, bg=t["warn_bg"], highlightthickness=1, highlightbackground=t["border"])
+        self.notice = tk.Frame(top, bg=t["wall"] if flat else t["warn_bg"], highlightthickness=0 if flat else 1, highlightbackground=t["border"])
         self.notice.columnconfigure(0, weight=1)
         # 常用（釘選的軟體排成一列）
         self.dock = tk.Frame(self.inner, bg=t["bg"])
         self.dock.columnconfigure(0, weight=1)
         # 篩選
-        self.filters = Flow(self.inner, t["bg"], hgap=6)
-        self.filters.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(12, 4))
-        self.scroll.on_width = self._on_width
+        self.filters = Flow(chips_in, page, hgap=6)
+        if not flat:
+            self.filters.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(12, 4))
+            self.scroll.on_width = self._on_width
         # 空白狀態（v0.15.0）：一句話＋下一步的按鈕，不是空白一片
         self.empty = tk.Frame(self.inner, bg=t["bg"], pady=28)
         self.empty.columnconfigure(0, weight=1)
@@ -285,11 +315,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.empty_btns = tk.Frame(self.empty, bg=t["bg"])
         self.empty_btns.grid(row=2, column=0)
         # 最下面一行：檢查時間
-        self.status = tk.Label(self.root, text="", font=self.f.small, fg=t["muted"], bg=t["bg"], anchor="w",
-                               justify="left", padx=PAD, pady=6)
-        self.status.grid(row=1, column=0, sticky="ew")
+        self.status = tk.Label(self.root, text="", font=self.f.small, fg=t["muted"], bg=page, anchor="w",
+                               justify="left", padx=px(self, 24) if flat else PAD, pady=6)
+        if not flat:
+            self.status.grid(row=1, column=0, sticky="ew")
         self.root.columnconfigure(0, weight=1)
-        self.root.rowconfigure(0, weight=1)
         # 只聽視窗本身的改大小、移動：root.bind 的話每個子元件改大小都會叫一次 Python（拖曳時幾千次，v0.10.0）
         if getattr(self, "_root_conf_cmd", None) is None:
             self._root_conf_cmd = self.root.register(self._root_conf_cb)
@@ -325,7 +355,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         if self.defer("status", self._wrap_status):
             return
         try:
-            self.status.configure(wraplength=max(200, self.root.winfo_width() - 2 * PAD - 12))
+            side = int(str(self.status.cget("padx")))
+            self.status.configure(wraplength=max(200, self.root.winfo_width() - 2 * side - 12))
         except tk.TclError:
             pass
 
@@ -542,7 +573,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.show_flash(f"換到另一個螢幕：用 {round(dpi / 96 * 100)}% 重新排版", secs=4)
         return True
 
-    VIEW_MODES = (("normal", "▦ 卡片"), ("compact", "☰ 精簡"), ("list", "≡ 列表"))
+    VIEW_MODES = (("wall", "◧ 封面牆"), ("normal", "▦ 卡片"), ("compact", "☰ 精簡"), ("list", "≡ 列表"))
 
     def _load_view_prefs(self):
         """外觀（auto＝跟著系統深淺色）和排法（卡片／精簡／列表）從設定讀出來。"""
@@ -551,6 +582,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.theme = self.resolve_theme()
         self.list_mode = bool(self.hub.ui_get("list", False))
         self.compact = bool(self.hub.ui_get("compact", False)) or self.list_mode
+        self._load_home()
+        if self.home == "wall":              # 封面牆右邊那張卡片永遠是完整的
+            self.list_mode = self.compact = False
 
     def resolve_theme(self):
         if self.theme_pref != "auto":
@@ -579,13 +613,13 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         return dict(self.VIEW_MODES)[nxt]
 
     # ---- 灰掉的按鈕為什麼不能按、動畫要不要跑（v0.15.0）----
-    def show_tip(self, widget, text, secs=None, delay=0, above=False):
+    def show_tip(self, widget, text, secs=None, delay=0, above=False, at=None):
         if self._closed or not text:
             return None
         if self._tip is None:
             self._tip = Tip(self.root, self.t, self.f)
         self._tip.t, self._tip.f = self.t, self.f
-        self._tip.show(widget, text, secs, delay=delay, above=above)
+        self._tip.show(widget, text, secs, delay=delay, above=above, at=at)
         return self._tip
 
     def hide_tip(self, widget=None):
@@ -596,7 +630,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         """動畫可以跑嗎：「減少動畫」打勾、閒置休眠、專注模式時都不跑。"""
         return not (self.hub.ui_get("reduce_motion", False) or self.sleeping or self.focus_active() or self._closed)
 
-    HDR_LABELS = (("check_btn", "⟳ 檢查更新", "⟳"), ("looks_btn", "✿ 外觀", "✿"), ("more_btn", "⋯", "⋯"))
+    HDR_LABELS = (("check_btn", "⟳ 檢查更新", "⟳"), ("looks_btn", "✿ 換樣子", "✿"), ("more_btn", "⋯", "⋯"))
 
     def _hdr_labels(self, short=None):
         """標題列的按鈕：視窗很窄、一排放不下時只留符號（v0.15.0）。"""
@@ -607,6 +641,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         try:
             for attr, full, small in self.HDR_LABELS:
                 getattr(self, attr).configure(text=small if short else full)
+            if self.wall is not None:                          # 封面牆：右邊那一塊有寫著字的「檢查更新」，這裡只留圖示
+                self.check_btn.configure(text="⟳")
+                self.check_btn.tip = "檢查更新"
             self.view_btn.configure(text=self._view_text()[:1] if short else self._view_text())
             self.ai_btn.configure(text=self._ai_btn_text())      # AI 那顆不縮：連著沒要一直看得到
             if self.recv_btn is not None:
@@ -666,6 +703,16 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                     lightcolor=thumb, darkcolor=thumb, arrowsize=px(self, 11), gripcount=0, borderwidth=0)
         s.map("Hub.Vertical.TScrollbar", background=[("active", t["muted"]), ("disabled", t["bg"])],
               lightcolor=[("active", t["muted"]), ("disabled", t["bg"])], darkcolor=[("active", t["muted"]), ("disabled", t["bg"])])
+        # 封面牆（v0.67.0）：封面旁邊的、右邊深色那一塊裡面的
+        for name, bg, col in (("Wall", t["wall"], _mix(t["wall"], t["muted"], 0.42)), ("Side", t["side"], _mix(t["side"], t["side_sub"], 0.38))):
+            st = name + ".Vertical.TScrollbar"
+            s.layout(st, [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+                ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+            s.configure(st, troughcolor=bg, background=col, bordercolor=bg, relief="flat", lightcolor=col, darkcolor=col, arrowsize=px(self, 9),
+                        gripcount=0, borderwidth=0)
+            hot = _mix(col, t["text"] if name == "Wall" else t["side_fg"], 0.3)
+            s.map(st, background=[("active", hot), ("disabled", bg)], lightcolor=[("active", hot), ("disabled", bg)],
+                  darkcolor=[("active", hot), ("disabled", bg)])
         # 選單（「⋯」、右鍵）：字和顏色跟著外觀
         for k, v in (("font", self.f.body), ("background", t["surface"]), ("foreground", t["text"]),
                      ("activeBackground", _mix(t["surface"], t["accent"], 0.16)), ("activeForeground", t["text"]),
@@ -691,6 +738,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 return
         except tk.TclError:
             return
+        if self.wall is not None:
+            return self._draw_header_wall()
         t = self.t
         w = max(c.winfo_width(), 300)
         self._hdr_w = w
@@ -1314,8 +1363,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                     changed += 1
             except tk.TclError:
                 pass
-        if changed and self.hub.big_tiles():
-            self.draw_dock()                       # 大磚上的數據也跟著換（v0.52.0）
+        if changed and (self.wall is not None or self.hub.big_tiles()):
+            self.draw_dock()                       # 大磚上的數據、封面上的「上次做到哪」也跟著換（v0.52.0）
         if news:
             self.show_flash("　".join(t for _a, t in news), secs=8, force=True)
             ids = {a for a, _t in news}
@@ -1513,6 +1562,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             n.grid_remove()
             return
         t = self.t
+        if self.home == "wall":
+            self.draw_notice_wall(n, st)
+            return
         lbl = Para(n, text=st["text"], font=self.f.body, fg=t["text"], bg=t["warn_bg"], anchor="w",
                    justify="left", padx=14, pady=10, wraplength=600)
         lbl.grid(row=0, column=0, sticky="ew")
@@ -1759,7 +1811,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 dlg.close()
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None
         self.check_dlg = self.summary_dlg = self.stall_dlg = None
-        for job in (self._after, self._layout_job, self._header_job, self._flash_job, self._focus_job,
+        for job in (self._after, self._wall_job, self._layout_job, self._header_job, self._flash_job, self._focus_job,
                     self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
                     self._settle_job, self._live_job, self._desk_job, self._bg_job, self._auto_job,
                     self._close_job, getattr(self, "_remind_job", None), getattr(self, "_quick_job", None),
@@ -1769,7 +1821,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                     self.root.after_cancel(job)
                 except Exception:  # noqa: BLE001
                     pass
-        self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = None
+        self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = self._wall_job = None
         self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
         self._settle_job = self._live_job = self._desk_job = self._bg_job = self._lazy_job = None
         self._auto_job = self._close_job = self._remind_job = self._quick_job = None
@@ -1806,6 +1858,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             parts.append("讀不到：" + "、".join(names) + "（" + str(errors[bad[0]]) + "）")
         parts.append("沒有網路也能開軟體、看上次的資料")
         self.status.configure(text="　·　".join(parts))
+        self.wall_status()
 
     # ---- 背景工作 ----
     def run_bg(self, card, fn, done, busy_text=""):
@@ -1957,6 +2010,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._refresh_t = time.time()
         self.check_btn.state(["disabled"])
         self.status.configure(text="檢查更新中…")
+        self.wall_status()
 
         def done(_card, res, err):
             try:
@@ -2209,6 +2263,7 @@ def main(argv=None, hub=None):
     root.after(2500, win.discover)          # 旁邊有新的 yeep.json 軟體就自動加進來（v0.7.0；只看一層，很快）
     root.after(4000, win.weekly_hello)      # 新的一週第一次打開：動態島說一句上週回顧（v0.8.0）
     root.after(3000, win.sync_check)        # 設定同步資料夾：另一台存了不一樣的就問（v0.25.0）
+    win._later(1600, win.tell_new_home)     # 換了新首頁的第一次：說一聲怎麼用、怎麼換回去（v0.67.0）
     try:
         root.mainloop()
     finally:
@@ -2498,19 +2553,25 @@ def selftest_run(shot_dir, scales, many, light):
                         root.destroy()
         finally:
             demo.cleanup(root_dir)
-    return problems
+    from . import wallcheck                # 首頁是封面牆的時候（v0.67.0）：畫在 Canvas 上的字要另外量
+    return problems + wallcheck.run(HubWindow, shot_dir, light=light, scale_now=scales[0])
 
 
 def shot_main(argv):
     """網站和卡片用的 Yeep Hub 截圖（假資料、不連網）：python YeepHub.pyw --shot 資料夾"""
     from . import demo
     out = argv[0] if argv else "shots"
-    hub, root_dir = demo.make(owner_mode=False)
+    hub, root_dir = demo.make(owner_mode=False, home="wall")
     hub.folder_alias = demo.short_paths(hub)     # 卡片上顯示 D:\MagicTool 這種平常的位置，不是暫存資料夾
     try:
         for aid in ("tallomi", "magictool", "lowtempanalysis"):     # 常用列放三個
             if hub.app(aid) and aid not in hub.pins():
                 hub.toggle_pin(aid)
+        for app in hub.apps():                       # 平常的樣子：只有兩個有新版，不是每個都等著更新
+            pub, _at = hub.store.get_cache(app["id"], "published")
+            if app["id"] not in ("magictool", "magpie"):
+                pub = dict(pub, version="0.9.0")
+            hub.store.put_cache(app["id"], "published", dict(pub, notes=["示範：畫面更順，修好一個小問題"]))
         for theme in [k for k, _name in THEME_ORDER]:
             root = tk.Tk()
             win = None
@@ -2530,7 +2591,7 @@ def shot_main(argv):
     finally:
         demo.cleanup(root_dir)
     # 指令面板和版本紀錄（擁有者的示範資料：看得到「收更新」和「待收」）：只給回報看
-    hub, root_dir = demo.make(owner_mode=True)
+    hub, root_dir = demo.make(owner_mode=True, home="wall")
     hub.folder_alias = demo.short_paths(hub)
     root, win = tk.Tk(), None
     try:

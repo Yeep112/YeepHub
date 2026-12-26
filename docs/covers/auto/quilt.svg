@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" data-strip="#333c53">
+<rect width="100%" height="100%" fill="#404a63"/>
+<svg viewBox="0 0 960 240" preserveAspectRatio="xMidYMid slice" overflow="visible">
+<path d="M0 80L0 0A80 80 0 0 1 80 80Z" fill="#8b98b8"/>
+<path d="M80 80L80 0A80 80 0 0 1 160 80Z" fill="#5b6785"/>
+<path d="M240 0L240 80A80 80 0 0 1 160 0Z" fill="#8b98b8"/>
+<path d="M240 80L240 0A80 80 0 0 1 320 80Z" fill="#ffd36b"/>
+<path d="M400 0L400 80A80 80 0 0 1 320 0Z" fill="#5b6785"/>
+<path d="M400 80L400 0A80 80 0 0 1 480 80Z" fill="#2a3145"/>
+<path d="M560 0L560 80A80 80 0 0 1 480 0Z" fill="#5b6785"/>
+<path d="M560 0L640 0A80 80 0 0 1 560 80Z" fill="#8b98b8"/>
+<path d="M640 80L640 0A80 80 0 0 1 720 80Z" fill="#5b6785"/>
+<path d="M800 0L800 80A80 80 0 0 1 720 0Z" fill="#8b98b8"/>
+<path d="M800 0L880 0A80 80 0 0 1 800 80Z" fill="#8b98b8"/>
+<path d="M880 0L960 0A80 80 0 0 1 880 80Z" fill="#5b6785"/>
+<path d="M0 80L80 80A80 80 0 0 1 0 160Z" fill="#8b98b8"/>
+<path d="M160 80L160 160A80 80 0 0 1 80 80Z" fill="#8b98b8"/>
+<path d="M160 80L240 80A80 80 0 0 1 160 160Z" fill="#5b6785"/>
+<path d="M320 160L240 160A80 80 0 0 1 320 80Z" fill="#5b6785"/>
+<path d="M400 80L400 160A80 80 0 0 1 320 80Z" fill="#8b98b8"/>
+<path d="M480 80L480 160A80 80 0 0 1 400 80Z" fill="#ffd36b"/>
+<path d="M560 160L480 160A80 80 0 0 1 560 80Z" fill="#5b6785"/>
+<path d="M560 80L640 80A80 80 0 0 1 560 160Z" fill="#ffd36b"/>
+<path d="M640 80L720 80A80 80 0 0 1 640 160Z" fill="#5b6785"/>
+<path d="M800 160L720 160A80 80 0 0 1 800 80Z" fill="#5b6785"/>
+<path d="M800 80L880 80A80 80 0 0 1 800 160Z" fill="#ffd36b"/>
+<path d="M960 160L880 160A80 80 0 0 1 960 80Z" fill="#2a3145"/>
+<path d="M80 160L80 240A80 80 0 0 1 0 160Z" fill="#8b98b8"/>
+<path d="M160 240L80 240A80 80 0 0 1 160 160Z" fill="#5b6785"/>
+<path d="M160 160L240 160A80 80 0 0 1 160 240Z" fill="#8b98b8"/>
+<path d="M240 160L320 160A80 80 0 0 1 240 240Z" fill="#5b6785"/>
+<path d="M320 160L400 160A80 80 0 0 1 320 240Z" fill="#2a3145"/>
+<path d="M400 240L400 160A80 80 0 0 1 480 240Z" fill="#5b6785"/>
+<path d="M480 160L560 160A80 80 0 0 1 480 240Z" fill="#ffd36b"/>
+<path d="M560 160L640 160A80 80 0 0 1 560 240Z" fill="#8b98b8"/>
+<path d="M720 160L720 240A80 80 0 0 1 640 160Z" fill="#5b6785"/>
+<path d="M720 240L720 160A80 80 0 0 1 800 240Z" fill="#5b6785"/>
+<path d="M800 240L800 160A80 80 0 0 1 880 240Z" fill="#5b6785"/>
+<path d="M880 160L960 160A80 80 0 0 1 880 240Z" fill="#8b98b8"/>
+</svg>
+</svg>

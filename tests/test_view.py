@@ -59,7 +59,7 @@ class ViewModeTest(unittest.TestCase):
             pass
         demo.cleanup(self.d)
 
-    def test_three_view_modes(self):
+    def test_view_modes(self):
         win, g = self.win, self.gui
         self.assertEqual(win.view_mode(), "normal")
         win.toggle_view()
@@ -74,11 +74,17 @@ class ViewModeTest(unittest.TestCase):
         self.assertGreaterEqual(len(side), 2)
         self.assertEqual(sum(1 for b in side if b.kind in ("primary", "owner")), 1)   # 只有一顆主要按鈕
         self.assertFalse(card.tag_lbl.winfo_ismapped())
-        win.toggle_view()
+        win.set_view_mode("normal")
         g._pump(self.root, 4)
         self.assertEqual(win.view_mode(), "normal")
         self.assertTrue(card.actions.winfo_ismapped())
         self.assertFalse(card.side.winfo_children())
+        win.set_view_mode("list")
+        win.toggle_view()                                                    # 繞一圈回到第一種：封面牆（v0.67.0）
+        self.assertEqual((win.view_mode(), win.home), ("wall", "wall"))
+        self.assertIsNotNone(win.wall)
+        win.toggle_view()
+        self.assertEqual((win.view_mode(), win.wall), ("normal", None))
 
     def test_one_main_button(self):
         win, g = self.win, self.gui

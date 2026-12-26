@@ -93,6 +93,23 @@ class PendingTest(unittest.TestCase):
         p = sources.pending(app, fake)
         self.assertEqual((p["version"], p["ci_state"], p["same_as_main"]), ("0.64.0", "failure", False))
 
+    def test_waiting_version_says_what_is_new_for_the_user_not_the_worklog(self):
+        """待收的那一句（v0.67.0）：用寫給使用者看的更新說明；沒有才用 worklog（開發紀錄）。不多連一次網路。"""
+        app, repo = app_cfg("magictool"), "Yeep112/MagicTool"
+        log = "## v0.64.0（2026-12-26）— 重構 receivemark｜狀態：已推\n\n- 改 `tools/receive.py`\n".encode("utf-8")
+        for notes, want in ((["- 按鈕變大了", "# 標題不算", "修好閃退"], ["按鈕變大了", "修好閃退"]), ([], []), ("不是清單", []), (None, [])):
+            body = {"version": "0.64.0"}
+            if notes is not None:
+                body["notes"] = notes
+            fake = FakeNet(refs={repo: {"main": SHA_MAIN, "pending": SHA_PEND}}, runs={(repo, SHA_PEND): []},
+                           raw={(repo, SHA_PEND, "release.json"): json.dumps(body).encode(), (repo, SHA_PEND, sources.WORKLOG): log})
+            p = sources.pending(app, fake)
+            self.assertEqual(p["notes"], want)
+            self.assertEqual(sources.pending_line(p), want[0] if want else "重構 receivemark")
+            self.assertEqual(sources.pending_said(p)["points"], want or ["改 tools/receive.py"])
+        self.assertEqual(sources.pending_line(None), "")
+        self.assertEqual(sources.pending_line({"version": "1.0.0"}), "")
+
     def test_pending_already_in_main_counts_as_released(self):
         """LowTempAnalysis：main 在 pending 上面多一個簽章 commit，pending 沒刪 → 算發佈過了（v0.3.0 誤判）。"""
         app = app_cfg("lowtempanalysis")

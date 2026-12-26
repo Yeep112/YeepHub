@@ -371,17 +371,19 @@ class ReceiveOps:
         except (TypeError, ValueError):
             return False
 
-    def pending_stack(self, app_id, pending):
+    def pending_stack(self, app_id, pending, latest=None):
         """這個軟體從上次發佈到現在，pending 上出現過哪幾版（v0.29.0）：Claude 疊了好幾版時卡片寫「一次收 N 版」。
-        只記在這台電腦；沒有待收的就清掉。"""
+        只記在這台電腦；沒有待收的就清掉；已經發佈的（latest 以前的）不算（v0.67.0：剛發佈 v0.65.0 還寫「從 v0.59.0 疊了 8 版」）。"""
         sec = self.store.section("pending_stack")        # （"pending_seen" 是 v0.10.0「等了幾天」用的，不要混）
         ver = str((pending or {}).get("version") or "")
         if not ver or (pending or {}).get("same_as_main"):
             sec.pop(app_id, None)
             return []
-        lst = [str(x) for x in sec.get(app_id) or []]
+        old = [str(x) for x in sec.get(app_id) or []]
+        lst = [x for x in old if x == ver or sources.newer(x, latest)]
         if ver not in lst:
             lst = (lst + [ver])[-8:]
+        if lst != old:
             sec[app_id] = lst
         return lst
 
@@ -399,7 +401,7 @@ class ReceiveOps:
             fail = self.receive_fail(app["id"], pend)
             rows.append({"app": app["name"], "id": app["id"], "pending": pend.get("version"),
                          "stack": v.get("pending_stack") or [], "ci": pend.get("ci_state"), "ci_text": pend.get("ci_text", ""),
-                         "can_receive": bool(v.get("can_receive")),
+                         "can_receive": bool(v.get("can_receive")), "at": v.get("pending_at"),
                          "why_not": "" if v.get("can_receive") else (v.get("receive_busy") or v.get("receive_note", "")),
                          "quiet": bool(v.get("rules_only")), "last_failed": RL.describe(fail["why"]) if fail else ""})
         return rows

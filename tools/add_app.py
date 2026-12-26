@@ -8,7 +8,8 @@
         --key "路徑"            有簽章的軟體：私鑰放在那台電腦的哪裡（只寫位置，不讀、不碰私鑰）
 
 會做：docs/apps.json 加在最後一個（示範資料照順序，插中間會讓一堆測試跟著變）、docs/icons/<id>.png（128×128）、
-docs/交接.md 一列、README 和 CLAUDE.md 第一段的軟體名單。測試裡的軟體數量照清單算，不用改。
+docs/covers/<id>.svg（封面牆上的那張圖：它自己的 cover，或先用自動圖樣）、docs/交接.md 一列、README 和 CLAUDE.md 第一段的軟體名單。
+測試裡的軟體數量照清單算，不用改。
 不會做（印出來）：那個軟體的隱私規則（tools/privacy_rule.py）、截圖和 tools/capture_shots.py 的一步、更新說明、版本號、worklog。不 commit、不 push。
 yeep.json 是別人寫的資料：用 localapps.validate 檢查過才用，不執行那個資料夾裡的任何東西。
 """
@@ -23,7 +24,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from yeephub import config, fsutil, localapps  # noqa: E402
+from yeephub import config, covers, fsutil, localapps  # noqa: E402
 from tools import privacy_rule  # noqa: E402
 
 REPO_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*$")
@@ -175,6 +176,23 @@ def make_icon(src, dst):
         out.save(dst, optimize=True)
 
 
+def cover_of(man, folder):
+    """封面檔 → (SVG 文字, 要人看的事)。yeep.json 自己帶的（看得懂才用），沒有就照顏色先做一張自動圖樣。"""
+    own = man.get("cover")
+    if own and own not in covers.PATTERNS:
+        text = _read(os.path.join(folder, *own.replace("\\", "/").split("/")))
+        try:
+            covers.parse(text)
+            return text, []
+        except ValueError as e:
+            note = f"yeep.json 的 cover 看不懂（{e or own}）：先用自動圖樣"
+    else:
+        note = "封面先用自動圖樣"
+    text = covers.auto_svg(covers.pattern_of(man), man.get("color") or "#4f6bed")
+    return text, [f"{note}。想要自己的圖就改 docs/covers/{man['id']}.svg（格式在 yeephub/covers.py 最上面；"
+                  f"python tools/cover_preview.py {man['id']} 看畫出來的樣子）"]
+
+
 def plan(folder, root=ROOT, **kw):
     """→ (app, {相對路徑: 新內容}, 圖示的來源, 要人看的事)。只讀，不寫。"""
     try:
@@ -200,6 +218,8 @@ def plan(folder, root=ROOT, **kw):
     diffs = localapps.compare(app, raw)
     if diffs:
         raise AddError("寫出來的和 yeep.json 不一樣：" + localapps.compare_text(diffs))
+    files[f"docs/covers/{app['id']}.svg"], more = cover_of(man, folder)
+    todo += more
     if app.get("owner"):
         files["docs/交接.md"] = insert_handover(_read(os.path.join(root, "docs", "交接.md")), app)
     last = cfg["apps"][-1]["name"]
@@ -254,6 +274,7 @@ def main(argv=None, root=ROOT, out=print, fetcher=fetch):
             if icon:                       # 先做最可能失敗的：圖示做不出來就什麼都不寫
                 make_icon(icon, os.path.join(root, "docs", "icons", app["id"] + ".png"))
             for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(root, *rel.split("/"))), exist_ok=True)
                 with open(os.path.join(root, *rel.split("/")), "w", encoding="utf-8", newline="\n") as f:
                     f.write(text)
         out(("寫好了：" if a.write else "會改（加 --write 才真的寫）：") + "、".join(list(files) + ([f"docs/icons/{app['id']}.png"] if icon else [])))

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" data-strip="#0c5e57">
+<rect width="100%" height="100%" fill="#1fa497"/>
+<svg viewBox="0 0 360 236" preserveAspectRatio="xMaxYMin meet" overflow="visible">
+<circle cx="276" cy="66" r="92" fill="#ffd36b"/>
+</svg>
+<svg viewBox="0 0 360 236" preserveAspectRatio="none" overflow="visible">
+<path d="M0 214C100 198 250 192 360 206V240H0Z" fill="#0c5e57"/>
+</svg>
+<svg viewBox="30 30 330 236" preserveAspectRatio="xMidYMax meet" overflow="visible">
+<path d="M196 178 74 292 40 330H96L226 208Z" fill="#1c49b8"/><path d="M206 190 100 322H126L230 210Z" fill="#17c08a"/>
+<path d="M170 152C170 98 216 74 256 84 270 54 312 52 324 82L358 90 324 102C324 162 288 216 234 216 196 216 170 190 170 152Z" fill="#101626"/>
+<path d="M216 166C242 132 288 126 312 130 310 170 280 208 242 210 220 208 208 192 216 166Z" fill="#ffffff"/>
+<path d="M170 152C180 130 214 120 242 132 234 166 204 188 176 186 170 176 168 164 170 152Z" fill="#1c49b8"/><path d="M186 142C204 134 224 132 240 136 234 148 216 156 192 158Z" fill="#ffffff"/>
+<circle cx="304" cy="82" r="6" fill="#ffffff"/><circle cx="305" cy="82" r="3" fill="#101626"/>
+<path d="M246 214v24M264 208v30" stroke="#101626" stroke-width="5" fill="none"/>
+</svg>
+</svg>

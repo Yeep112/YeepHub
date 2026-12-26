@@ -20,6 +20,7 @@ Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程�
   "tagline": "一句話說明",
   "plain": "白話的一句話：沒學過這行的人也看得懂（可以不寫；有寫的話，卡片上顯示這句）",
   "icon": "icon.png",
+  "cover": "cover.svg",
   "color": "#7c5cff",
   "group": "lab",
   "launch": ["run.bat", "run.command"],
@@ -38,6 +39,11 @@ Yeep Hub v0.7.0 起，任何軟體都能接上來，**不用改 Yeep Hub 的程�
 - 路徑都是**相對於這個資料夾**，不能用 `..` 跑出去。
 - `id` 跟 Yeep Hub 清單裡的軟體一樣（例如 `magictool`）→ 當作「那個軟體裝在這裡」，不另外加卡片。
   產生一份：`python tools/make_yeep_json.py magictool`。
+- `cover`（v0.67.0，可以不寫）：首頁「封面牆」上的那張圖。可以是資料夾裡的一個小 SVG，也可以寫一種自動圖樣的名字
+  （`waves`、`rings`、`bars`、`quilt`、`peaks`、`dots`、`rays`、`cubes`、`ribbons`、`orbit`）；不寫就照 `color` 自動挑一種，一樣有封面。
+  自己畫的話照抄 `docs/covers/` 裡任何一張的寫法：第一個 `<rect width="100%" height="100%">` 是底色，裡面每個 `<svg viewBox>` 是一層；
+  只認得 path、rect、circle、ellipse、polygon、polyline、line、g 和純色（漸層、濾鏡、圖片、CSS 不認得），名字不用畫（下面那一條會寫）。
+  `python tools/cover_preview.py cover.svg` 可以看畫出來的樣子。
 - 其他的 → 「自己加的」軟體：能打開、看版本、即時數據、按鈕；**不從 Yeep Hub 更新**（沒有發佈的地方）。
 
 **Mac 的 .app**（v0.9.0）：放在 `X.app/Contents/Resources/yeep.json`，路徑相對於 .app 本身

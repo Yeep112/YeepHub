@@ -260,7 +260,14 @@ def t_pending_summary(ctx, args):
             line = f"{r['app']}：待收 v{r['pending']}"
             if len(r["stack"]) > 1:
                 line += f"（疊了 {len(r['stack'])} 版，從 v{r['stack'][0]}）"
-            line += f"　雲端 {r['ci']} {r['ci_text']}　" + ("可以收" if r["can_receive"] else f"不能收：{r['why_not']}")
+            seen = f"（{_when(r['at'])} 看的）" if r.get("at") else ""
+            line += f"　雲端 {r['ci']} {r['ci_text']}{seen}　"
+            if not r["can_receive"]:
+                line += f"不能收：{r['why_not']}"
+            elif r["ci"] in ("running", "none"):            # v0.67.0：按鈕能按，不等於現在收得了
+                line += "還不能收：等雲端跑完、全部通過才收得了（要看現在的結果先叫 check_updates）"
+            else:
+                line += "可以收"
             if r["quiet"]:
                 line += f"（{sources.QUIET_TEXT}）"
             if r["last_failed"]:

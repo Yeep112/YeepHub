@@ -1,6 +1,6 @@
 """Yeep Hub 的小視窗（設定、動態、體檢、版本紀錄、收更新、紀錄、AI 連線、外掛…）和迷你列。
 
-v0.33.0 從 gui.py 拆出來。只 import gui_base；要用主視窗的東西一律走傳進來的 `win`。對外還是用 `yeephub.gui`。"""
+v0.33.0 從 gui.py 拆出來。只 import gui_base、gui_preview；要用主視窗的東西一律走傳進來的 `win`。對外還是用 `yeephub.gui`。"""
 from __future__ import annotations
 
 import os
@@ -12,6 +12,7 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, bundled, config, estimate, localapps, moving, procs, sources, textfix
 from .gui_base import *  # noqa: F401,F403
+from .gui_preview import *  # noqa: F401,F403
 
 __all__ = [
     "WelcomeDialog",
@@ -22,9 +23,6 @@ __all__ = [
     "_Dialog",
     "SettingsDialog",
     "LooksDialog",
-    "look_tile",
-    "draw_preview",
-    "press_all",
     "RollbackDialog",
     "ReceiveBatchDialog",
     "ReceiveCheckDialog",
@@ -576,6 +574,23 @@ class _Dialog:
         self.foot = Flow(top, t["surface"])
         self.foot.grid(row=3, column=0, sticky="ew", padx=18, pady=12)
 
+    def redo(self, fn, again):
+        """fn 會把整個主視窗重建（換首頁、換顏色），小視窗會跟著被拆掉：記住大小、位置、捲到哪，做完用 again() 打開一樣的。"""
+        geo, y = None, 0.0
+        try:
+            geo, y = self.top.geometry(), self.canvas.yview()[0]
+        except tk.TclError:
+            pass
+        self.close()
+        fn()
+        new = again()
+        if geo and parse_geometry(geo):
+            new.top.geometry(geo)
+        if y:
+            new.top.update_idletasks()
+            new.canvas.yview_moveto(y)
+        return new
+
     def _wheel(self, step):
         try:
             if self.canvas.yview() != (0.0, 1.0):
@@ -675,6 +690,20 @@ class SettingsDialog(_Dialog):
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
         self.show()
 
+    def _view(self, mode):
+        """換首頁的排法：封面牆和卡片之間換會重建主視窗，這個視窗開回原本那一頁。"""
+        win, tab, words = self.win, self.tab, self.query.get()
+        if win.view_mode() == mode:
+            return
+
+        def again():
+            new = win.open_settings()
+            new.tab = tab
+            new.query.set(words)
+            new.show()
+            return new
+        self.redo(lambda: win.set_view_mode(mode), again)
+
     # 開關的預設值（v0.32.0）。沒列在這裡的（開機啟動、AI 跟著開、共用外觀）跟電腦或你的選擇有關，不標「已改」。
     DEFAULTS = {"autostart_delay": True, "quick_check": True, "auto_update": False, "receive_bg": True,
                 "reduce_motion": False, "shelf_updates": True, "shelf_recent": True}
@@ -742,13 +771,13 @@ class SettingsDialog(_Dialog):
             fl.add(Btn(fl, win, f"{n} 版", kind="chip_on" if win.hub.inst.keep_count() == n else "chip",
                        command=lambda n=n: (win.set_rollback_keep(n), self.show())))
         fr = self.row_frame(r + 1, t["surface2"])
-        Para(fr, text="排法", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+        Para(fr, text="首頁的排法", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
             row=0, column=1, sticky="w")
         fl = Flow(fr, t["surface2"])
         fl.grid(row=1, column=1, sticky="ew", pady=(6, 0))
         for k, text in win.VIEW_MODES:
-            fl.add(Btn(fl, win, text, kind="chip_on" if win.view_mode() == k else "chip",
-                       command=lambda k=k: (win.set_view_mode(k), self.show())))
+            fl.add(Btn(fl, win, text, kind="chip_on" if win.view_mode() == k else "chip", command=lambda k=k: self._view(k)))
+        fl.add(Btn(fl, win, "看預覽…", kind="chip", command=win.on_looks))
         fr = self.row_frame(r + 3, t["surface2"])
         Para(fr, text="設定同步資料夾（換電腦也一樣）", font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
             row=0, column=1, sticky="w")
@@ -799,122 +828,62 @@ class SettingsDialog(_Dialog):
         return shown
 
 
-def press_all(fr, fn):
-    """整塊都可以按（框和裡面的每一個元件；Enter、空白鍵也可以）。"""
-    for w in [fr] + [w for w in fr.winfo_children() if not getattr(w, "corner", False)]:
-        w.bind("<ButtonRelease-1>", lambda e: fn())
-    for ev in ("<Return>", "<space>"):
-        fr.bind(ev, lambda e: fn())
-
-
-LOOK_CARD = (156, 104)
-
-
-def look_tile(master, win, key, name, pick):
-    """一種外觀的預覽磚（v0.52.0；「外觀」和第一次使用共用）：縮小的首頁＋名字，現在用的打勾。"""
-    t, f = win.t, win.f
-    on = win.theme_pref == key
-    fr = RoundFrame(master, win, r=12, fill=t["info_bg"] if on else t["surface2"], border=t["accent"] if on else t["border"],
-                    padx=px(win, 8), pady=px(win, 8), cursor="hand2", takefocus=1)
-    w, h = (px(win, n) for n in LOOK_CARD)
-    c = tk.Canvas(fr, width=w, height=h, bg=t["surface"], highlightthickness=0, bd=0, cursor="hand2")
-    c.wrap = False
-    if key == "auto":                  # 左半淺色、右半深色
-        draw_preview(c, THEMES["light"], w, h)
-        draw_preview(c, THEMES["dark"], w, h, x0=w // 2)
-    else:
-        draw_preview(c, THEMES[key], w, h)
-    c.grid(row=0, column=0, columnspan=2)
-    lb = tk.Label(fr, text=name, font=f.bold if on else f.body, fg=t["accent"] if on else t["text"],
-                  bg=fr.cget("bg"), anchor="w", bd=0, cursor="hand2")
-    lb.wrap = False
-    lb.grid(row=1, column=0, sticky="w", pady=(px(win, 7), 0))
-    fr.name_lbl = lb
-    if on:
-        ic = painter(win).icon("check", px(win, 16), t["accent"], t["info_bg"])
-        m = tk.Label(fr, image=ic, bg=fr.cget("bg"), bd=0)
-        m.image, m.wrap = ic, False
-        m.grid(row=1, column=1, sticky="e", pady=(px(win, 7), 0))
-    press_all(fr, lambda: pick(key))
-    if not on:
-        fr.bind("<Enter>", lambda e: fr.configure(highlightbackground=t["accent"]))
-        fr.bind("<Leave>", lambda e: fr.configure(highlightbackground=t["border"]))
-    return fr
-
-
-def draw_preview(c, k, w, h, x0=0):
-    """縮小的首頁：標題列、一塊啟動磚、三張卡片（每張有名字和一顆「開啟」）。用那個外觀自己的顏色。"""
-    s = w / 156.0
-
-    def box(x, y, x2, y2, color, r=3):
-        x, y, x2, y2, r = x * s, y * s, x2 * s, y2 * s, r * s
-        if x2 <= x0:
-            return
-        x = max(x, x0)
-        c.create_polygon(x + r, y, x2 - r, y, x2, y, x2, y + r, x2, y2 - r, x2, y2, x2 - r, y2, x + r, y2, x, y2, x, y2 - r,
-                         x, y + r, x, y, smooth=True, fill=color, outline="")
-    c.create_rectangle(x0, 0, w, h, fill=k["bg"], outline="")
-    a, b = k["grad"]
-    for i in range(24):
-        xa, xb = w * i / 24, w * (i + 1) / 24 + 1
-        if xb > x0:
-            c.create_rectangle(max(xa, x0), 0, xb, 27 * s, fill=_mix(a, b, i / 23), outline="")
-    box(8, 8, 46, 13, k["on_grad"], 2)
-    box(8, 17, 74, 20, k["on_grad2"], 1)
-    box(118, 8, 148, 19, k["glass"], 4)
-    tone = k.get("tile_tone")
-    for i, col in enumerate(("#2e7d6b", "#5b5bd6", "#d9730d")):
-        col = _mix(col, tone[0], tone[1]) if tone else col
-        x = 8 + i * 48
-        box(x, 33, x + 44, 45, col, 4)
-        box(x, 51, x + 44, 98, k["surface"], 4)
-        box(x + 5, 57, x + 28, 61, k["text"], 1)
-        box(x + 5, 65, x + 38, 68, k["muted"], 1)
-        box(x + 5, 71, x + 32, 74, k["muted"], 1)
-        box(x + 5, 82, x + 26, 92, col, 4)
-
-
 class LooksDialog(_Dialog):
-    """外觀（v0.52.0，以前是一張只有字的選單）：每種外觀畫一張小圖，選之前就看得到樣子；點了馬上換，這個視窗留著可以再換。
-    下面是跟外觀有關的其他選項：標題列的圖片、上面顯示哪幾列、其他軟體跟不跟。"""
+    """換樣子（v0.67.0；v0.52.0 叫「外觀」）：上面選首頁長什麼樣子（封面牆、卡片、精簡、列表），下面選顏色，都有縮小的圖。
+    點了馬上換，這個視窗留著可以再換。再下面是跟樣子有關的其他選項。"""
 
     def __init__(self, win):
-        super().__init__(win, "外觀", "600x600", attr="looks_dlg")
-        self.sub.configure(text="點一種就會馬上換，不喜歡再點別的。")
-        self.tiles = {}
+        super().__init__(win, "換樣子", "664x720", attr="looks_dlg")
+        self.sub.configure(text="點了馬上換，不喜歡再點別的；軟體和設定都不會變。")
+        self.tiles, self.homes = {}, {}
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
         self.show()
 
+    def _head(self, r, text):
+        Para(self.inner, text=text, font=self.f.h3, fg=self.t["text"], bg=self.t["surface"], anchor="w").grid(
+            row=r, column=0, sticky="ew", padx=6, pady=(px(self.win, 4 if r == 0 else 14), px(self.win, 4)))
+
     def show(self):
         win, t, f, hub = self.win, self.t, self.f, self.win.hub
+        wall = win.home == "wall"
         self.clear()
-        self.tiles = {}
+        self.tiles, self.homes = {}, {}
+        self._head(0, "首頁")
         fl = Flow(self.inner, t["surface"], hgap=px(win, 12), vgap=px(win, 12))
-        fl.grid(row=0, column=0, sticky="ew", padx=6, pady=(6, 8))
+        fl.grid(row=1, column=0, sticky="ew", padx=6, pady=(2, 4))
+        for key, name in win.VIEW_MODES:
+            self.homes[key] = fl.add(home_tile(fl, win, key, name.split(" ", 1)[1], self.pick_home))
+        self._head(2, "顏色")
+        fl = Flow(self.inner, t["surface"], hgap=px(win, 12), vgap=px(win, 12))
+        fl.grid(row=3, column=0, sticky="ew", padx=6, pady=(2, 8))
         for key, name in [("auto", "跟著 Windows")] + THEME_ORDER:
             self.tiles[key] = fl.add(look_tile(fl, win, key, name, self.pick))
-        fr = self.row_frame(1, t["surface2"])
-        self._text(fr, "標題列的圖片", "可以放自己的圖（PNG、GIF，會動的也可以）。卡片的圖在卡片的「更多」裡換。")
-        b = Flow(fr, t["surface2"])
-        b.grid(row=2, column=1, sticky="ew", pady=(6, 0))
-        b.add(Btn(b, win, "選圖片…", command=lambda: self._then(win.on_choose_header), kind="chip"))
-        if hub.ui_get("header_pic"):
-            b.add(Btn(b, win, "拿掉圖片", command=lambda: self._then(lambda: win.set_header_picture(None)), kind="chip"))
-        rows = [("shelf_updates", "首頁上面顯示「有新版」的軟體", "", bool(hub.ui_get("shelf_updates", True)),
-                 lambda on: win.toggle_shelf("shelf_updates")),
-                ("shelf_recent", "首頁上面顯示「最近開過」的軟體", "", bool(hub.ui_get("shelf_recent", True)),
-                 lambda on: win.toggle_shelf("shelf_recent")),
-                ("share_look", "其他軟體也跟著換深色／淺色", "Magic Tool、LowTempAnalysis 下次打開時一起換。", hub.share_look_on(),
-                 lambda on: self._then(win.toggle_share_look))]
+        fr = self.row_frame(4, t["surface2"])
+        if wall:
+            self._text(fr, "想放自己的圖片", "在封面上按右鍵（或封面右上角的「⋯」）→「換封面圖片」。PNG、GIF 都可以，圖只存在這台電腦。")
+        else:
+            self._text(fr, "標題列的圖片", "可以放自己的圖（PNG、GIF，會動的也可以）。卡片的圖在卡片的「更多」裡換。")
+            b = Flow(fr, t["surface2"])
+            b.grid(row=2, column=1, sticky="ew", pady=(6, 0))
+            b.add(Btn(b, win, "選圖片…", command=lambda: self._then(win.on_choose_header), kind="chip"))
+            if hub.ui_get("header_pic"):
+                b.add(Btn(b, win, "拿掉圖片", command=lambda: self._then(lambda: win.set_header_picture(None)), kind="chip"))
+        rows = [] if wall else [
+            ("shelf_updates", "首頁上面顯示「有新版」的軟體", "", bool(hub.ui_get("shelf_updates", True)),
+             lambda on: win.toggle_shelf("shelf_updates")),
+            ("shelf_recent", "首頁上面顯示「最近開過」的軟體", "", bool(hub.ui_get("shelf_recent", True)),
+             lambda on: win.toggle_shelf("shelf_recent"))]
+        rows += [("share_look", "其他軟體也跟著換深色／淺色", "Magic Tool、LowTempAnalysis 下次打開時一起換。", hub.share_look_on(),
+                  lambda on: self._then(win.toggle_share_look))]
         self.switches = {}
         for i, (key, title, desc, on, fn) in enumerate(rows):
-            fr = self.row_frame(2 + i, t["surface2"])
+            fr = self.row_frame(5 + i, t["surface2"])
             sw = self.switches[key] = Switch(fr, win, on, command=fn, bg=t["surface2"])
             sw.grid(row=0, column=2, rowspan=2, sticky="e", padx=(10, 0))
             for w in self._text(fr, title, desc) + [fr]:
                 w.bind("<ButtonRelease-1>", lambda e, sw=sw: sw.toggle())
         if hub.share_look_on():
-            fr = self.row_frame(5, t["surface2"])
+            fr = self.row_frame(8, t["surface2"])
             self._text(fr, "其他軟體的字大小", "")
             b = Flow(fr, t["surface2"])
             b.grid(row=2, column=1, sticky="ew", pady=(6, 0))
@@ -943,19 +912,12 @@ class LooksDialog(_Dialog):
         self.win.on_looks()
 
     def pick(self, key):
-        win = self.win
-        if win.theme_pref == key:
-            return
-        geo = None
-        try:
-            geo = self.top.geometry()
-        except tk.TclError:
-            pass
-        self.close()
-        win.set_theme(key)
-        d = win.on_looks()
-        if geo and parse_geometry(geo):
-            d.top.geometry(geo)
+        if self.win.theme_pref != key:
+            self.redo(lambda: self.win.set_theme(key), self.win.on_looks)
+
+    def pick_home(self, key):
+        if self.win.view_mode() != key:
+            self.redo(lambda: self.win.set_view_mode(key), self.win.on_looks)
 
 
 class WelcomeDialog(_Dialog):

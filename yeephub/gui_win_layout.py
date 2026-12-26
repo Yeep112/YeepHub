@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import tkinter as tk
-from . import jumplist, localapps, looks, media, paint, shortcuts
+from . import jumplist, localapps, looks, media, paint, shortcuts, sources
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 from .gui_cards import *  # noqa: F401,F403
@@ -51,8 +51,8 @@ class LayoutMixin:
         v = self.hub.view(app)
         n = 0
         if has_pending(v) and self.hub.show_owner:
-            wl = (v.get("pending") or {}).get("worklog") or {}
-            n = len(wl.get("points") or []) or (1 if wl.get("title") else 0)
+            said = sources.pending_said(v.get("pending"))
+            n = len(said["points"]) or (1 if said["title"] else 0)
         elif card_status(v) == "update":
             n = len((v.get("published") or {}).get("notes") or [])
         return f"{n} 條說明" if n else ""
@@ -242,6 +242,9 @@ class LayoutMixin:
         """上面幾列（今天、常用、組合）。一樣的就不重畫，只差小字就只改字（v0.56.0，使用者的影片：按一次「開啟」，
         整排磚先消失、變成色塊、再一個一個回來，2 秒才好）。"""
         d = self.dock
+        if self.wall is not None:               # 封面牆（v0.67.0）：沒有上面那幾列，封面和右邊那一塊跟上就好
+            self.wall_sync()
+            return
         with self.hub.same_moment():
             sig = self._dock_sig(self.dock_rows())
             if self._dock_touch(sig):
@@ -408,7 +411,9 @@ class LayoutMixin:
         return hit
 
     def jump_to(self, aid):
-        """捲到軟體的卡片（看不到就先清掉搜尋和篩選）。"""
+        """捲到軟體的卡片（看不到就先清掉搜尋和篩選）。封面牆：右邊打開那張卡片。"""
+        if self.wall is not None:
+            return self.show_detail(aid)
         card = self.cards.get(aid)
         if card is None or not card.winfo_ismapped():
             self.search.set("")
@@ -439,6 +444,9 @@ class LayoutMixin:
 
     def dock_open(self, aid, resume=None):
         """點了常用列的軟體：可以開就打開，不然捲到它的卡片。resume（v0.37.0）＝上次做到哪：帶著它打開（和卡片「⋯」的「帶到…」同一條路）。"""
+        if self.wall is not None:
+            self.wall_open(aid)
+            return
         card = self.cards.get(aid)
         if card is None or not card.winfo_ismapped():
             self.search.set("")
@@ -460,6 +468,9 @@ class LayoutMixin:
             self.scroll_to(card)
 
     def scroll_to(self, card):
+        if self.wall is not None:
+            self.show_detail(card.app["id"])
+            return
         try:
             self.root.update_idletasks()
             total = max(1, self.inner.winfo_height())
@@ -556,6 +567,9 @@ class LayoutMixin:
 
     def _relayout_cols(self):
         self._layout_job = None
+        if self.wall is not None:
+            self.layout()
+            return
         if self.columns() != self._cols:
             self.layout()
         else:
@@ -636,10 +650,13 @@ class LayoutMixin:
         啟動磚和卡片又重做一次）。exact：連重建前的都沒有就回 1，讓呼叫的人知道是猜的。"""
         width = self.scroll.canvas.winfo_width()
         if width <= 1:
-            width = self._known_w or (width if exact else self.root.winfo_width() - 20)
+            width = self.side.inside() if self.wall is not None else \
+                self._known_w or (width if exact else self.root.winfo_width() - 20)
         return width
 
     def columns(self):
+        if self.wall is not None:                    # 右邊那一塊：一次一張
+            return 1
         width = self.view_width()
         avail = width - 2 * PAD
         if self.list_mode:
@@ -669,6 +686,8 @@ class LayoutMixin:
     def card_width(self):
         """現在一張卡片該有多寬（照視窗寬度和欄數算）。"""
         width = self.view_width()
+        if self.wall is not None:
+            return max(120, width)
         if width < 100:
             # 視窗還沒排好（寬度是 1）：不能算成 120，字會換行成一條很高的字（v0.18.0；150% 時捲動區超過 32767，Linux BadAlloc）
             return int((MIN_ROW if self.compact else MIN_CARD) * self.ui_scale())
@@ -690,7 +709,7 @@ class LayoutMixin:
                 return False
         st = card_status(v)
         return {"all": True, "update": st == "update", "receive": has_pending(v),
-                "installed": v["is_installed"], "missing": not v["is_installed"]}[self.filter]
+                "installed": v["is_installed"], "missing": not v["is_installed"]}.get(self.filter, True)       # g:<組>：封面牆自己看
 
     def ordered(self):
         apps = self.hub.apps()
@@ -823,6 +842,8 @@ class LayoutMixin:
                 return
         except (AttributeError, tk.TclError):
             return
+        if self.wall is not None:
+            return self._layout_wall(first_screen)
         t = self.t
         cols = self._cols = self.columns()
         self.draw_filters()
@@ -938,6 +959,8 @@ class LayoutMixin:
     _filters_drawn = None
 
     def draw_filters(self):
+        if self.wall is not None:
+            return self._wall_filters()
         views = [self.hub.view(a) for a in self.hub.apps()]
         counts = {"all": len(views),
                   "update": sum(1 for v in views if card_status(v) == "update"),
@@ -977,5 +1000,8 @@ class LayoutMixin:
             self.filters.add(self.health_btn)
 
     def set_filter(self, key):
+        if self.wall is not None and key in ("update", "receive"):      # 封面牆：這兩種本來就列在右邊
+            self.side_aid, self.side_open = None, True
+            key = "all"
         self.filter = key
         self.layout()

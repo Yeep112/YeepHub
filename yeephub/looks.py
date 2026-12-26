@@ -130,6 +130,23 @@ class Picture:
         target = max(box_w / w, box_h / h)
         return self.scaled(*cover_fraction(target, max_zoom=max(3, min(40, math.ceil(target)))))
 
+    def paste(self, out, i, w, h):
+        """第 i 格蓋滿 out 的 (0, 0, w, h)，多的切掉（v0.67.0 封面牆）。只做這一格、不留下來：
+        會動的 GIF 每一格都放大存著的話，一張大封面就要上百 MB。"""
+        f = self.frames[i % len(self.frames)]
+        fw, fh = f.width(), f.height()
+        target = max(w / fw, h / fh)
+        a, b = cover_fraction(target, max_zoom=max(3, min(40, math.ceil(target))))
+        nw, nh = min(fw, math.ceil(w * b / a)), min(fh, math.ceil(h * b / a))
+        x, y = (fw - nw) // 2, (fh - nh) // 2
+        call, part = out.tk.call, ("-from", x, y, x + nw, y + nh)
+        if a > 1 and b > 1 and nw * nh * a * a < 12_000_000:        # 先放大再抽樣才不會一格一格的；太大的照片就直接抽樣
+            big = tk.PhotoImage(master=out.tk, width=nw * a, height=nh * a)
+            call(big, "copy", f, *part, "-zoom", a, a)
+            call(out, "copy", big, "-to", 0, 0, w, h, "-subsample", b, b)
+        else:
+            call(out, "copy", f, *part, "-to", 0, 0, w, h, "-zoom", a, a, "-subsample", b, b)
+
 
 class Anim:
     """一格一格換圖。show(frame) 負責把圖放上去；元件被刪掉就停。"""

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" data-strip="#b42e48">
+<rect width="100%" height="100%" fill="#d23c57"/>
+<svg viewBox="0 0 360 230" preserveAspectRatio="xMidYMid slice" overflow="visible">
+<path d="M-600 250 40 60 -40 -120H-600Z" fill="#c4314d"/>
+</svg>
+<svg viewBox="58 8 250 222" preserveAspectRatio="xMidYMax meet" overflow="visible">
+<g transform="rotate(-7 180 130)">
+<rect x="92" y="40" width="206" height="330" rx="14" fill="#a92840"/>
+<rect x="80" y="28" width="206" height="330" rx="14" fill="#ffffff"/>
+<path d="M94 28H272A14 14 0 0 1 286 42V68H80V42A14 14 0 0 1 94 28Z" fill="#ffd3da"/>
+<circle cx="124" cy="48" r="7" fill="#d23c57"/><circle cx="242" cy="48" r="7" fill="#d23c57"/>
+<text data-live="day" x="183" y="180" font-size="116" font-weight="900" text-anchor="middle" fill="#d23c57">26</text>
+</g>
+</svg>
+</svg>

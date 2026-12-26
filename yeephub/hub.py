@@ -374,6 +374,15 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         self.store.save()
         return order
 
+    def set_order(self, ids):
+        """整個順序換掉（封面牆拖曳，v0.67.0）；沒列到的接在後面。"""
+        known = [a["id"] for a in self.apps()]
+        order = [i for i in ids if i in known]
+        ui = self.store.section("ui")
+        ui["order"], ui["sort"] = order + [i for i in known if i not in order], "custom"
+        self.store.save()
+        return ui["order"]
+
     # ---- 卡片上的即時數據（v0.7.0，見 status.py） ----
     def card_data(self, app):
         if self.present or not self.store.section("ui").get("card_data", True) or app["id"] in self.store.section("ui").get(
@@ -935,7 +944,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             v["pending_newer"] = newer_than_pub
             v["receive_time"] = estimate.receive_range(self.store.timings(aid, "receive_s"),
                                                        v["pending"].get("ci_seconds"))
-            v["pending_stack"] = self.pending_stack(aid, v["pending"])
+            v["pending_stack"] = self.pending_stack(aid, v["pending"], latest)
             # v0.55.0（使用者 2026-12-24：「不用每個都馬上收」）：只改規則、功能沒變的版本
             v["rules_only"] = not v["pending"].get("same_as_main") and sources.rules_only(
                 v["pending"], latest) and not set(v["pending_stack"]) - {r[0] for r in v["pending"]["worklog"]["versions"]}

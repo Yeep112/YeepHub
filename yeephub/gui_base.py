@@ -147,6 +147,8 @@ THEMES = {
         "info_bg": "#edf1ff", "grad": ("#1c3a9c", "#3459c9"), "on_grad": "#ffffff", "on_grad2": "#e4e8ff",
         "glass": "#ffffff", "glass_fg": "#3d57d6", "glass_hover": "#eef1ff",
         "band": "#3459c9", "deco": "plain", "clear": True,
+        "wall": "#ffffff", "pill": "#eef0f6", "side": "#14213d", "side_fg": "#ffffff", "side_sub": "#c6d0ea", "side_line": "#33436a",
+        "side_btn": "#2b3b63", "item": "#ffffff", "item_fg": "#14213d", "item_sub": "#414d6b",
     },
     "dark": {
         "bg": "#11141b", "surface": "#1a1f2b", "surface2": "#232a38", "border": "#2c3445",
@@ -158,6 +160,8 @@ THEMES = {
         "glass": "#1a1f2b", "glass_fg": "#d6dcff", "glass_hover": "#2a3347",
         "field": "#1a1f2b", "field_fg": "#e8ecf4", "field_hint": "#8f9ab0",
         "band": "#253a86", "deco": "plain", "clear": True,
+        "wall": "#11141b", "pill": "#232a38", "side": "#1a1f2b", "side_fg": "#e8ecf4", "side_sub": "#b3bbcc", "side_line": "#2f384a",
+        "side_btn": "#2f394d", "item": "#252c3b", "item_fg": "#e8ecf4", "item_sub": "#b3bbcc", "cover_tone": ("#0b0d12", 0.16),
     },
     # 日系動漫：櫻花粉到天空藍，標題列有星星
     "anime": {
@@ -168,6 +172,8 @@ THEMES = {
         "info_bg": "#fff0f6", "grad": ("#e9579c", "#5b8def"), "on_grad": "#ffffff", "on_grad2": "#fff3f9",
         "glass": "#ffffff", "glass_fg": "#c23779", "glass_hover": "#fff0f6",
         "band": "#8fd3ff", "deco": "sparkle",
+        "wall": "#fff5f9", "pill": "#fbe1ed", "side": "#5b2148", "side_fg": "#ffffff", "side_sub": "#f3cfe2", "side_line": "#7d3b67",
+        "side_btn": "#7a3261", "item": "#ffffff", "item_fg": "#3a2232", "item_sub": "#694558",
     },
     # 韓系：奶茶米色、鼠尾草綠，簡單乾淨
     "korean": {
@@ -178,6 +184,8 @@ THEMES = {
         "info_bg": "#eef2ea", "grad": ("#eadccd", "#d5e0cc"), "on_grad": "#2f2a25", "on_grad2": "#4a433b",
         "glass": "#fffdf9", "glass_fg": "#4f6342", "glass_hover": "#f1ebe3",
         "band": "#b5c7a8", "deco": "soft", "tile_tone": ("#7a6f5f", 0.38),
+        "wall": "#f7f3ee", "pill": "#ebe4da", "side": "#3d4a37", "side_fg": "#fffdf9", "side_sub": "#d3dcc9", "side_line": "#59684f",
+        "side_btn": "#52614a", "item": "#fffdf9", "item_fg": "#2f2a25", "item_sub": "#5c544b", "cover_tone": ("#8b7d6b", 0.24),
     },
 }
 
@@ -668,19 +676,19 @@ class Tip:
         self.top = self.owner = self.job = self.wait = None
         self.text = ""
 
-    def show(self, widget, text, secs=None, delay=0, above=False):
-        """delay（毫秒）：滑鼠只是經過就不跳出來。above：放在上面，不蓋住下面要按的東西（v0.61.0）。"""
+    def show(self, widget, text, secs=None, delay=0, above=False, at=None):
+        """delay（毫秒）：滑鼠只是經過就不跳出來。above：放在上面，不蓋住下面要按的東西（v0.61.0）。at：螢幕上的 (x, y)（封面牆，v0.67.0）。"""
         self.hide()
         if delay:
             self.owner = widget
             try:
-                self.wait = self.root.after(int(delay), lambda: self._show(widget, text, secs, above))
+                self.wait = self.root.after(int(delay), lambda: self._show(widget, text, secs, above, at))
             except tk.TclError:
                 self.wait = None
             return
-        self._show(widget, text, secs, above)
+        self._show(widget, text, secs, above, at)
 
-    def _show(self, widget, text, secs, above):
+    def _show(self, widget, text, secs, above, at=None):
         self.wait = None
         try:
             top = tk.Toplevel(self.root, bg=self.t["text"])
@@ -692,6 +700,9 @@ class Tip:
             top.update_idletasks()
             if above and widget.winfo_rooty() - top.winfo_reqheight() - 4 >= 0:
                 y = widget.winfo_rooty() - top.winfo_reqheight() - 4
+            if at is not None:
+                x, y = at
+                y = min(y, self.root.winfo_screenheight() - top.winfo_reqheight() - 8)
             sw = self.root.winfo_screenwidth()
             x = max(4, min(x, sw - top.winfo_reqwidth() - 4))
             top.wm_geometry(f"+{x}+{y}")
@@ -1100,7 +1111,8 @@ class Btn(tk.Label):
     可以用 Tab 移過來按 Enter／空白鍵；state()／instate() 和 ttk 的按鈕一樣用。
 
     kind：primary（實心，color 可以給軟體自己的顏色）、owner（實心紫）、soft（淡底色字，第二重要）、secondary（白底外框）、
-    ghost（沒有框）、danger、chip／chip_on（篩選用的小膠囊）、glass（標題列上半透明的）。
+    ghost（沒有框）、danger、chip／chip_on（篩選用的小膠囊）、glass（標題列上半透明的）、
+    flat（封面牆的標題列：淡底的膠囊）、solid（平的實心：封面牆右邊那幾格最重要的那一顆）、side／side_line（深色那一塊上的，v0.67.0）。
     文字開頭是 ⟳ ⇩ ⋯ 這些符號時畫成自己的圖示（paint.GLYPHS），cget("text") 還是原本的字。"""
 
     def __init__(self, master, win, text, command=None, kind="secondary", font=None, color=None, under=None, tip="", **kw):
@@ -1116,10 +1128,10 @@ class Btn(tk.Label):
         self.min_w = 0              # 至少這麼寬（v0.61.0）：字會變長的按鈕先留好位置，變的時候旁邊的不用換行
         self._text = str(text)
         chip = kind.startswith("chip")
-        self._font = font or (win.f.bold if kind in ("primary", "glass", "owner", "soft") else
+        self._font = font or (win.f.bold if kind in ("primary", "glass", "owner", "soft", "flat", "side", "solid") else
                               win.f.chip if chip else win.f.body)
         self._pad = (px(win, 12), px(win, 4)) if chip else (px(win, 10), px(win, 5)) if kind == "ghost" else \
-            (px(win, 15), px(win, 6))
+            (px(win, 16), px(win, 10)) if kind == "flat" else (px(win, 16), px(win, 8)) if kind == "solid" else (px(win, 15), px(win, 6))
         super().__init__(master, font=self._font, cursor="hand2", padx=0, pady=0, bd=0, highlightthickness=0,
                          compound="center", takefocus=1, **kw)
         self.wrap = False
@@ -1210,8 +1222,10 @@ class Btn(tk.Label):
         t = self.win.t
         if self.kind == "glass":
             return "#ffffff" if t.get("clear") else t["glass_fg"]
-        if self.kind in ("primary", "owner", "chip_on"):
+        if self.kind in ("primary", "owner", "chip_on", "solid"):
             return t["text"]
+        if self.kind in ("side", "side_line"):
+            return t["side_fg"]
         return t["accent"]
 
     def set_progress(self, pct=None, text=None):
@@ -1254,8 +1268,21 @@ class Btn(tk.Label):
             return paint.on_color(self.color)[0]
         return t["accent"]
 
+    def plain(self):
+        """首頁是封面牆時全部的按鈕都是平的：沒有外框、漸層、厚度，只有底色（v0.67.0）。小視窗裡的也一樣。"""
+        return getattr(self.win, "home", "") == "wall"
+
     def look(self, hover, down):
         """→ (底色, 字, 外框, 上緣, 底邊)。外框 None＝沒有框。"""
+        fill, fg, border, top, edge = self._look(hover, down)
+        if not self.plain() or self.kind in ("side_line", "glass"):
+            return fill, fg, border, top, edge
+        if self.kind in ("secondary", "chip") and not self._disabled:
+            t = self.win.t
+            fill = paint.mix(self.under(), t["text"], 0.18 if down else 0.12 if hover else 0.065)
+        return fill, fg, None, None, None
+
+    def _look(self, hover, down):
         t, m, under = self.win.t, paint.mix, self.under()
         k = self.kind
         if self._disabled:
@@ -1282,6 +1309,18 @@ class Btn(tk.Label):
             return m(t["bad_bg"], t["bad"], 0.16 if hover else 0), t["bad"], m(t["bad_bg"], t["bad"], 0.35), None, None
         if k == "ghost":
             return m(under, t["accent"], 0.20 if down else 0.11 if hover else 0.0), t["accent"], None, None, None
+        if k == "solid":
+            c = self.solid()
+            return m(c, "#000000", 0.16) if down else m(c, "#ffffff", 0.10) if hover else c, t["on_accent"], None, None, None
+        if k == "flat" and self.color:                      # 標題列上要人注意的那一顆（窄的視窗：「2 個更新」）
+            c, fg = paint.on_color(self.color)
+            return m(c, "#000000", 0.16) if down else m(c, "#ffffff", 0.10) if hover else c, fg, None, None, None
+        if k == "flat":
+            return m(t["pill"], t["text"], 0.16 if down else 0.07 if hover else 0), t["text"], None, None, None
+        if k == "side":
+            return m(t["side_btn"], t["side_fg"], 0.20 if down else 0.10 if hover else 0), t["side_fg"], None, None, None
+        if k == "side_line":
+            return m(under, t["side_fg"], 0.14 if down else 0.07 if hover else 0), t["side_fg"], m(t["side_line"], t["side_fg"], 0.35), None, None
         if k == "chip":
             return m(t["surface"], t["accent"], 0.18 if down else 0.09 if hover else 0), t["sub"], \
                 m(t["border"], t["accent"], 0.45 if hover else 0), None, None
@@ -1324,7 +1363,8 @@ class Btn(tk.Label):
             w = int(self.min_w)
         h = line * len(lines) + 2 * pad_y
         chip = self.kind.startswith("chip")
-        r = min(h // 2, px(self.win, 16)) if chip else px(self.win, 9)
+        r = h // 2 if self.kind == "flat" or chip and self.plain() else min(h // 2, px(self.win, 16)) if chip else \
+            px(self.win, 11) if self.plain() or self.kind in ("solid", "side", "side_line") else px(self.win, 9)
         if self._ring:
             border = self.ring_color()
             edge = border
@@ -1381,9 +1421,10 @@ class Btn(tk.Label):
 class Flow(tk.Frame):
     """一排按鈕／小標籤：放不下就換行（視窗窄的時候不會被切掉）。"""
 
-    def __init__(self, master, bg, hgap=6, vgap=6):
+    def __init__(self, master, bg, hgap=6, vgap=6, middle=False):
         super().__init__(master, bg=bg, height=1)
         self.items, self.hgap, self.vgap = [], hgap, vgap
+        self.middle = middle            # 同一排高矮不一樣的對齊中間（封面牆右邊：實心的按鈕旁邊接一顆沒有框的，v0.67.0）
         self._last_w = 0
         self._job = None
         self.bind("<Configure>", self._on_conf)
@@ -1428,17 +1469,19 @@ class Flow(tk.Frame):
         if width <= 1:
             width = max(1, self.master.winfo_width() - 2 * PAD)
         x = y = row_h = 0
+        tall = max([w.winfo_reqheight() for w in self.items if w.winfo_exists()] or [0]) if self.middle else 0
         for w in self.items:
             if not w.winfo_exists():
                 continue
             ww, wh = w.winfo_reqwidth(), w.winfo_reqheight()
             if x and x + ww > width:
                 x, y, row_h = 0, y + row_h + self.vgap, 0
-            if getattr(w, "_flow_at", None) != (x, y):      # 沒動的不要再放一次（v0.62.0）
-                w._flow_at = (x, y)
-                w.place(in_=self, x=x, y=y)
+            at = (x, y + max(0, tall - wh) // 2)
+            if getattr(w, "_flow_at", None) != at:      # 沒動的不要再放一次（v0.62.0）
+                w._flow_at = at
+                w.place(in_=self, x=at[0], y=at[1])
             x += ww + self.hgap
-            row_h = max(row_h, wh)
+            row_h = max(row_h, wh, tall)
         h = max(1, y + row_h)
         if int(self.cget("height")) != h:
             self.configure(height=h)
@@ -1496,19 +1539,23 @@ def hide_from_capture(top):
 
 
 class ScrollFrame(tk.Frame):
-    """直的放不下就能捲動（滑鼠滾輪也可以）。"""
+    """直的放不下就能捲動（滑鼠滾輪也可以）。bg、style：封面牆右邊那一塊是深色的（v0.67.0）；thin：放得下就不畫捲軸（位置照留，不會跳）。"""
 
-    def __init__(self, master, win):
-        super().__init__(master, bg=win.t["bg"])
-        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, bg=win.t["bg"])
-        self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview, style="Hub.Vertical.TScrollbar")
-        self.inner = tk.Frame(self.canvas, bg=tall_bg(self.canvas, win.t["bg"]))
+    def __init__(self, master, win, bg=None, style="Hub.Vertical.TScrollbar", thin=0):
+        bg = bg or win.t["bg"]
+        super().__init__(master, bg=bg)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, bg=bg)
+        self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview, style=style)
+        self.thin, self._bar_on = thin, True
+        self.other = None               # 主視窗裡還有另一塊會捲的（封面牆）：other(滑鼠下面的元件) → 那一塊的 canvas 或 None
+        self.inner = tk.Frame(self.canvas, bg=tall_bg(self.canvas, bg))
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.on_view = None             # 捲動、內容變了都叫一次（v0.26.0：截圖捲進畫面才讀）
         self.canvas.configure(yscrollcommand=self._yset)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         self.bar.grid(row=0, column=1, sticky="ns")
         self.columnconfigure(0, weight=1)
+        self.columnconfigure(1, minsize=thin)
         self.rowconfigure(0, weight=1)
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.on_width = None            # 寬度變了：有的話交給它決定什麼時候 fit_width（v0.48.0：拖曳中先不動）
@@ -1516,8 +1563,8 @@ class ScrollFrame(tk.Frame):
         # 整個視窗只有這一塊會捲：滑鼠在哪裡滾都捲它（游標在卡片上也可以）
         # 只有游標在主視窗裡才捲（v0.23.1，使用者 2026-12-17 影片：在「上次收更新的紀錄」小視窗裡滾，後面的主視窗也一起動）
         self.canvas.bind_all("<MouseWheel>", lambda e: self._mine(e) and self._on_wheel(e))
-        self.canvas.bind_all("<Button-4>", lambda e: self._mine(e) and self._scroll(-3))
-        self.canvas.bind_all("<Button-5>", lambda e: self._mine(e) and self._scroll(3))
+        self.canvas.bind_all("<Button-4>", lambda e: self._mine(e) and self._turn(-3, e))
+        self.canvas.bind_all("<Button-5>", lambda e: self._mine(e) and self._turn(3, e))
 
     def _on_width(self, _e=None):
         if self.on_width is not None:
@@ -1531,6 +1578,11 @@ class ScrollFrame(tk.Frame):
 
     def _yset(self, a, b):
         self.bar.set(a, b)
+        if self.thin:
+            on = not (float(a) <= 0.0 and float(b) >= 1.0)
+            if on != self._bar_on:
+                self._bar_on = on
+                self.bar.grid() if on else self.bar.grid_remove()
         if self.on_view is not None:
             self.on_view()
 
@@ -1544,10 +1596,16 @@ class ScrollFrame(tk.Frame):
         except (KeyError, tk.TclError, AttributeError):
             return False
 
-    def _scroll(self, n):
+    def _turn(self, n, e):
+        """滾輪：滑鼠在哪一塊上面就捲哪一塊（封面牆左右兩塊各捲各的）。"""
+        other = self.other(e.widget) if self.other is not None else None
+        self._scroll(n) if other is None else self._scroll(n, other)
+
+    def _scroll(self, n, canvas=None):
+        c = canvas or self.canvas
         try:
-            if self.canvas.yview() != (0.0, 1.0):
-                self.canvas.yview_scroll(n, "units")
+            if c.yview() != (0.0, 1.0):
+                c.yview_scroll(n, "units")
         except tk.TclError:
             pass
 
@@ -1555,7 +1613,7 @@ class ScrollFrame(tk.Frame):
         step = -1 if e.delta > 0 else 1
         if sys.platform == "darwin":
             step = -e.delta
-        self._scroll(step * 3)
+        self._turn(step * 3, e)
 
 
 def _wrap(lbl, width):
