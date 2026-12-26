@@ -46,15 +46,16 @@ class LeftoversTest(unittest.TestCase):
         self.gui._pump(self.root, n)
 
     def pictures(self):
-        """現在有幾張圖：等它畫完（封面、磁鐵是一張一張補的）、收過垃圾再數。"""
-        last = []
-
-        def same():
-            gc.collect()
-            last.append(len(self.root.tk.splitlist(self.root.tk.call("image", "names"))))
-            return len(last) > 6 and len(set(last[-6:])) == 1
-        self.assertTrue(until(self.root, same))
-        return last[-1]
+        """現在有幾張圖：等它都畫好（封面、磁鐵是一張一張補的，先粗的再清楚的）、收過垃圾再數。"""
+        def done():
+            wall = self.win.wall
+            return (self.win._painted() and not any(c.unfilled for c in self.win.cards.values())
+                    and (wall is None or not any(t.rough or not t.drawn for t in wall.tiles.values())))
+        self.assertTrue(until(self.root, done, settle=6))
+        gc.collect()
+        self.root.update()
+        gc.collect()
+        return len(self.root.tk.splitlist(self.root.tk.call("image", "names")))
 
     def change(self, i):
         """換一種樣子：外觀和首頁輪流換。"""
@@ -69,13 +70,11 @@ class LeftoversTest(unittest.TestCase):
             with self.win.still():
                 pass
             self.assertTrue(self.fake.on, "這一步要蓋著一張才測得到")
-            before = set(self.fake.on)
             self.change(i)
-            self.assertFalse(before & self.fake.on, "舊畫面的那張還蓋在新的上面")
+            self.assertLessEqual(len(self.fake.on), 1, "舊畫面的那張還蓋在新的上面")              # 整個視窗的那一張：畫好了就拿掉
             self.assertEqual(strays(self.root), ([], []))
-            self.pump()
+            self.assertTrue(until(self.root, lambda: not self.fake.on, secs=5))
             self.assertEqual(strays(self.root), ([], []))
-        self.assertTrue(until(self.root, lambda: not self.fake.on))
         self.assertGreater(self.fake.n, 8)
 
     def test_looks_do_not_pile_up(self):

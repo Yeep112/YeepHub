@@ -188,8 +188,51 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def build(self, first_screen=False):
         """整個畫面重建。first_screen（v0.53.0，換外觀、換排法用）：先畫看得到的卡片，其他的一次幾張接著畫，不用等全部好。"""
-        with self.hub.same_moment():
+        with self.hub.same_moment(), self._swap():
             self._build(first_screen)
+
+    # ---- 換外觀、換首頁：整個一次換過去（v0.88.0）----
+    _whole = _whole_at = None
+
+    @contextlib.contextmanager
+    def _swap(self):
+        """整個視窗先蓋著原本的樣子，新的排好、看得到的都畫好了才拿掉（stillpaint）。
+        以前是全部拆掉 → 一片空白 → 標題列 → 封面或卡片一塊一塊補：在 Windows 上拍下來，中間有兩到四個畫到一半的樣子。"""
+        if self._whole is None:
+            self._whole = stillpaint.Hold(self.root, self.root, ready=self._painted)
+        self._whole_at = self._spot()
+        with self._whole:
+            yield
+            if self._whole.depth == 1:
+                self._flush_layout()
+
+    def _spot(self):
+        r = self.root
+        return r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()
+
+    def _painted(self):
+        """看得到的都放上去、畫好了沒。"""
+        def there(w):                                                    # 沒有收起來的都真的出現了（Windows 上是一層一層出現的）
+            return all(c.winfo_ismapped() and there(c) for c in w.winfo_children() if c.winfo_manager() in ("grid", "pack", "place"))
+        wall = self.wall
+        if wall is not None:
+            side = self.side
+            return not any(not t.drawn and wall._on_screen(t) for t in wall.tiles.values()) and (not side.winfo_manager() or side.winfo_ismapped() and there(side))
+        if not self.inner.winfo_viewable():
+            return False
+        top, h = self.root.winfo_rooty(), self.root.winfo_height()
+        for aid in self._shown or ():
+            card = self.cards.get(aid)
+            if card is None or not card.winfo_manager():
+                continue
+            if not card.winfo_viewable():
+                return False
+            y = card.winfo_rooty() - top
+            if y >= h or y + card.winfo_height() <= 0:                   # 要捲才看得到的不等
+                continue
+            if card.unfilled or not there(card):
+                return False
+        return True
 
     def _build(self, first_screen):
         self.t = t = THEMES[self.theme]
@@ -372,6 +415,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def _on_root_conf(self, e):
         if e.widget is self.root:
+            if self._whole is not None and self._whole.top is not None and not self._whole.depth and self._spot() != self._whole_at:
+                self._whole.lift()             # 換到一半視窗被拖走：蓋著的那張不會跟著走
             self._note_resize(e.width, getattr(e, "height", 0))
             self._wrap_status()
             if self._dpi_job is None and not getattr(self, "_closed", False):
@@ -484,10 +529,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def still(self):
         """這一段的重排、重畫做完才一次出現（stillpaint.Hold）；出來之前把排著的換行、對齊、標題列也一起做完，
         不要畫好了又跳一下。可以一層包一層，只有最外面那層做。"""
-        canvas = self.scroll.canvas
-        if self._hold is None or self._hold.widget is not canvas:
-            self._hold = stillpaint.Hold(canvas, self.root)
-        hold = self._hold
+        hold, canvas = self._whole, self.scroll.canvas
+        if hold is None or not (hold.depth or hold.top is not None):      # 換外觀那張還蓋著就接著用同一張：底下還沒畫好，再拍一張拍到的是舊的
+            if self._hold is None or self._hold.widget is not canvas:
+                self._hold = stillpaint.Hold(canvas, self.root)
+            hold = self._hold
         with hold:
             yield
             if hold.depth == 1:
@@ -1911,8 +1957,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         if not self._closed:
             self.remember_window()
         self._closed = True
-        if self._hold is not None:
-            self._hold.lift()
+        for hold in (self._hold, self._whole):
+            if hold is not None:
+                hold.lift()
         self.stalls.stop()
         self.ai_stop()
         if self.hotkey is not None:

@@ -312,12 +312,12 @@ class Monkey:
         while not win._closed and time.time() < end and (self.working or win._batch or not win.q.empty() or stuck()):
             self.root.update()
             time.sleep(0.01)
-        end = time.time() + 3
-        while not win._closed and time.time() < end and self.windows.on:
+        win.resizing, end = False, time.time() + 6
+        while not win._closed and time.time() < end and (self.windows.on or not win._painted()):
             self.root.update()
             time.sleep(0.01)
         self.leftovers()
-        return [] if win._closed else self.working + win._batch + stuck() + [f"蓋著的畫面沒拿掉 {n}" for n in self.windows.on]
+        return [] if win._closed else self.working + win._batch + stuck() + [f"蓋著的畫面沒拿掉 {n}" for n in self.windows.on] + ([] if win._painted() else ["一直沒有畫好"])
 
     def close(self):
         self.quick = True
