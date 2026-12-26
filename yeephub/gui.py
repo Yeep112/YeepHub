@@ -204,8 +204,17 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 self._flush_layout()
 
     def _painted(self):
+        """看得到的都放上去、畫好了沒（換外觀時蓋著舊畫面，等這個才拿掉）。"""
         w = self.wall
-        return w is None or not any(not t.drawn and w._on_screen(t) for t in w.tiles.values())
+        if w is not None:
+            return not any(not t.drawn and w._on_screen(t) for t in w.tiles.values())
+        h = self.root.winfo_height()
+        top = self.root.winfo_rooty()
+        for card in self.cards.values():
+            if card.winfo_ismapped() and -card.winfo_height() < card.winfo_rooty() - top < h:
+                if card.unfilled or any(isinstance(b, Btn) and b.winfo_manager() and not b.winfo_viewable() for b in _descendants(card)):
+                    return False
+        return bool(self.inner.winfo_ismapped()) and any(c.winfo_viewable() for c in self.cards.values())
 
     def _build(self, first_screen):
         self.t = t = THEMES[self.theme]

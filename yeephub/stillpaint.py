@@ -148,9 +148,20 @@ class Hold:
 
     def _idle(self):
         try:
-            if self.ready is not None and time.monotonic() < self.until and not self.ready():
-                self.job = self.clock.after(LIFT_MS, self._idle)
+            if self.ready is not None:
+                if time.monotonic() < self.until and not self.ready():
+                    self.job = self.clock.after(LIFT_MS, self._idle)
+                    return
+                # 剛剛才放到畫面上的元件，Windows 要等閒下來才叫它們畫：現在就叫，畫好才拿掉
+                api().redraw(self.widget.winfo_id(), None, None, 0x0080 | 0x0100)          # ALLCHILDREN | UPDATENOW
+                self.job = self.clock.after(1, self._last)
                 return
+            self.job = self.clock.after_idle(self.lift)
+        except Exception:  # noqa: BLE001
+            self.lift()
+
+    def _last(self):
+        try:
             self.job = self.clock.after_idle(self.lift)
         except Exception:  # noqa: BLE001
             self.lift()

@@ -78,7 +78,7 @@ do = [("深色", lambda: win.set_theme("dark")), ("淺色", lambda: win.set_them
       ("深色卡片", lambda: win.set_theme("dark")), ("封面牆", lambda: win.set_view_mode("wall")), ("冰箱", lambda: win.set_view_mode("fridge")),
       ("淺色冰箱", lambda: win.set_theme("light")), ("封面牆", lambda: win.set_view_mode("wall"))]
 swap = gui.HubWindow._swap
-for label in ("以前", "新的", "以前", "新的"):
+for label in ("新的", "以前", "新的"):
     gui.HubWindow._swap = swap if label == "新的" else (lambda self: contextlib.nullcontext())
     for name, fn in do:
         cam = Camera(box)
