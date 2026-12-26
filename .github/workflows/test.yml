@@ -77,6 +77,10 @@ jobs:
         if: runner.os == 'Linux'
         run: python tools/make_yeep_json.py --github
 
+      - name: 三個地方的發佈公鑰是同一把（v0.64.0；讀不到只提醒）
+        if: runner.os == 'Linux'
+        run: python tools/check_keys.py --github
+
       - name: 每個公開 repo 的隱私規則是不是最新的（只提醒，不擋發佈，v0.55.0）
         if: runner.os == 'Linux'
         env:

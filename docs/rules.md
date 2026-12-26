@@ -387,6 +387,7 @@
     （`owner_unproven`，體檢寫一行），所以收更新、待收、一個一個收、AI 操作全部跟著沒有，不用每個地方各擋一次。`owner_check` 只給測試和示範資料；**不能做成設定、參數、環境變數**。
     以前只看 `D:\\MagicTool` 這種資料夾有沒有 `.git` 和 bat：公開 repo 誰都能下載，放到一樣的位置就看得到擁有者畫面（收不成，因為沒有 GitHub 登入和私鑰）。
     通用的規則在 `CLAUDE.md` 隱私那一節「擁有者和使用者分開」，用 `tools/privacy_rule.py` 放到每個 repo。
+    - 換發佈金鑰時三個地方要一起換：LowTempAnalysis `lta/release_key.pub`、這裡的 `docs/apps.json`、Magic Tool `magic/ai/ownerkey.py`。雲端測試跑 `tools/check_keys.py --github`，不一樣就不通過。
 
 ### AI 連線
 

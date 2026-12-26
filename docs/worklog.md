@@ -17,8 +17,9 @@
   **Magic Tool 的 `magic/ai/spec.py` `is_owner` 只看 `.git`**（別人 clone 下來，他的 AI 就能操作他自己的 Magic Tool；碰不到使用者的東西）。Magpie、Daybook、兩個 launcher 沒有擁有者畫面。
 - 改：`owner.this_is_owner`、`Hub.owner_unproven`／`owner_check`、`health_ok` 一行；`tests/test_owner_only.py`（新）。使用者的電腦已確認金鑰驗證得過，畫面不變。
 - 共用規則（隱私那一節）加「擁有者和使用者分開」，放到每個 repo。
-- 還沒做完：Magic Tool 的 `is_owner`（那個對話改；要先決定它認哪一把金鑰）。Tallomi 的一件寫在私人 repo 的 worklog。
-  這兩件列給使用者選。
+- 後來做完的（使用者 19:51「做」、20:33「都做」）：Magic Tool v0.113.0 認和 LowTempAnalysis 同一把金鑰；Tallomi 的寫在私人 repo 的 worklog，跟它的下一版一起發佈，
+  也接上了「舊版檢查新版」（yeep-core 1.16.0 `approve_files`；兩個 launcher 的收更新是 PowerShell，還沒接）。
+- `tools/check_keys.py`（新，雲端測試跑）：公鑰現在寫在三個地方，漏改一個就會把擁有者當成一般使用者，所以比對。只加檢查，軟體沒有改，版本號不變。
 
 ## v0.63.0（2026-12-26）— 「讓 Claude 讀畫面停頓」的開關和說明，預設關｜狀態：已推 pending（接在 v0.62.0 後面）
 
