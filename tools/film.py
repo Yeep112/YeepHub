@@ -38,7 +38,7 @@ class Camera(threading.Thread):
             t = time.perf_counter()
             g.StretchBlt(mem, 0, 0, W, H, screen, *self.box, 0x40CC0020)            # SRCCOPY | CAPTUREBLT（蓋著的那張也拍得到）
             g.GetBitmapBits(bmp, len(buf), buf)
-            self.shots.append((t, buf.raw[::4 * STEP]))
+            self.shots.append((t, buf.raw if STEP == 1 else buf.raw[::4 * STEP]))
             time.sleep(0.004)
         g.SelectObject(mem, old)
         g.DeleteObject(bmp)
