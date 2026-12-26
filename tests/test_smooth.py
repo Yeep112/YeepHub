@@ -371,6 +371,29 @@ class ResizeTest(_Win):
             self.assertLess(calls.index(("built",)), calls.index(("draw", me, 1)))
             self.assertEqual([c for c in calls[:first] if c[0] == "cover"], [("cover", me)])
 
+    def test_details_come_in_one_go(self):
+        """封面牆右邊換成某個軟體、換另一個、回去：也是整塊一次換過去（以前舊的先不見、空一下、新的才出來）。"""
+        self.win.set_view_mode("wall")
+        self.assertTrue(until(self.root, self.win._painted))
+        me = self.root.winfo_id()
+        a, b = [x for x in self.win.cards][:2]
+        for change in (lambda: self.win.show_detail(a), lambda: self.win.show_detail(b), self.win.hide_detail):
+            calls = self.swap_calls(change)
+            self.assertEqual([c for c in calls if c[0] in ("cover", "lift")], [("cover", me), ("lift", True)])
+
+    def test_every_page_gets_painted(self):
+        """「畫好了」在每一種首頁、每一張詳細都等得到：等不到的話，每按一次都要等滿一秒才換過去。"""
+        for size in ("1280x860", "720x560"):
+            self.root.geometry(size)
+            for mode in ("wall", "fridge", "normal", "compact", "list"):
+                self.win.set_view_mode(mode)
+                self.assertTrue(until(self.root, self.win._painted, secs=10), (size, mode))
+                for aid in list(self.win.cards) if self.win.wall is not None else ():
+                    self.win.show_detail(aid)
+                    self.assertTrue(until(self.root, self.win._painted, secs=10, settle=0), (size, mode, aid))
+                    self.win.hide_detail()
+                self.assertTrue(until(self.root, self.win._painted, secs=10), (size, mode))
+
     def test_dragging_the_window_away_lifts_it(self):
         """換到一半視窗被拖走：蓋著的那張不會跟著走，馬上拿掉。"""
         fake = mock.Mock()

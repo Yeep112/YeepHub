@@ -426,7 +426,7 @@ class WallMixin:
         self.side_open = not self.side_open
         if not self.side_open:
             self.side_aid = None
-        self.layout()
+        self._turn()
 
     def show_detail(self, aid):
         """右邊換成這個軟體的完整卡片（版本、更新說明、還原、全部的按鈕）。回傳那張卡片。"""
@@ -438,16 +438,21 @@ class WallMixin:
             self._side_y = self.scroll.canvas.yview()[0]            # 回總覽時回到剛剛看的地方（v0.77.0）
         self.side_aid, self.side_open = aid, True
         self.wall_notes.pop(aid, None)
-        if card.unfilled:
-            card.refresh(self.hub.view(card.app))
-        self.layout()
+        with self._swap():                                          # 整塊一次換過去（v0.88.0）：以前舊的先不見、空一下、新的才出來
+            if card.unfilled:
+                card.refresh(self.hub.view(card.app))
+            self.layout()
         return card
 
     def hide_detail(self):
         """回到打開之前的樣子：窄的視窗從封面打開的就回封面，從「N 個更新」那一塊打開的就回那一塊。"""
         self.side_aid = None
         self.side_open = self._side_was and self.side_mode == "over" and bool(self.side_wanted())
-        self.layout()
+        self._turn()
+
+    def _turn(self):
+        with self._swap():
+            self.layout()
 
     def wall_back(self):
         """Esc：正在看某個軟體 → 回總覽；窄的視窗右邊那一塊蓋著封面 → 收起來。回傳有沒有做事。"""

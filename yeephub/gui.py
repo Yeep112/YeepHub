@@ -212,9 +212,12 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def _painted(self):
         """看得到的都放上去、畫好了沒。"""
+        def there(w):                                                    # 沒有收起來的都真的出現了（Windows 上是一層一層出現的）
+            return all(c.winfo_ismapped() and there(c) for c in w.winfo_children() if c.winfo_manager() in ("grid", "pack", "place"))
         wall = self.wall
         if wall is not None:
-            return not any(not t.drawn and wall._on_screen(t) for t in wall.tiles.values())
+            side = self.side
+            return not any(not t.drawn and wall._on_screen(t) for t in wall.tiles.values()) and (not side.winfo_manager() or side.winfo_ismapped() and there(side))
         if not self.inner.winfo_viewable():
             return False
         top, h = self.root.winfo_rooty(), self.root.winfo_height()
@@ -227,7 +230,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             y = card.winfo_rooty() - top
             if y >= h or y + card.winfo_height() <= 0:                   # 要捲才看得到的不等
                 continue
-            if card.unfilled or any(isinstance(b, Btn) and b.winfo_manager() and not b.winfo_viewable() for b in _descendants(card)):
+            if card.unfilled or not there(card):
                 return False
         return True
 

@@ -50,7 +50,7 @@ def film(name, fn, box=None):
     sys.stdout.flush()
 
 
-for mode in ("wall", "fridge", "normal"):
+for mode in ("wall", "fridge"):
     win.set_view_mode(mode)
     rest(1.5)
     print("==", mode)
