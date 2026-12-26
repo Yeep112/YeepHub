@@ -2,6 +2,7 @@
 import contextlib, ctypes, os, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["YEEP_NO_GH_TOKEN"] = "1"
+os.environ["YEEPHUB_TEST_HIDDEN"] = "0"
 import tests  # noqa
 import tkinter as tk
 from ctypes import wintypes as w
