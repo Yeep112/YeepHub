@@ -71,7 +71,9 @@ class WindowsTest(unittest.TestCase):
 
     # ---- AI 連線（v0.71.0）----
     def test_ai_window_says_first_whether_claude_can_see(self):
-        w = self.win
+        w, cfg = self.win, os.environ["YEEP_CLAUDE_CONFIG"]                     # 暫存的（tests/__init__.py）；別的測試可能加過
+        if os.path.exists(cfg):
+            os.remove(cfg)
         w.on_ai()
         dlg = w.ai_dlg
         self.gui._pump(self.root, 4)
@@ -96,8 +98,12 @@ class WindowsTest(unittest.TestCase):
         dlg.toggle.toggle()
         self.assertIsNone(w.ai)
         self.assertFalse(dlg.toggle.on or self.hub.ui_get("ai_auto"))
+        self.assertTrue(dlg._desktop_checked(None, False, None))
         dlg.close()
         self.assertIsNone(w.ai_dlg)
+        w.on_ai()
+        self.assertFalse(w.ai_dlg.folds["how"])                                # 加過 Claude Desktop 了：怎麼連收起來
+        w.ai_dlg.close()
 
     # ---- 體檢 ----
     def test_health_says_how_many_first_and_folds_the_rest(self):

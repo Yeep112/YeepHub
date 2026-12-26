@@ -142,6 +142,23 @@ def short_paths(hub):
     return out
 
 
+def calm(hub, now=None):
+    """平常最常看到的樣子：每一個都是最新的、沒有等著收的，這一週用過幾次、換過幾個新版（編的）。"""
+    now = now or time.time()
+    said = ("磁場的單位可以自己選，mT、µT 都行", "手機離線記的帳，電腦打開會自己接上", "搜尋打想做的事就找得到", "圖存檔時自動取名字")
+    for i, app in enumerate(hub.apps()):
+        pub, _at = hub.store.get_cache(app["id"], "published")
+        have = (hub.view(app) or {}).get("installed") or "0.9.0"
+        hub.store.put_cache(app["id"], "published", dict(pub or {}, version=have, notes=[said[i % len(said)], "修好幾個小問題"]))
+        hub.store.put_cache(app["id"], "pending", None)
+    apps = [a["id"] for a in hub.apps(include_hub=False)]
+    items = hub.store.section("events").setdefault("items", [])
+    items += [{"t": now - 86400 * d - 1800 * k, "kind": "open", "app": apps[(d + k) % len(apps)], "text": "打開"}
+              for d, n in enumerate((3, 6, 2, 9, 5, 0, 4)) for k in range(n)]
+    items += [{"t": now - 86400 * d - 600, "kind": "receive", "app": apps[i % len(apps)], "text": "收更新 v0.9.0：已發佈"} for i, d in enumerate((0, 0, 1, 1, 3, 4))]
+    items.sort(key=lambda e: e["t"])
+
+
 def cleanup(root):
     fsutil.rmtree(root)
 

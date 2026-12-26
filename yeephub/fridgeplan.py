@@ -63,7 +63,7 @@ def _plan(groups, w, h, k, lines, left):
     p.cx = p.left + margin + room / 2
     n = len(groups)
     widths = [room * (1 - 0.15 * i / max(1, n - 1)) for i in range(n)]            # 越冷的越窄，跟真的一樣
-    inside = [max(60 * k, widths[min(i + 1, n - 1)] - 2 * ROD * k) for i in range(n)]      # 兩邊的桿子中間才放樣品，字不會被桿子擋到
+    inside = [max(60 * k, widths[min(i + 1, n - 1)] - 2 * (ROD if i < n - 1 else 14) * k) for i in range(n)]      # 兩邊的桿子中間才放樣品，字不會被桿子擋到；最底下那層沒有桿子
     head = 0 if left else HEAD * k
     empty = {LABEL_W: 74, SLIM_W: 62}.get(left, 44) * k                           # 沒有東西的那一層：放得下溫度和一句話
     fixed = (TOP + BOTTOM) * k

@@ -377,7 +377,19 @@
     if (!app) return back + '<p class="note">找不到這個軟體（網址可能打錯了）。</p>';
     return back + renderCard(app, infoOf(app), { now: opts.now, covers: opts.covers,
       error: typeof opts.error === "function" ? opts.error(app) : opts.error,
-      pending: opts.pendingOf ? opts.pendingOf(app) : null });
+      pending: opts.pendingOf ? opts.pendingOf(app) : null }) + renderMore(cfg, app, infoOf, opts);
+  }
+
+  /** 看完一個軟體，下面接著三張封面（v0.72.0）：同一類的先，不夠再照順序往後補。手機只放兩張。 */
+  function renderMore(cfg, app, infoOf, opts) {
+    var all = (cfg.apps || []).filter(function (a) { return a.role !== "hub"; }), at = all.indexOf(app);
+    var next = all.slice(at + 1).concat(all.slice(0, Math.max(0, at))).filter(function (a) { return a.id !== app.id; });
+    var same = next.filter(function (a) { return app.group && a.group === app.group; });
+    var three = same.concat(next.filter(function (a) { return same.indexOf(a) < 0; })).slice(0, 3);
+    if (!three.length) return "";
+    return '<section class="more"><h2>也看看</h2><div class="wall picked">' + three.map(function (a) {
+      return renderCover(a, infoOf(a), { covers: opts.covers, now: opts.now });
+    }).join("") + "</div></section>";
   }
 
   // ---- 分組、搜尋（軟體越來越多時用） ----

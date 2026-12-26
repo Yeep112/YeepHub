@@ -159,6 +159,30 @@ class HealthOps:
             parts.append(f"開不起來 {w['fails']} 次")
         return "　·　".join(parts)
 
+    def week_days(self, now=None):
+        """今天往回七天：[(星期幾, 打開幾次, 換好幾個新版)]，舊的在前（動態、首頁右邊的長條，v0.71.0）。"""
+        now = now or time.time()
+        days = [time.localtime(now - 86400 * i) for i in range(6, -1, -1)]
+        got = {time.strftime("%Y-%m-%d", d): [0, 0] for d in days}
+        for e in self.store.section("events").get("items", []):
+            row = got.get(time.strftime("%Y-%m-%d", time.localtime(float(e.get("t") or 0))))
+            if row is not None and e.get("kind") == "open":
+                row[0] += 1
+            elif row is not None and e.get("kind") in ("update", "receive") and not any(w in str(e.get("text")) for w in FAILED_WORDS):
+                row[1] += 1
+        return [("一二三四五六日"[d.tm_wday], *got[time.strftime("%Y-%m-%d", d)]) for d in days]
+
+    def fresh(self, now=None, days=3, most=4):
+        """最近幾天換好的新版，新的在前，一個軟體一項：[(id, 時間)]（首頁沒事的時候列出來，v0.72.0）。"""
+        now, out = now or time.time(), []
+        for e in self.events(kinds=("receive", "update")):
+            aid = e.get("app")
+            if not aid or aid in [a for a, _t in out] or now - float(e.get("t") or 0) > days * 86400:
+                continue
+            if not any(w in str(e.get("text")) for w in FAILED_WORDS):
+                out.append((aid, float(e["t"])))
+        return out[:most]
+
     def _compat_issues(self):
         """體檢（v0.17.0）：各軟體認得的訊息格式和 Yeep Hub 的對不上 → 說要先更新哪一個。
         讀 yeepmsg.announced()（各軟體打開時寫的 _apps/<id>.json；hubstatus 不動，兩個 repo 的共用程式指紋要一樣）。"""

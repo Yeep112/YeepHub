@@ -176,6 +176,16 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
                 sized(root, win, w, h)
                 check_wall(root, win, f"{who} 有提醒 {w}x{h}", problems)
             win.set_notice(None)
+            for c in win.cards.values():
+                c.busy, c.stage, c.fail, c.recv_note = False, None, None, ""
+            demo.calm(hub)                                                 # 都收完了（平常最常看到的）：這七天的長條、剛換好的
+            win.refresh_cards()
+            _pump(root, 6)
+            check_wall(root, win, f"{who} 沒有事要做", problems)
+            if owner and not any(r["kind"] == "fresh" for r in win.side_rows()[2]):
+                problems.append(f"{who}：都收完時右邊應該列出剛換好的")
+            if shot_dir:
+                _shot(root, os.path.join(shot_dir, f"{home}-{'owner' if owner else 'user'}-{theme}-calm.png"))
             dlg = win.on_looks()                                           # 換樣子：預覽圖
             _pump(root, 4)
             from .yeep_core import layoutcheck

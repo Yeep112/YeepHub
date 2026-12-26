@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, bundled, config, estimate, localapps, moving, procs, sources, textfix
 from .gui_base import *  # noqa: F401,F403
 from .gui_preview import *  # noqa: F401,F403
+from .hub_util import FAILED_WORDS
 
 __all__ = [
     "WelcomeDialog",
@@ -391,9 +392,9 @@ class _Dialog:
         bar = ttk.Scrollbar(box, orient="vertical", command=self.canvas.yview, style="Hub.Vertical.TScrollbar")
         self.inner = tk.Frame(self.canvas, bg=t["surface"])
         self._win_id = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
-        self.canvas.configure(yscrollcommand=bar.set)
         self.canvas.grid(row=0, column=0, sticky="nsew")
-        bar.grid(row=0, column=1, sticky="ns")
+        box.columnconfigure(1, minsize=bar.winfo_reqwidth())          # 捲軸的位置一直留著：出現、不見時裡面的字不會跟著重新換行
+        self.canvas.configure(yscrollcommand=lambda a, b: self._yset(bar, a, b))
         self.inner.columnconfigure(0, weight=1)
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: (self.canvas.itemconfigure(self._win_id, width=e.width),
@@ -488,6 +489,14 @@ class _Dialog:
         show(self.folds.get(key, False))
         return body
 
+    @staticmethod
+    def _yset(bar, a, b):
+        """內容放得下就沒有捲軸（v0.72.0：以前右邊永遠有一條灰色的空軌道）。"""
+        bar.set(a, b)
+        need = not (float(a) <= 0.0 and float(b) >= 1.0)
+        if need != bool(bar.winfo_manager()):
+            bar.grid(row=0, column=1, sticky="ns") if need else bar.grid_remove()
+
     def _queue_fit(self):
         if self._fit_job is None:
             self._fit_job = self.top.after_idle(self.fit_rows)
@@ -519,15 +528,15 @@ class _Dialog:
                     if w.winfo_manager() != "grid":
                         continue
                     info = w.grid_info()
+                    gap = info.get("padx", 0)
+                    gap = sum(gap) if isinstance(gap, tuple) else 2 * int(gap)
                     if int(info["column"]) == 1:
                         if isinstance(w, Para) and w.cget("text"):
-                            texts.append(w)
+                            texts.append((w, gap))            # 自己往裡面縮的（單選鈕下面的說明）也要扣掉
                     else:
-                        gap = info.get("padx", 0)
-                        side = max(side, 0) + (0 if int(info["row"]) else
-                                               w.winfo_reqwidth() + (sum(gap) if isinstance(gap, tuple) else 2 * int(gap)))
-                for w in texts:
-                    w.configure(wraplength=max(140, width - 8 - 2 * pad - side - 10), justify="left")
+                        side = max(side, 0) + (0 if int(info["row"]) else w.winfo_reqwidth() + gap)
+                for w, gap in texts:
+                    w.configure(wraplength=max(140, width - 8 - 2 * pad - side - gap - 10), justify="left")
         except (tk.TclError, ValueError):
             pass
 
@@ -1365,8 +1374,6 @@ class ActivityDialog(_Dialog):
                                    command=lambda k=key: self.set_only(k)))
         return aid
 
-    FAILED_WORDS = ("沒有發佈", "沒有還原", "開啟失敗", "沒開起來", "失敗", "沒有更新", "沒有自動更新")
-
     def set_only(self, key):
         self.only = None if getattr(self, "only", None) == key else key
         self.show(self.aid if self.aid != "_msgs" else None)
@@ -1376,7 +1383,7 @@ class ActivityDialog(_Dialog):
         if only == "receive":
             return [e for e in evs if e.get("kind") == "receive"]
         if only == "failed":
-            return [e for e in evs if e.get("kind") == "openfail" or any(w in e.get("text", "") for w in self.FAILED_WORDS)]
+            return [e for e in evs if e.get("kind") == "openfail" or any(w in e.get("text", "") for w in FAILED_WORDS)]
         return evs
 
     def show(self, aid=None):
@@ -1461,7 +1468,7 @@ class ActivityDialog(_Dialog):
             else:
                 pic = Para(fr, text=self.KIND_ICON.get(kind, "•"), font=f.bold, fg=t["accent"], bg=t["surface"], width=2)
             pic.grid(row=0, column=0, sticky="n", padx=(0, px(win, 10)), pady=(1, 0))
-            bad = kind == "openfail" or any(w in e.get("text", "") for w in self.FAILED_WORDS)
+            bad = kind == "openfail" or any(w in e.get("text", "") for w in FAILED_WORDS)
             Para(fr, text=(name + "　" if name else "") + e.get("text", ""), font=f.body, fg=t["bad"] if bad else t["text"], bg=t["surface"],
                  anchor="w", justify="left", wraplength=430).grid(row=0, column=1, sticky="ew", pady=(px(win, 3), 0))
             Para(fr, text=time.strftime("%H:%M", time.localtime(float(e.get("t", 0)))), font=f.small,
@@ -1479,47 +1486,14 @@ class ActivityDialog(_Dialog):
         n = sum(w["opens"].values())
         return (n, "次，這週打開過") if n else ("", "這週還沒有動靜")
 
-    def days(self, now=None):
-        """今天往回七天：[(星期幾, 打開幾次, 換了幾個新版)]，舊的在前。"""
-        now = now or time.time()
-        order = [time.strftime("%Y-%m-%d", time.localtime(now - 86400 * i)) for i in range(6, -1, -1)]
-        got = {d: [0, 0] for d in order}
-        for e in self.win.hub.events():
-            d = time.strftime("%Y-%m-%d", time.localtime(float(e.get("t") or 0)))
-            if d in got and e.get("kind") == "open":
-                got[d][0] += 1
-            elif d in got and e.get("kind") in ("update", "receive") and not any(w in e.get("text", "") for w in self.FAILED_WORDS):
-                got[d][1] += 1
-        return [("一二三四五六日"[time.localtime(now - 86400 * (6 - i)).tm_wday], got[d][0], got[d][1]) for i, d in enumerate(order)]
-
     def _bars(self, box, bg):
         """七根長條：下面是打開幾次、上面疊換了幾個新版。這週都沒有就不畫。"""
-        win, t, f, days = self.win, self.t, self.f, self.days()
+        win, t, days = self.win, self.t, self.win.hub.week_days()
         if not any(a or b for _d, a, b in days):
             return None
-        w, tall, line = px(win, 44), px(win, 52), f.small.metrics("linespace") if hasattr(f.small, "metrics") else px(win, 16)
-        c = tk.Canvas(box, bg=bg, highlightthickness=0, bd=0, width=7 * w + px(win, 150), height=tall + 2 * line + px(win, 6))
-        c.wrap = False
+        c = WeekBars(box, win, bg, used=_mix(bg, t["accent"], 0.55), new=t["good"], ink=t["text"], dim=t["muted"], legend="right")
+        c.show(days)
         c.grid(row=0, column=0, sticky="w", pady=(0, px(win, 6)))
-        top, p = max(a + b for _d, a, b in days), painter(win)
-        used, new = _mix(bg, t["accent"], 0.55), t["good"]
-        base, bar, r = line + tall, px(win, 22), px(win, 5)
-        for i, (name, a, b) in enumerate(days):
-            x = i * w + (w - bar) // 2
-            ha, hb = (max(px(win, 5), int(tall * v / top)) if v else 0 for v in (a, b))
-            if ha + hb > tall:                             # 有保底高度時不要超過最上面
-                ha = tall - hb
-            for h, y, color in ((ha, base - ha, used), (hb, base - ha - hb - (px(win, 2) if ha else 0), new)):
-                if h:
-                    c.create_image(x, y, image=p.glass(bar, h, min(r, h // 2), color), anchor="nw")
-            if a + b:
-                c.create_text(x + bar // 2, base - ha - hb - px(win, 3 if ha and hb else 1), text=str(a + b), anchor="s", font=f.small, fill=t["sub"])
-            c.create_text(x + bar // 2, base + px(win, 3), text=name, anchor="n", font=f.bold if i == 6 else f.small, fill=t["text"] if i == 6 else t["muted"])
-        x = 7 * w + px(win, 14)
-        for i, (color, text) in enumerate(((new, "換新版"), (used, "打開"))):
-            y = line + tall // 2 + (i * 2 - 1) * px(win, 10)
-            c.create_image(x, y, image=p.glass(px(win, 11), px(win, 11), px(win, 3), color), anchor="w")
-            c.create_text(x + px(win, 17), y, text=text, anchor="w", font=f.small, fill=t["sub"])
         return c
 
 

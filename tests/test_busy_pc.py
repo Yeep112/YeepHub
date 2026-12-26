@@ -285,9 +285,13 @@ class Scaled125Test(ReceiveStartTest):
     """放大到 125% 的螢幕（v0.61.0）：收更新開始、收完，一樣一張卡片都不動。
     以前只在 100% 測：字放大以後按鈕那一排比較容易換行，125%、150% 各有一種情況會跳（列表裡剛收完、列表裡開始收）。"""
     SCALE = 1.25
+    # 跟縮放沒關係的（進度怎麼算、先問、等、排隊、Tallomi）只在 100% 測一次：每個都要重開一次視窗，雲端 Windows 很慢（v0.72.0）
+    test_progress_line_follows_the_usual_time = test_busy_computer_asks_first = test_wait_then_only_reminds = None
+    test_it_does_not_say_ready_while_something_is_being_received = test_starting_another_one_takes_the_ready_line_away_until_it_is_done = None
+    test_batch_waits_too_and_cancel_leaves_nothing_half_done = test_tallomi_pauses_the_runner_itself = None
 
 
-class Scaled150Test(ReceiveStartTest):
+class Scaled150Test(Scaled125Test):
     SCALE = 1.5
 
 

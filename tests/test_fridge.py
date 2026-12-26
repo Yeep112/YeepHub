@@ -63,6 +63,10 @@ class PlanTest(unittest.TestCase):
         self.assertLess(p.cells["a"][3], p.cells["f"][3])                    # 名字一行的比較矮
         self.assertEqual([s["lines"] for s in p.stages], [1, 1, 2, 1, 1])
         self.assertFalse(fridgeplan.plan(g, 420, 600, 1.0).wide)             # 真的很窄：寫在每一層上面
+        calm = [("hot", []), ("warm", []), ("cool", []), ("cold", []), ("base", list("abcdefg"))]        # 都是最新的（平常最常看到的）：全部在最底下，兩排
+        p = fridgeplan.plan(calm, 596, 600, 1.0, [1, 1, 1, 1, 2])
+        self.assertEqual((p.h, len({c[1] for c in p.cells.values()})), (600, 2))
+        self.assertGreaterEqual(p.size, 70)
         big = fridgeplan.plan(g, 1040, 800, 1.0)
         self.assertEqual(big.left, fridgeplan.LABEL_W)
         self.assertGreaterEqual(big.size, 104)

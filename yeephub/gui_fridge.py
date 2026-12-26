@@ -279,6 +279,11 @@ class Fridge(Wall):
             self._slide_job = True
             self.win._later(16, self._slide_tick)
 
+    def _sweep_box(self, tile):
+        x, y, s = self._spot(tile)
+        b, r, bar = max(2, px(self.win, 4)), max(6, int(s * 0.24)), max(3, px(self.win, 4))
+        return x + r, y + s - b - bar, s - 2 * r, bar
+
     # ---- 滑鼠 ----
     def _more_box(self, tile):
         x, y, s = self._spot(tile)

@@ -109,6 +109,30 @@ class WallTest(_WallCase):
                 self.mouse("<ButtonRelease-1>", x2, y2)
             self.assertEqual(opened, ["magpie"])
 
+    def test_opening_moves_until_the_window_is_there(self):
+        """v0.72.0：軟體的視窗要幾秒才出現：封面上一條線在跑；打開了就停，沒有留下東西一直跑。"""
+        w, c = self.win, self.win.wall.canvas
+        w.cards["magictool"].opening = True
+        w.wall_sync()
+        t = w.wall.tiles["magictool"]
+        seen = set()
+
+        def moving():
+            for i in c.find_withtag("sweep"):
+                x0, y0, x1, y1 = c.coords(i)
+                self.assertTrue(t.x <= x0 < x1 <= t.x + t.w and t.y < y0 < y1 <= t.y + t.art)
+                seen.add(int(x0))
+            return len(seen) > 3
+        self.assertTrue(until(self.root, moving, 8))
+        w.cards["magictool"].opening = False
+        w.wall_sync()
+        self.assertTrue(until(self.root, lambda: w.wall._sweep_job is None and not c.find_withtag("sweep"), 5))
+        self.hub.ui_set("reduce_motion", True)
+        w.cards["magictool"].opening = True
+        w.wall_sync()
+        self.assertFalse(c.find_withtag("sweep") or w.wall._sweep_job)
+        w.cards["magictool"].opening = False
+
     def test_not_installed_or_broken_shows_what_to_do_instead(self):
         w = self.win
         for card in (w.cards["magpie"],):
@@ -207,6 +231,10 @@ class WallTest(_WallCase):
     def test_big_screen_shows_something_at_once_then_sharpens(self):
         w = self.win
         t = w.wall.tiles[w.wall.order[0]]
+        with mock.patch.object(w.wall, "arrange"):              # 這段時間不重排：重排會把大小改回視窗真的大小（雲端 Linux 比較慢，碰到過）
+            self._sharpens(w, t)
+
+    def _sharpens(self, w, t):
         t.w, t.h, t.sig = 1500, 1000, None
         w.wall._images.clear()
         w.wall._draw(t)
@@ -318,6 +346,44 @@ class SideTest(_WallCase):
             if r["kind"] == "testing":
                 self.assertEqual(r["btns"], [])
                 self.assertIn("全部通過才能收", r["text"])
+
+    def test_nothing_to_do_shows_the_week_and_what_is_new(self):
+        """v0.72.0：都收完的時候右邊以前是一大塊空的。現在是這七天的長條，和剛換好的幾個各多了什麼；點一下看全部。"""
+        w, hub, now = self.win, self.hub, time.time()
+        for a in hub.apps():
+            pub, _ = hub.store.get_cache(a["id"], "published")
+            hub.store.put_cache(a["id"], "published", dict(pub, version="0.9.0", notes=[f"{a['name']} 多了這個", "第二條"]))
+            hub.store.put_cache(a["id"], "pending", None)
+        hub.store.section("events")["items"] = []
+        w.refresh_cards()
+        self.pump()
+        self.assertEqual(w.side_rows(), ("", "都收完了", []))
+        for aid, kind, text, ago in (("daybook", "receive", "收更新 v0.45.1：已發佈", 86400 * 4), ("magpie", "receive", "收更新 v0.6.7：已發佈", 7200),
+                                     ("tallomi", "receive", "收更新 v1.81.111：沒有發佈（雲端還沒跑完）", 3600), ("magictool", "receive", "收更新 v0.114.0：已發佈", 60),
+                                     ("magictool", "receive", "收更新 v0.113.0：已發佈", 3000), ("magictool", "open", "打開", 30)):
+            hub.log_event(kind, aid, text, now=now - ago)
+        w.wall_sync()
+        self.pump()
+        _n, words, rows = w.side_rows()
+        self.assertEqual(words, "都收完了")
+        self.assertEqual([(r["kind"], r.get("aid")) for r in rows], [("week", None), ("section", None), ("fresh", "magictool"), ("fresh", "magpie")])
+        self.assertIn("Magic Tool 多了這個", self.side())                                      # 沒發佈的、好幾天前的不列；一個軟體一項
+        bars = next(p["week"] for p in w.side.parts["rows"] if p.get("week"))
+        drawn = bars.find_all()
+        w.wall_sync()
+        self.assertEqual(bars.find_all(), drawn)                                             # 一樣的不重畫
+        hub.log_event("open", "magpie", "打開")
+        w.wall_sync()
+        self.assertNotEqual(bars.find_all(), drawn)
+        rows[2]["open"]()
+        self.pump(6)
+        self.assertEqual(w.side_aid, "magictool")
+        w.hide_detail()
+        hub.store.put_cache("magpie", "pending", {"version": "1.0.9", "sha": "x", "ci_state": "running", "ci_text": "還在跑（2/3）"})
+        w.refresh_cards()
+        rows = w.side_rows()[2]
+        self.assertEqual(rows[0]["aid"], "magpie")                                           # 有一件在等的：它在最上面，空的地方照樣列剛換好的
+        self.assertIn(("fresh", "magictool"), [(r["kind"], r.get("aid")) for r in rows])
 
     def test_while_one_is_being_received_the_others_say_who_they_wait_for(self):
         w = self.win

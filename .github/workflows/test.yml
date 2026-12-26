@@ -31,7 +31,7 @@ jobs:
             label: Linux + 網站
             python: "3.12"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35                  # 平常 10～18 分鐘；GitHub 的機器有時候慢一倍，不要因為這樣就算沒過（v0.72.0）
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: "1"

@@ -36,7 +36,7 @@ const measure = () => {
       const r = e.getBoundingClientRect(), t = e.closest(".tile").getBoundingClientRect();
       if (r.left < t.left || r.right > t.right + 0.5 || r.top < t.top || r.bottom > t.bottom + 0.5) out.push(`「${e.textContent}」超出封面`);
     }
-    for (const e of wall.querySelectorAll(".art")) if (e.getBoundingClientRect().height < 70) out.push(`${e.closest(".tile").id} 的圖太矮（${Math.round(e.getBoundingClientRect().height)}）`);
+    for (const e of wall.querySelectorAll(".art")) if (e.offsetParent && e.getBoundingClientRect().height < 70) out.push(`${e.closest(".tile").id} 的圖太矮（${Math.round(e.getBoundingClientRect().height)}）`);
   }
   return out;
 };

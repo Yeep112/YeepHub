@@ -15,7 +15,7 @@ from tkinter import ttk
 
 from . import covers, looks, paint, wallplan
 from .gui_base import *  # noqa: F401,F403
-from .gui_preview import draw_live
+from .gui_preview import WeekBars, draw_live
 
 __all__ = ["Wall", "Side", "wall_ink"]
 
@@ -62,7 +62,7 @@ class Wall(tk.Frame):
         self.drag = None
         self.guess = (0, 0)                    # 還沒排版、量不到大小時先用這個（主視窗算給的）
         self._size = self._planned = None
-        self._job = self._fill = self._work = None
+        self._job = self._fill = self._work = self._sweep_job = None
         self._images = collections.OrderedDict()
         self._fonts = {}
         c = self.canvas
@@ -108,6 +108,8 @@ class Wall(tk.Frame):
             self.empty.destroy()
             self.empty = None
         self.arrange()
+        if self._sweep_job is None and any(x.get("opening") for x in look.values()):
+            self._sweep()
 
     def size(self):
         e = px(self.win, EDGE)
@@ -226,6 +228,31 @@ class Wall(tk.Frame):
         if look["badge"]:
             self._badge(tile, look, lab)
         del old
+
+    # ---- 打開中：一條線從左跑到右（v0.72.0）----
+    SWEEP_MS, SWEEP_S = 33, 1.15
+
+    def _sweep_box(self, tile):
+        """那條線在哪裡跑：(x, y, 寬, 高)。名字上面。"""
+        bar = max(3, px(self.win, 4))
+        return tile.x, tile.y + tile.art - bar, tile.w, bar
+
+    def _sweep(self):
+        """軟體的視窗要幾秒才出現：看得出正在動，不會以為沒按到。打開了就停；「減少動畫」、藏起來時不跑。"""
+        self._sweep_job = None
+        c = self.canvas
+        c.delete("sweep")
+        going = [t for a, t in self.tiles.items() if t.drawn and self.looks.get(a, {}).get("opening")]
+        if not going or not self.win.motion_ok() or self.win.hidden():
+            return
+        u = (time.monotonic() % self.SWEEP_S) / self.SWEEP_S * 1.35 - 0.35
+        for tile in going:
+            x, y, w, h = self._sweep_box(tile)
+            a, b = max(0.0, u), min(1.0, u + 0.35)
+            if b > a:
+                c.create_rectangle(x + int(a * w), y, x + int(b * w), y + h, fill=tile.ink, outline="", tags=("sweep",))
+        self._sweep_job = True
+        self.win._later(self.SWEEP_MS, self._sweep)
 
     def _badge(self, tile, look, lab):
         text, tone = look["badge"]
@@ -728,6 +755,8 @@ class Side(RoundFrame):
             b.command = spec[3]
         if p.get("bar") is not None and r.get("pct") is not None:
             p["bar"].set(r["pct"])
+        if p.get("week") is not None:
+            p["week"].show(r["days"])
 
     def _short(self, text, lines):
         """最多幾行，太長的截短（完整的在那個軟體的卡片裡）。"""
@@ -745,8 +774,10 @@ class Side(RoundFrame):
             return self._line(i, r)
         if kind == "wide":
             return self._wide(i, r)
+        if kind == "week":
+            return self._week(i, r)
         t, win, f, p = self.t, self.win, self.f, {"btns": []}
-        dark = kind in ("fix", "note")                    # 要請 Claude 修的、訊息：沒有白底，不跟等你收的搶
+        dark = kind in ("fix", "note", "fresh")           # 要請 Claude 修的、訊息、剛換好的：沒有白底，不跟等你收的搶
         bg, fg, sub = (t["side"], t["side_fg"], t["side_sub"]) if dark else (t["item"], t["item_fg"], t["item_sub"])
         fr = tk.Frame(self.home, bg=bg) if dark else RoundFrame(self.home, win, r=14, fill=bg, outer=t["side"], padx=px(win, 16), pady=px(win, 13))
         fr.grid(row=i, column=0, sticky="ew", pady=(0, px(win, 12)), padx=(px(win, 4), 0) if dark else 0)
@@ -792,6 +823,16 @@ class Side(RoundFrame):
         b.key = key
         b.grid(row=i, column=0, sticky="w", pady=(0, px(self.win, 14)))
         return {"btns": [b], "frame": b}
+
+    def _week(self, i, r):
+        """沒事的時候：這七天的長條（v0.72.0）。"""
+        t, win = self.t, self.win
+        side = t["side"]
+        bars = WeekBars(self.home, win, side, used=paint.mix(side, t["side_fg"], 0.34), new=paint.mix(t["accent"], "#ffffff", 0.22),
+                        ink=t["side_fg"], dim=t["side_sub"], legend="below", day=43, tall=64)
+        bars.show(r["days"])
+        bars.grid(row=i, column=0, sticky="w", pady=(px(win, 2), px(win, 16)))
+        return {"frame": bars, "week": bars}
 
     def _section(self, i, r):
         t, win = self.t, self.win

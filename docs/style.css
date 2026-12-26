@@ -105,6 +105,11 @@ dd { margin: 0; color: var(--muted); }
 .pending.failure { color: #b91c1c; }
 .pending.running, .pending.none { color: var(--warn); }
 @media (prefers-color-scheme: dark) { .pending { color: #c4b5fd; } .pending.failure { color: #fca5a5; } }
+/* 一個軟體看完，下面接著三張封面 */
+.more { margin: 40px 0 0; }
+.more h2 { margin: 0 0 14px; font-size: 1.4rem; font-weight: 800; }
+.more .wall { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 220px; }
+
 details { border-top: 1px solid var(--line); margin-top: 10px; }
 summary { cursor: pointer; padding: 12px 0; color: var(--accent); font-weight: 700; list-style-position: inside; }
 details h3 { margin: 10px 0 0; }
@@ -131,6 +136,8 @@ footer p { margin: 0 0 8px; }
   .name { padding: 10px 12px 11px; }
   .name b { font-size: 1.02rem; }                     /* 390 寬：最長的 LowTempAnalysis 一行放得下 */
   .name small { font-size: .84rem; -webkit-line-clamp: 3; }
+  .more .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 200px; }
+  .more .cover:nth-child(3) { display: none; }
   .how, .cols { grid-template-columns: minmax(0, 1fr); }
   .bar { padding: 16px 18px 20px; }
 }

@@ -239,6 +239,7 @@ class WallMixin:
         return {"name": app["name"], "desc": desc if first else "", "badge": badge, "pct": pct, "action": action, "icon": icon,
                 "go": None if busy else "receive" if dim else None if closed else "play", "tip": (tip + "\n" if tip else "") + ("右鍵或「⋯」：詳細、更多" if fridge else "右鍵或「⋯」：詳細、換位置、更多"),
                 "cover": cover, "tone": tone, "picture": pic, "live": live, "stage": stage, "page_tone": self._tone()[0],
+                "opening": bool(card is not None and card.opening),
                 "art": (cover.key, tone_key, getattr(pic, "path", None)),
                 "sig": (app["name"], desc if first else "", badge, None if pct is None else int(pct), action, icon, cover.key, tone_key,
                         getattr(pic, "path", None), live["day"])}
@@ -549,6 +550,8 @@ class WallMixin:
         if later:
             rows.append({"kind": "section", "title": "只改了規則，可以晚點"})
             rows += later
+        if 0 < len(rows) <= 2:                    # 只有一兩件事：下面空著的地方放剛換好的（v0.72.0）
+            rows += self._fresh_rows()
         n = len(ready) + (1 if receiving is not None else 0)
         if n:
             return n, "個更新等你收" if receiving is None else f"個更新，正在收 {receiving.app['name']}", rows
@@ -603,16 +606,25 @@ class WallMixin:
                             btns=[("ask", "複製原因", "side_line", c.on_copy_ask)]))
 
     def _calm_rows(self):
-        """沒事的時候：上次收了什麼、這週做了什麼（都是這台電腦本來就存著的，只在畫面上）。"""
-        bits = []
-        if self.hub.show_owner:
-            last = next((r for r in reversed(self.hub.receive_log()) if r.get("done")), None)
-            if last:
-                bits.append(f"上次收 {self.hub._name(last['app'])} v{last.get('version')}，{_ago(last.get('at'))}")
-        week = self.hub.weekly_text()
-        if week:
-            bits.append("這週：" + week.replace("　·　", "，"))
-        return [{"kind": "note", "aid": None, "title": "", "text": x, "lines": 4, "btns": []} for x in bits]
+        """沒事的時候（v0.72.0 重做；以前是一大塊空的）：這七天的長條、剛換好的幾個新版各多了什麼。
+        都是這台電腦本來就存著的，只在畫面上，不給 AI。"""
+        days, rows = self.hub.week_days(), []
+        if any(a or b for _d, a, b in days):
+            rows.append({"kind": "week", "aid": None, "days": days})
+        return rows + self._fresh_rows()
+
+    def _fresh_rows(self):
+        """「剛換好的」：最近三天收好、更新好的，各寫一句多了什麼；點一下看全部。"""
+        rows = []
+        for aid, at in self.hub.fresh():
+            card = self.cards.get(aid)
+            if card is None or not card.v:
+                continue
+            pub = card.v.get("published") or {}
+            said = (pub.get("notes") or [""])[0]
+            rows.append({"kind": "fresh", "aid": aid, "app": card.app, "title": card.app["name"], "lines": 2, "btns": [],
+                         "text": said or f"v{pub.get('version') or card.v.get('installed')}，{_ago(at)}", "open": lambda a=aid: self.show_what(a)})
+        return [{"kind": "section", "title": "剛換好的"}] + rows if rows else []
 
     def show_what(self, aid):
         """「改了什麼」：打開那張卡片，說明直接展開。"""

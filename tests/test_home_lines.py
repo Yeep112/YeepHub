@@ -72,7 +72,8 @@ class HomeLinesTest(unittest.TestCase):
         self.assertTrue(dlg.week_rows)
         self.assertEqual(dlg.num.cget("text"), "1")                              # v0.71.0：最上面說這週收好幾個
         self.assertIn("這週收好的", dlg.words.cget("text"))
-        self.assertEqual([d[1:] for d in dlg.days(now)][-1], (2, 2))            # 今天：打開 2 次、換 2 個新版（沒發佈的不算）
+        self.assertEqual(hub.week_days(now)[-1][1:], (2, 2))                     # 今天：打開 2 次、換 2 個新版（沒發佈的不算）
+        self.assertEqual(dlg.week_bars.days, hub.week_days())
         self.assertIsNotNone(dlg.week_bars)
         self.assertIn("Tallomi", self._labels(dlg.top))
         dlg.close()

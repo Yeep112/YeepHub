@@ -232,6 +232,38 @@ test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
   assert.ok(!S.renderPage(cfg, "tallomi", () => null, {}).includes("待收"));
 });
 
+test("看完一個接著看：下面三張別的封面，同一類的先（v0.72.0）", () => {
+  const more = (id) => (S.renderPage(cfg, id, () => null, { covers }).split('class="more"')[1] || "").match(/href="#app\/[a-z0-9-]+"/g) || [];
+  for (const a of cfg.apps.filter((x) => x.role !== "hub")) {
+    const ids = more(a.id).map((x) => x.slice(11, -1));
+    assert.equal(ids.length, 3, a.id);
+    assert.equal(new Set(ids).size, 3);
+    assert.ok(!ids.includes(a.id) && !ids.includes("yeephub"), a.id);
+    const mates = cfg.apps.filter((x) => x.group === a.group && x.id !== a.id && x.role !== "hub").length;
+    ids.forEach((id, i) => { if (i < mates) assert.equal(app(id).group, a.group, a.id + " → " + id); });
+  }
+  const two = { hub: {}, apps: cfg.apps.slice(0, 3) };                       // 只有兩個軟體：剩一張；自己一個就不放
+  assert.equal((S.renderPage(two, two.apps[1].id, () => null, {}).match(/class="tile cover"/g) || []).length, 1);
+  assert.ok(!S.renderPage({ hub: {}, apps: [app("magpie")] }, "magpie", () => null, {}).includes("也看看"));
+});
+
+test("網址貼到聊天室有預覽圖、手機能加到主畫面（v0.72.0）", () => {
+  const docs = path.join(__dirname, "..", "docs");
+  for (const page of ["index.html", "try.html"]) {
+    const html = fs.readFileSync(path.join(docs, page), "utf8");
+    assert.ok(html.includes('property="og:image" content="' + cfg.hub.site_url + 'share.png"'), page);
+    assert.ok(html.includes('rel="manifest"') && html.includes("og:description"));
+  }
+  const png = fs.readFileSync(path.join(docs, "share.png"));
+  assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+  assert.ok(png.length < 120000);
+  const man = JSON.parse(fs.readFileSync(path.join(docs, "manifest.webmanifest"), "utf8"));
+  assert.equal(man.name, cfg.hub.name);
+  for (const i of man.icons) assert.ok(fs.existsSync(path.join(docs, i.src)), i.src);
+  const sw = fs.readFileSync(path.join(docs, "sw.js"), "utf8");
+  assert.ok(sw.includes('"manifest.webmanifest"') && sw.includes('"icon.svg"'));
+});
+
 test("newly added apps get a badge for two weeks", () => {
   const day = (n) => new Date(2036, 2, 10 + n, 12).getTime();
   const app = { id: "x", name: "X", repo: "A/B", published: { kind: "main_release_json" }, added: "2036-03-10" };

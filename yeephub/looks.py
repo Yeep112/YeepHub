@@ -188,9 +188,14 @@ def clip_text(font, text, width):
         return ""
     if font.measure(text) <= width:
         return text
-    while text and font.measure(text + "…") > width:
-        text = text[:-1]
-    return text + "…" if text else ""
+    fits, over = 0, len(text)                    # 對半找放得下的最多幾個字（一個字一個字刪，長的說明要量幾十次）
+    while over - fits > 1:
+        mid = (fits + over) // 2
+        if font.measure(text[:mid] + "…") <= width:
+            fits = mid
+        else:
+            over = mid
+    return text[:fits] + "…" if fits else ""
 
 
 def pill(c, x0, y0, x1, y1, fill, tags, r=None, painter=None, under=None):

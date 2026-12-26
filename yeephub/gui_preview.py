@@ -10,7 +10,7 @@ import tkinter.font as tkfont
 from . import covers, fridgeplan, wallplan
 from .gui_base import *  # noqa: F401,F403
 
-__all__ = ["press_all", "look_tile", "home_tile", "draw_home", "draw_preview", "CoverArt", "draw_live"]
+__all__ = ["press_all", "look_tile", "home_tile", "draw_home", "draw_preview", "CoverArt", "draw_live", "WeekBars"]
 
 
 def draw_live(c, x, y, item, words, font, tag="live"):
@@ -50,6 +50,52 @@ class CoverArt(tk.Canvas):
             self._font = tkfont.Font(self, family=self.win.f.family, size=-max(8, int(item[3])), weight="bold")
             draw_live(self, 0, 0, item, words, self._font)
         return self.photo
+
+
+class WeekBars(tk.Canvas):
+    """這七天：一天一根，下面是打開幾次、上面疊換好幾個新版（v0.71.0 動態；v0.72.0 首頁右邊也有）。只在這台電腦的畫面上。"""
+
+    def __init__(self, master, win, bg, used, new, ink, dim, legend="right", day=44, tall=52):
+        super().__init__(master, bg=bg, highlightthickness=0, bd=0)
+        self.win, self.colors, self.legend, self.day, self.tall = win, (used, new, ink, dim), legend, day, tall
+        self.wrap, self.days = False, None
+
+    def show(self, days):
+        """一樣的不重畫。"""
+        if days == self.days:
+            return
+        self.days = days
+        win, f, (used, new, ink, dim) = self.win, self.win.f, self.colors
+        w, tall, line, p = px(win, self.day), px(win, self.tall), tkfont.Font(self, font=f.small).metrics("linespace"), painter(win)
+        self.delete("all")
+        top, base, bar, r = max(1, max(a + b for _d, a, b in days)), line + tall, px(win, 22), px(win, 5)
+        for i, (name, a, b) in enumerate(days):
+            x, last = i * w + (w - bar) // 2, i == len(days) - 1
+            ha, hb = (max(px(win, 5), int(tall * v / top)) if v else 0 for v in (a, b))
+            ha = min(ha, tall - hb)                          # 有保底高度時不要超過最上面
+            for h, y, color in ((ha, base - ha, used), (hb, base - ha - hb - (px(win, 2) if ha else 0), new)):
+                if h > 0:
+                    self.create_image(x, y, image=p.glass(bar, h, min(r, h // 2), color), anchor="nw")
+            if a + b:
+                self.create_text(x + bar // 2, base - ha - hb - px(win, 3 if ha and hb else 1), text=str(a + b), anchor="s", font=f.small, fill=dim)
+            else:
+                self.create_image(x, base - px(win, 3), image=p.glass(bar, px(win, 3), 1, covers.mix(str(self.cget("bg")), dim, 0.4)), anchor="nw")
+            self.create_text(x + bar // 2, base + px(win, 3), text=name, anchor="n", font=f.bold if last else f.small, fill=ink if last else dim)
+        width, height = len(days) * w, base + line + px(win, 6)
+        d, at = px(win, 11), []
+        for i, (color, text) in enumerate(((new, "換新版"), (used, "打開"))):
+            if self.legend == "right":
+                at.append((width + px(win, 14), line + tall // 2 + (i * 2 - 1) * px(win, 10), color, text))
+            else:
+                at.append(((w - bar) // 2 + i * px(win, 78), height + px(win, 4) + line // 2, color, text))
+        for x, y, color, text in at:
+            self.create_image(x, y, image=p.glass(d, d, px(win, 3), color), anchor="w")
+            self.create_text(x + px(win, 17), y, text=text, anchor="w", font=f.small, fill=dim)
+        if self.legend == "right":
+            width += px(win, 106)
+        else:
+            height += line + px(win, 6)
+        self.configure(width=width, height=height)
 
 
 def press_all(fr, fn):

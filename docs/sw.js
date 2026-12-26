@@ -1,7 +1,7 @@
 // 離線用：網站本身（頁面、樣式、程式、清單）先存在手機／電腦上，沒網路也打得開。
 // 版本資料由 app.js 存在 localStorage，沒網路時顯示上次讀到的。
-const CACHE = "yeephub-site-v19";
-const SHELL = ["./", "index.html", "connect.html", "try.html", "try.js", "style.css", "app.js", "apps.json", "favicon.png", "icon-180.png", "covers/index.json"];
+const CACHE = "yeephub-site-v20";
+const SHELL = ["./", "index.html", "connect.html", "try.html", "try.js", "style.css", "app.js", "apps.json", "favicon.png", "icon-180.png", "icon.svg", "manifest.webmanifest", "covers/index.json"];
 
 self.addEventListener("install", (e) => {
   // 封面照索引全部先存（以後加了軟體不用改這裡），沒網路也看得到整面牆

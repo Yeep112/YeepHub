@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.helpers import until
@@ -24,10 +25,17 @@ class GuiTest(unittest.TestCase):
         shots = os.environ.get("YEEPHUB_SHOTS")
         # 使用者電腦（Windows、不是雲端）收更新時測少一點：全部的組合在他的電腦要 16 分鐘（使用者 2026-12-24 看過這個提案回「好 繼續」）。
         # 雲端一定測全部，沒全過就收不了；YEEPHUB_FULL_LAYOUT=1 或 python YeepHub.pyw --selftest 也測全部。
-        light = LIGHT or sys.platform.startswith("win") and not os.environ.get("CI") and not os.environ.get("YEEPHUB_FULL_LAYOUT") \
-            and os.environ.get("YEEPHUB_TEST_LIGHT") != "0"
+        # 雲端的 Windows、Mac：同一個工作的下一步就是 `YeepHub.pyw --selftest`（一模一樣的全部組合），這裡不用再跑一次（v0.72.0；一次兩三分鐘）。
+        full = os.environ.get("YEEPHUB_FULL_LAYOUT") or os.environ.get("YEEPHUB_TEST_LIGHT") == "0"
+        cloud = bool(os.environ.get("CI"))
+        light = LIGHT or not full and (cloud and not sys.platform.startswith("linux") or not cloud and sys.platform.startswith("win"))
         problems = gui.selftest(shots, light=light)
         self.assertEqual(problems, [], "\n".join(problems))
+
+    def test_the_cloud_runs_every_combination_once(self):
+        """上面那個測試在雲端的 Windows、Mac 只跑一部分，靠的是 workflow 後面那一步跑全部：那一步不能不見。"""
+        flow = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+        self.assertRegex(flow, r"if: runner\.os != 'Linux'\n\s+run: python YeepHub\.pyw --selftest")
 
     def test_light_layout_selftest_still_finds_problems(self):
         """收更新用的那一種：跑得起來、這台螢幕的縮放、真的還會抓到被切掉的東西。"""

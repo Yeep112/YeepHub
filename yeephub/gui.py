@@ -2619,11 +2619,15 @@ def shot_main(argv):
         win.hide_detail()
         for name, fn in (("health", win.open_health), ("receive", win.open_receive_batch), ("settings", win.open_settings), ("looks", win.on_looks),
                          ("welcome", lambda: WelcomeDialog(win)), ("ai", lambda: win.on_ai() or win.ai_dlg), ("activity", win.open_activity),
-                         ("versions", lambda: win.open_versions("pending") or win.versions_dlg), ("palette", lambda: win.open_palette() and win.palette)):
+                         ("cover", lambda: win.open_cover("magpie")), ("versions", lambda: win.open_versions("pending") or win.versions_dlg), ("palette", lambda: win.open_palette() and win.palette)):
             try:
                 take(name, fn())
             except (tk.TclError, AttributeError) as e:                       # 一張拍不到不影響其他的
                 print(f"{name} 沒拍到：{e}")
+        demo.calm(hub)
+        win.refresh_cards()
+        take("calm")
+        take("activity-week", win.open_activity())
     finally:
         if win:
             win.close()

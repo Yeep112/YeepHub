@@ -5,7 +5,11 @@ import os
 import time
 from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
 
-__all__ = ["HubError", "_fmt_at", "_remove", "_find_python"]
+__all__ = ["HubError", "FAILED_WORDS", "_fmt_at", "_remove", "_find_python"]
+
+
+# 動態裡這幾種字＝那一次沒成功（動態視窗、這七天的長條、「剛換好的」都看這個）
+FAILED_WORDS = ("沒有發佈", "沒有還原", "開啟失敗", "沒開起來", "失敗", "沒有更新", "沒有自動更新")
 
 
 class HubError(Exception):
