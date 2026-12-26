@@ -293,10 +293,12 @@ class ReceiveChainTest(unittest.TestCase):
         for c in cards:
             self.assertEqual(dlg.vars[c.app["id"]].get(), bool(c.v.get("can_receive")))   # 收得了的預設勾好
         self.assertEqual(set(dlg.chosen()), {c.app["id"] for c in cards if c.v.get("can_receive")})
-        self.assertIn("選了", dlg.total.cget("text"))
+        self.assertEqual(dlg.num.cget("text"), str(len(dlg.chosen())))                  # 最上面的大數字跟著勾選
+        self.assertIn("個要收，約", dlg.words.cget("text"))
         for var in dlg.vars.values():
             var.set(False)
         dlg.update_total()
+        self.assertEqual((dlg.num.cget("text"), dlg.words.cget("text")), ("", "先勾要收的"))
         self.assertIn("disabled", dlg.start_btn.state())                # 沒勾就不能按開始
         dlg.close()
         self.assertIsNone(win.receive_dlg)
@@ -428,7 +430,8 @@ class ReceiveChainTest(unittest.TestCase):
             dlg = win.open_receive_check()
             self.assertTrue(until(self.root, lambda: dlg.rows == rows))
         self.assertEqual(dlg.rows, rows)
-        self.assertIn("1 個可以收、1 個不能收", dlg.sub.cget("text"))
+        self.assertEqual(dlg.num.cget("text"), "1")
+        self.assertIn("個可以收，1 個不能收", dlg.words.cget("text"))
         self.assertNotIn("disabled", dlg.batch_btn.state())
         self.assertTrue(any(i["text"] == "收更新前檢查" for i in win.palette_items()))
         dlg.to_batch()

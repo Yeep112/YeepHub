@@ -4,10 +4,12 @@
     python tools/cover_preview.py D:\\NewTool\\cover.svg    一個 SVG 檔；看不懂的話會說哪裡
     python tools/cover_preview.py --auto "#2f6fdb"        十種自動圖樣配這個顏色
         --out 檔名.png    存到哪（預設 cover_preview.png）
+    python tools/cover_preview.py --index                 封面檔改過之後：重做網站要的 docs/covers/index.json（測試會檢查有沒有忘記）
 
 只用標準函式庫，圖是 Yeep Hub 自己的畫圖程式（yeephub/covers.py）畫的，和首頁上看到的一樣。
 """
 import argparse
+import json
 import os
 import sys
 
@@ -37,12 +39,26 @@ def sheet(items, width):
     return out
 
 
+def index_text(folder=None):
+    return json.dumps(covers.index(folder), ensure_ascii=False, indent=1) + "\n"
+
+
+def write_index(folder=None):
+    with open(os.path.join(folder or covers.FOLDER, "index.json"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(index_text(folder))
+
+
 def main(argv=None, out=print):
     ap = argparse.ArgumentParser(description="看封面畫出來長什麼樣子")
     ap.add_argument("source", nargs="?", help="軟體的 id，或一個 SVG 檔")
     ap.add_argument("--auto", metavar="顏色", help="十種自動圖樣配這個顏色，例如 #2f6fdb")
     ap.add_argument("--out", default="cover_preview.png")
+    ap.add_argument("--index", action="store_true", help="重做 docs/covers/index.json")
     a = ap.parse_args(argv)
+    if a.index:
+        write_index()
+        out("✓ docs/covers/index.json")
+        return 0
     try:
         if a.auto:
             if not covers._COLOR.match(a.auto):

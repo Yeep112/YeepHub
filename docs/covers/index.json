@@ -1,0 +1,35 @@
+{
+ "daybook": {
+  "strip": "#b42e48",
+  "ink": "#ffffff",
+  "live": true
+ },
+ "inspectr": {
+  "strip": "#232149",
+  "ink": "#ffffff"
+ },
+ "lowtempanalysis": {
+  "strip": "#f56c4b",
+  "ink": "#291929"
+ },
+ "magictool": {
+  "strip": "#6f3a82",
+  "ink": "#ffffff"
+ },
+ "magpie": {
+  "strip": "#0c5e57",
+  "ink": "#ffffff"
+ },
+ "notebook": {
+  "strip": "#f2a00c",
+  "ink": "#291d24"
+ },
+ "tallomi": {
+  "strip": "#0f1a30",
+  "ink": "#ffffff"
+ },
+ "yeephub": {
+  "strip": "#0e1830",
+  "ink": "#ffffff"
+ }
+}

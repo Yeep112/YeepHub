@@ -61,6 +61,25 @@ def shift(color, light=0.0, hue=0.0, sat=0.0):
     return hexed(*(v * 255 for v in colorsys.hls_to_rgb(h, l, s)))
 
 
+INKS = ("#ffffff", "#171226")
+
+
+def luminance(c):
+    r, g, b = (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in (x / 255 for x in rgb(c)))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    """兩個顏色的對比（WCAG）：1 是一樣，21 是黑配白。"""
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def ink(bg):
+    """放名字那一條上面寫白字還是深色字（桌面版、網站同一套）。"""
+    return INKS[0] if contrast(INKS[0], bg) >= 3.4 else mix(bg, INKS[1], 0.92)
+
+
 # ---------------------------------------------------------------------------
 # 讀 SVG
 # ---------------------------------------------------------------------------
@@ -401,6 +420,19 @@ def file_of(app):
     aid = str(app.get("id") or "")
     p = os.path.join(FOLDER, aid + ".svg")
     return p if re.fullmatch(r"[a-z0-9-]{2,40}", aid) and os.path.isfile(p) else None
+
+
+def index(folder=None):
+    """網站要的小索引（docs/covers/index.json，`python tools/cover_preview.py --index` 產生）：
+    每張封面放名字那一條的顏色、字的顏色、有沒有會變的字（今天幾號）。圖本身瀏覽器直接讀 SVG。"""
+    folder, out = folder or FOLDER, {}
+    for n in sorted(os.listdir(folder)):
+        if n.endswith(".svg"):
+            cover = parse(_text(os.path.join(folder, n)))
+            out[n[:-4]] = {"strip": cover.strip, "ink": ink(cover.strip)}
+            if any(t.live for layer in cover.layers for t in layer.texts):
+                out[n[:-4]]["live"] = True
+    return out
 
 
 def cover_for(app, default="#4f6bed"):

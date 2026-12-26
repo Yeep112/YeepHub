@@ -14,6 +14,7 @@ from . import ROOT, __version__, config, estimate, localapps, procs, sources, te
 from . import jumplist, looks, media, paint, shortcuts
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
+from .gui_progress import *  # noqa: F401,F403
 
 __all__ = [
     "Card",
@@ -1608,11 +1609,11 @@ class Card(RoundFrame):
         self.win.start_receive(self)
 
     def on_receive_progress(self):
-        """背景收更新的進度：跟著更新的紀錄視窗（v0.13.0）。"""
+        """背景收更新的進度（v0.13.0）：還要多久、在做什麼（v0.68.0），紀錄收在「看細節」。"""
         from . import receivelog as RL
         info = {"path": RL.tail_path(self.app["id"]), "text": "",
                 "info": f"v{((self.v or {}).get('pending') or {}).get('version') or '?'}　背景收更新中"}
-        return LogDialog(self.win, self.app, info, kind="receive", live=True)
+        return ReceiveProgress(self.win, self.app, info)
 
     def on_receive_log(self):
         """收更新視窗最後幾行（v0.10.0）。"""

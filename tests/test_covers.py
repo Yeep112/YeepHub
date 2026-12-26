@@ -45,6 +45,16 @@ class CoverFilesTest(unittest.TestCase):
             covers.parse(text)
         self.assertEqual({os.path.basename(p)[:-4] for p in self.files() if os.sep + "auto" + os.sep in p}, set(covers.PATTERNS))
 
+    def test_website_index_is_up_to_date(self):
+        """網站的封面索引（放名字那一條的顏色）是從 SVG 產生的：封面改了要重做，不然網站和桌面版不一樣。"""
+        with open(os.path.join(covers.FOLDER, "index.json"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), cover_preview.index_text(), "跑 python tools/cover_preview.py --index")
+        index = covers.index()
+        for app in config.apps(config.load()):                                              # 網站上 Yeep Hub 自己也有一頁
+            got = index[app["id"]]
+            self.assertGreaterEqual(paint.contrast(got["strip"], got["ink"]), 3.4, app["id"])
+        self.assertEqual([i for i in index if index[i].get("live")], ["daybook"])
+
     def test_new_app_gets_a_cover_in_its_own_colour(self):
         a = {"id": "newtool", "color": "#0f766e"}
         b = {"id": "newtool", "color": "#9d174d"}

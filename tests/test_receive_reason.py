@@ -272,7 +272,8 @@ class ReceiveReasonGuiTest(unittest.TestCase):
         states = [r["state"] for r in sd.results]
         self.assertEqual(states[0], "fail")
         self.assertTrue(all(s == "stop" for s in states[1:]))
-        self.assertIn("0 個發佈了", sd.sub.cget("text"))
+        self.assertEqual(sd.num.cget("text"), "0")
+        self.assertIn("個發佈了，1 個沒發佈", sd.words.cget("text"))
         sd.close()
         self.assertIsNone(win.summary_dlg)
 
@@ -284,7 +285,7 @@ class ReceiveReasonGuiTest(unittest.TestCase):
         win._batch_t0 = time.time() - 125
         sd = win.batch_summary()
         text = self._labels(sd.top)
-        self.assertIn("1 個發佈了", text)
+        self.assertEqual((sd.num.cget("text"), sd.words.cget("text")), ("1", "個發佈了"))
         self.assertIn("Magic Tool　v1.0", text)
         self.assertIn("雲端測試還沒通過", text)
         sd.close()

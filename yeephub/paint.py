@@ -15,6 +15,8 @@ import re
 import tkinter as tk
 import zlib
 
+from .covers import contrast, luminance  # noqa: F401  — 別的檔用 paint.contrast（同一套算法只寫一次）
+
 
 # ---- 顏色 ----
 @functools.lru_cache(maxsize=4096)
@@ -35,19 +37,6 @@ def mix(c1, c2, t):
     if t >= 1:
         return c2
     return _mix255(c1, c2, round(t * 255))
-
-
-def luminance(c):
-    def ch(v):
-        v /= 255
-        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
-    r, g, b = (ch(v) for v in rgb(c))
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def contrast(a, b):
-    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
 
 
 @functools.lru_cache(maxsize=256)

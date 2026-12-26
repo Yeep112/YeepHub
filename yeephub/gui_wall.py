@@ -21,12 +21,8 @@ __all__ = ["Wall", "Side", "wall_ink"]
 
 RADIUS = 20
 EDGE = 5                     # 封面外面留幾個像素畫外框（鍵盤選到、拖到這張上面）
-INKS = ("#ffffff", "#171226")
-
-
-def wall_ink(bg):
-    """這個底色上面放白字還是深色字。"""
-    return INKS[0] if paint.contrast(INKS[0], bg) >= 3.4 else paint.mix(bg, INKS[1], 0.92)
+INKS = covers.INKS
+wall_ink = covers.ink            # 這個底色上面放白字還是深色字（網站用同一套）
 
 
 class Tile:
@@ -772,7 +768,7 @@ class Side(RoundFrame):
                              justify="left")
             p["text"].grid(row=1, column=0, sticky="ew", pady=(px(win, 5), 0))
         if r.get("pct") is not None:
-            p["bar"] = _Bar(fr, win, t["accent"], paint.mix(bg, t["item_fg"], 0.12), bg)
+            p["bar"] = ThinBar(fr, win, t["accent"], paint.mix(bg, t["item_fg"], 0.12), bg)
             p["bar"].grid(row=2, column=0, sticky="ew", pady=(px(win, 11), px(win, 3)))
             p["bar"].set(r["pct"])
         if r.get("btns"):
@@ -836,31 +832,6 @@ class Side(RoundFrame):
 
 def _measure(font):
     return font.measure
-
-
-class _Bar(tk.Label):
-    """細細一條進度，兩頭圓的。"""
-
-    def __init__(self, master, win, color, track, bg):
-        super().__init__(master, bg=bg, bd=0, padx=0, pady=0, highlightthickness=0, anchor="w")
-        self.win, self.color, self.track, self.under, self.pct, self.room = win, color, track, bg, 0, 0
-        self.wrap = False
-        self.bind("<Configure>", self._on_size)
-
-    def _on_size(self, e):
-        if e.width != self.room and e.width > 8:
-            self.room = e.width
-            self.draw()
-
-    def set(self, pct):
-        if round(pct) != round(self.pct):
-            self.pct = pct
-            self.draw()
-
-    def draw(self):
-        w, h = (self.room or px(self.win, 120)), px(self.win, 8)
-        self.image = painter(self.win).rounded(w, h, h // 2, self.track, self.under, progress=(max(0.02, min(1.0, self.pct / 100)), self.color))
-        self.configure(image=self.image)
 
 
 def today(now=None):

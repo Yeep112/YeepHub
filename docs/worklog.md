@@ -8,6 +8,21 @@
 
 ---
 
+## v0.68.0（2026-12-27）— 小視窗先講一個重點、網站換成同一組封面｜狀態：已推 pending
+
+使用者 12/26 22:40 同意的清單第 2、4 項（第 1、3 項是 v0.67.0）。規則寫在 `docs/rules.md` 第 108、109 條。
+- **小視窗**：`_Dialog` 多 `hero`（大數字＋一句話）、`fold`（點整列打開、重新整理後維持）；體檢、收更新清單、收更新前檢查、一個一個收的結果都改用。其他小視窗的標題放大（h1）。
+  - 體檢：要你看的 → 「有空的時候」（沒壞但有按鈕的，例如搬家檔）→ 「看細節」（正常的、收更新紀錄、整理空間、讓 Claude 讀畫面停頓）。`Hub.health_ok`、`health` 的內容沒改，AI 看得到的一樣。
+  - 收更新清單：每一列多「這版多了什麼」（`sources.pending_line`，v0.67.0 就有的資料），雲端狀態前面寫「雲端：」。
+  - 新 `gui_progress.py` 的 `ReceiveProgress`（繼承 `LogDialog`）：封面、還要多久、在做什麼；紀錄收著。跑完換成「收好了」或「沒有發佈＋原因＋下一步」，沒發佈的多一顆「複製給 Claude」。`win.call_me`＝收完一定跳通知。
+  - `ThinBar` 從 gui_wall 搬到 gui_base。`estimate.fmt_range` 單位一樣只寫一次。
+- **網站**：首頁封面牆、軟體頁面上面是封面橫幅（`app.js` 的 `renderAll`／`renderCover`／`renderCard`／`spans`，`style.css` 重寫）；「我想…」那排按鈕拿掉，改成搜尋認得（`matches` 看 `hub.wants`）。
+  新 `docs/covers/index.json`（`cover_preview.py --index` 產生）、`docs/covers/yeephub.svg`（Yeep Hub 自己的封面）；`sw.js` v19 把封面全部先存。「試兩週」「接上 Yeep Hub」兩頁只換顏色和圓角，內容沒動。
+  做的時候抓到的：手機搜尋時第一排被擠成 0 高（`grid-template-rows: auto` 只能用在有介紹那一塊時）；圓角邊露出一條別的顏色；標題「打開」被拆成兩行（`word-break: keep-all`）。
+- 測試：新 `tests/test_small_windows.py`；`tests/site.test.js` 多封面、排滿（1～60 個）、離線、搜尋想做的事；`tests/site_shots.js` 改成量手機、平板、電腦、深色、47 個軟體。
+- 隱私：沒有多給任何人、任何地方資料；沒有多連網路（網站多讀自己的 `covers/`）。
+- **接著要做**：「換樣子」加冰箱（同一份清單，使用者選「以後放進換樣子」）。
+
 ## v0.67.0（2026-12-27）— 首頁換成「封面牆」、換樣子有預覽圖、待收的寫「這版多了什麼」｜狀態：已推 pending
 
 使用者 12/26 22:25「我感覺所有介面都可以繼續美化創新 現在太單調了」→ 給了三個方向的設計稿（封面牆、冰箱、書桌，設計稿在 claude.ai，不在 repo）→ 22:40「好 就這樣做 並且未來會有更多軟體喔」。

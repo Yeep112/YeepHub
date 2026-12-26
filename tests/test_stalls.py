@@ -386,7 +386,7 @@ class ShareDialogTest(unittest.TestCase):
     def test_guide_then_on_then_off(self):
         win, hub = self.win, self.hub
         health = win.open_health()
-        next(b for b in health.foot.items if "讓 Claude 讀" in b.cget("text")).invoke()
+        next(b for b in self.gui._descendants(health.top) if isinstance(b, self.gui.Btn) and "讓 Claude 讀" in b.cget("text")).invoke()       # 收在「看細節」裡
         dlg = win.stall_dlg
         text = self.words(dlg)
         for part in (dlg.GIVES, dlg.NEVER, dlg.WHO, dlg.KEEPS, "打開 AI 連線", "找出哪裡慢", "關著"):

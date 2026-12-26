@@ -41,10 +41,11 @@ from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
 # ---- 拆檔（v0.33.0）：小元件在 gui_base、小視窗在 gui_dialogs、卡片在 gui_cards；名字全部帶進來，對外照舊用 yeephub.gui ----
-from . import gui_base, gui_cards, gui_dialogs, gui_preview, gui_wall  # noqa: E402
+from . import gui_base, gui_cards, gui_dialogs, gui_preview, gui_progress, gui_wall  # noqa: E402
 from .gui_base import *  # noqa: E402,F401,F403
 from .gui_preview import *  # noqa: E402,F401,F403
 from .gui_dialogs import *  # noqa: E402,F401,F403
+from .gui_progress import *  # noqa: E402,F401,F403
 from .gui_cards import *  # noqa: E402,F401,F403
 from .gui_wall import *  # noqa: E402,F401,F403
 from . import gui_win_background, gui_win_menu, gui_win_receive  # noqa: E402
@@ -56,7 +57,7 @@ from .gui_win_layout import LayoutMixin  # noqa: E402
 from .gui_win_keys import KeysMixin, Palette  # noqa: E402
 from .gui_win_wall import WallMixin  # noqa: E402
 
-_PARTS = (gui_base, gui_preview, gui_dialogs, gui_cards, gui_wall, gui_win_receive, gui_win_background, gui_win_menu,
+_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_cards, gui_wall, gui_win_receive, gui_win_background, gui_win_menu,
           gui_win_layout, gui_win_keys, gui_win_wall)
 
 
@@ -128,6 +129,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.on_quit = None                        # 真的結束時（main 停掉「只開一個」的伺服器）
         self.tray = None                           # 右下角的小圖示（v0.11.0，Windows；main 放上去）
         self._last_note = None                     # 最近一個通知說的是哪個軟體（點了通知就跳過去，v0.13.0）
+        self.call_me = set()                      # 收更新進度按了「好了再叫我」的：收完一定跳通知（v0.68.0）
         self.recv_done = {}                       # 剛收完的：寫在「待收」的位置，一分鐘後收掉（v0.58.0）
         self.progress_dlgs = []                    # 背景收更新的「看進度」（v0.13.0）
         self._bg_job = None                        # 藏在背景時看收更新紀錄（v0.11.0）

@@ -1,4 +1,4 @@
-// Yeep Hub 網站：讀 apps.json，每個軟體一張卡片（說明、目前版本、下載、版本紀錄）。
+// Yeep Hub 網站：讀 apps.json，首頁一牆封面（一個軟體一張，和桌面版同一組圖），點進去是完整介紹（目前版本、下載、版本紀錄）。
 // 沒有帳號、不收集資料。版本資料存在 localStorage（30 分鐘內不重抓；沒網路時顯示上次讀到的）。
 // 純函式（normalize*、render*、newer…）在 Node 裡測試：tests/site.test.js。
 (function (root) {
@@ -193,31 +193,66 @@
     return age >= -86400000 && age < NEW_APP_DAYS * 86400000;
   }
 
+  // ---- 封面（v0.67.0 桌面版、v0.68.0 網站）：圖是 docs/covers/<id>.svg，兩邊同一份；放名字那一條的顏色在 covers/index.json ----
+  function hex(c) { return /^#[0-9a-fA-F]{6}$/.test(String(c || "")) ? String(c) : ""; }
+
+  function coverOf(app, covers) {
+    var id = /^[a-z0-9-]{2,40}$/.test(String(app.id || "")) ? app.id : "", c = (id && (covers || {})[id]) || null;
+    return { src: c ? "covers/" + id + ".svg" : "", strip: hex(c && c.strip) || hex(app.color) || "#404a63", ink: hex(c && c.ink) || "#ffffff",
+             live: !!(c && c.live) };
+  }
+
+  function coverStyle(app, c) { return "--strip:" + c.strip + ";--ink:" + c.ink + (hex(app.color) ? ";--app:" + app.color : ""); }
+
+  function coverArt(app, c) {                     // 還沒有封面的：自己的圖示放在顏色中間
+    var icon = c.src ? "" : assetUrl(app.icon);
+    return '<span class="art' + (icon ? " plain" : "") + '">' + (c.src ? '<img src="' + esc(c.src) + '" alt="" decoding="async"' + (c.live ? " data-live" : "") +
+      ' onerror="this.remove()">' : icon ? '<img src="' + esc(icon) + '" alt="" onerror="this.remove()">' : "") + "</span>";
+  }
+
+  // 封面上的今天幾號（Daybook）：檔案裡寫的是固定的數字，換成今天
+  function liveSvg(text, day) {
+    return String(text).replace(/(<text\b[^>]*data-live="day"[^>]*>)[^<]*(<\/text>)/g, "$1" + Number(day) + "$2");
+  }
+
+  // 每張封面佔幾欄：大的那一塊旁邊先放，剩下的一排一排，最後一排也剛好排滿（沒有洞）。side：大的旁邊還有幾欄（高兩排）；0＝大的自己一整排
+  function spans(n, cols, side) {
+    function row(k, w) {
+      var out = [];
+      for (var i = 0; i < k; i++) out.push(Math.floor(w / k) + (i < w % k ? 1 : 0));
+      return out;
+    }
+    var out = [], first = Math.min(n, side * 2);
+    if (side && first) {
+      var up = Math.ceil(first / 2);
+      out = first >= side * 2 ? row(side, side).concat(row(side, side)) : row(up, side).concat(first - up ? row(first - up, side) : []);
+    }
+    var rest = n - first;
+    while (rest > 0) {
+      var k = Math.min(cols, rest);
+      if (rest === cols + 1 && cols > 2) k = Math.ceil(rest / 2);        // 不要最後一排只剩孤零零一張
+      out = out.concat(row(k, cols));
+      rest -= k;
+    }
+    return out;
+  }
+
+  function badgeOf(app, info, now) {
+    if (isNewApp(app, now)) return "新加入";
+    return isFresh(info, now) ? "剛更新" : "";
+  }
+
+  function renderCover(app, info, opts) {
+    var c = coverOf(app, opts.covers), badge = badgeOf(app, info, opts.now), w = opts.span || [1, 1, 1];
+    return '<a class="tile cover" id="app-' + esc(app.id) + '" href="#app/' + esc(app.id) + '" style="' + coverStyle(app, c) + ";--c4:" + w[0] + ";--c3:" + w[1] + ";--c2:" + w[2] + '">' +
+      coverArt(app, c) + (badge ? '<span class="flag">' + badge + "</span>" : "") +
+      '<span class="name"><b>' + esc(app.name) + "</b>" + (app.unofficial ? "<i>非官方</i>" : "") + "<small>" + esc(app.plain || app.tagline || "") + "</small></span></a>";
+  }
+
+  // 一個軟體的完整介紹：上面是封面橫幅（名字、下載），下面左邊看它長什麼樣子、這版改了什麼，右邊適不適合、怎麼裝
   function renderCard(app, info, opts) {
     opts = opts || {};
-    var h = [];
-    var color = /^#[0-9a-fA-F]{6}$/.test(app.color || "") ? app.color : "";
-    h.push('<article class="card" id="app-' + esc(app.id) + '"' + (color ? ' style="--app:' + color + '"' : "") + ">");
-    var icon = assetUrl(app.icon);
-    h.push('<div class="card-head">' + (icon ? '<img class="icon" src="' + esc(icon) + '" alt="" loading="lazy">'
-      : '<div class="icon" aria-hidden="true">' + esc(app.name.charAt(0)) + "</div>"));
-    h.push("<div><h2>" + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") +
-      (isNewApp(app, opts.now) ? '<span class="badge new">新加入</span>' : "") + "</h2>");
-    h.push('<p class="note">' + esc(app.plain || app.tagline || "") + "</p></div></div>");
-    var shot = assetUrl(app.screenshot);
-    if (shot) h.push('<img class="shot" src="' + esc(shot) + '"' + shotSrcset(shot, app.screenshot_hd) + ' alt="' +
-      esc(app.name) + ' 的畫面" loading="lazy" onerror="this.remove()">');
-    if (app.description) h.push("<p>" + esc(app.description) + "</p>");
-    if (app.requires) h.push('<p class="warn">需要：' + esc(app.requires) + "</p>");
-    if (info) {
-      h.push('<p class="version">最新版 v' + esc(info.version) + (info.date ? "（" + esc(info.date) + "）" : "") +
-        (isFresh(info, opts.now) ? ' <span class="fresh" title="最近 24 小時發佈的">🆕</span>' : "") + "</p>");
-      var pl = pendingLine(opts.pending, info);
-      if (pl) h.push('<p class="pending ' + esc((opts.pending.ci || {}).state || "none") + '">' + esc(pl) + "</p>");
-    } else {
-      h.push('<p class="note">' + esc(opts.error || "還沒讀到版本資料") + "</p>");
-    }
-    var buttons = [];
+    var c = coverOf(app, opts.covers), h = [], buttons = [], side = [];
     (app.entries || []).forEach(function (e) {
       var url = e.download === "main_zip" ? zipDownload(app).url : safeUrl(e.url);
       if (url) buttons.push({ label: e.label, url: url, note: e.note });
@@ -225,6 +260,9 @@
     if (!(app.entries || []).length && info) buttons = buttons.concat(info.downloads || []);
     if (!(app.entries || []).length && !info && app.published.kind === "tallomi_manifest")
       buttons.push({ label: "前往 Tallomi 網站", url: app.published.website });
+    h.push('<article class="page" id="app-' + esc(app.id) + '" style="' + coverStyle(app, c) + '"><div class="banner">' + coverArt(app, c));
+    h.push('<div class="bar"><div class="who"><h1>' + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") +
+      (isNewApp(app, opts.now) ? '<span class="badge">新加入</span>' : "") + "</h1><p>" + esc(app.plain || app.tagline || "") + "</p></div>");
     if (buttons.length) {
       h.push('<div class="buttons">');
       buttons.forEach(function (b, i) {
@@ -233,22 +271,33 @@
           (url ? "" : ' aria-disabled="true"') + ">" + esc(b.label) + (b.size ? "（" + esc(fmtBytes(b.size)) + "）" : "") + "</a>");
       });
       h.push("</div>");
-      // 首頁只寫第一顆按鈕的說明（v0.52.0）：四顆各一段，卡片變得很長；其他的在軟體自己的頁面
-      (opts.page ? buttons : buttons.slice(0, 1)).forEach(function (b) { if (b.note) h.push('<p class="note">' + esc(b.label) + "：" + esc(b.note) + "</p>"); });
     }
-    if (app.disclaimer) h.push('<p class="warn">' + esc(app.disclaimer) + "</p>");
-    if (opts.page) h.push(renderFit(app) + howToInstall(app));
-    if (info && (info.notes.length || info.history.length)) {
-      // 軟體自己的頁面（v0.34.0）：直接攤開，只放最近三版
-      h.push(opts.page ? "<details open><summary>最近三版改了什麼</summary>" : "<details><summary>這一版改了什麼、版本紀錄</summary>");
-      if (info.notes.length) h.push("<h3>v" + esc(info.version) + "</h3>" + list(info.notes));
-      (opts.page ? info.history.slice(0, 2) : info.history).forEach(function (x) {
-        h.push("<h3>v" + esc(x[0]) + (x[1] ? "（" + esc(x[1]) + "）" : "") + "</h3>" + list(x[2]));
-      });
-      h.push("</details>");
+    h.push('</div></div><div class="cols"><div>');
+    var shot = assetUrl(app.screenshot);
+    if (shot) h.push('<img class="shot" src="' + esc(shot) + '"' + shotSrcset(shot, app.screenshot_hd) + ' alt="' +
+      esc(app.name) + ' 的畫面" onerror="this.remove()">');
+    if (app.description) h.push('<p class="lead">' + esc(app.description) + "</p>");
+    if (info) {
+      h.push('<section class="news"><h2>v' + esc(info.version) + " 改了什麼" + (isFresh(info, opts.now) ? ' <span class="badge fresh" title="最近 24 小時發佈的">剛更新</span>' : "") + "</h2>");
+      if (info.date) h.push('<p class="note">' + esc(info.date) + " 發佈</p>");
+      h.push(info.notes.length ? list(info.notes) : '<p class="note">這一版沒有寫說明</p>');
+      if (info.history.length) h.push("<details><summary>更早的 " + info.history.length + " 版</summary>" + info.history.map(function (x) {
+        return "<h3>v" + esc(x[0]) + (x[1] ? "（" + esc(x[1]) + "）" : "") + "</h3>" + list(x[2]);
+      }).join("") + "</details>");
+      var pl = pendingLine(opts.pending, info);
+      if (pl) h.push('<p class="pending ' + esc((opts.pending.ci || {}).state || "none") + '">' + esc(pl) + "</p>");
+      h.push("</section>");
+    } else {
+      h.push('<p class="note">' + esc(opts.error || "還沒讀到版本資料") + "</p>");
     }
-    if (!opts.page) h.push('<p class="more"><a href="#app/' + esc(app.id) + '">' + esc(app.name) + " 的頁面（可以把網址傳給別人）</a></p>");
-    h.push("</article>");
+    h.push("</div><aside>");
+    if (app.disclaimer) side.push('<p class="warn">' + esc(app.disclaimer) + "</p>");
+    side.push(renderFit(app), howToInstall(app));
+    var notes = buttons.filter(function (b) { return b.note; });
+    if (app.published.kind === "tallomi_manifest") notes = [];                       // 「怎麼裝」已經說了
+    if (notes.length === 1 && buttons.length === 1) side.push("<section><h3>下載之後</h3><p>" + esc(notes[0].note) + "</p></section>");
+    else if (notes.length) side.push('<section><h3>下載的差別</h3><dl>' + notes.map(function (b) { return "<dt>" + esc(b.label) + "</dt><dd>" + esc(b.note) + "</dd>"; }).join("") + "</dl></section>");
+    h.push(side.join("") + "</aside></div></article>");
     return h.join("");
   }
 
@@ -266,44 +315,36 @@
     return '<section class="fit">' + part("適合", f.yes) + part("不適合", f.no) + "</section>";
   }
 
-  /** 第一次來的人（v0.52.0）：一句話說這是什麼、三步、一顆下載。以前「下載 Yeep Hub」在最底下，要捲過七張卡片。
-      手機上不能裝 Yeep Hub：改說哪幾個軟體手機直接能用。 */
+  /** 首頁最大的那一塊：這是什麼、一顆下載（v0.52.0；v0.68.0 起和封面排在一起）。手機上不能裝 Yeep Hub：改說哪幾個軟體手機直接能用。 */
   function renderStart(cfg, opts) {
     var hub = (cfg.apps || []).filter(function (a) { return a.role === "hub"; })[0], st = (cfg.hub || {}).start;
     if (!hub || !st || !st.title) return "";
-    var phone = !!(opts || {}).phone, first = (hub.entries || [])[0] || {}, url = safeUrl(first.url), h = ['<section class="start"><div>'];
-    h.push("<h2>" + esc(st.title) + "</h2>");
-    if (phone) {
-      var by = {};
-      cfg.apps.forEach(function (a) { by[a.id] = a; });
-      h.push("<p>" + esc(st.phone || "") + "</p></div><div class=\"buttons\">");
-      (st.phone_apps || []).forEach(function (id) {
-        if (by[id]) h.push('<a class="btn" href="#app/' + esc(id) + '">' + esc(by[id].name) + "</a>");
-      });
-      h.push("</div></section>");
-      return h.join("");
-    }
-    h.push("<p>" + esc(st.text || "") + "</p><ol>" + (st.steps || []).map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ol></div>");
-    if (url) h.push('<div class="buttons"><a class="btn big" href="' + esc(url) + '" rel="noopener">下載 ' + esc(hub.name) + "</a>" +
-      '<a class="btn secondary" href="#app/' + esc(hub.id) + '">Mac、其他裝法</a></div>');
+    var phone = !!(opts || {}).phone, url = safeUrl(((hub.entries || [])[0] || {}).url), h = ['<section class="tile intro"><div><h2>' + esc(st.title) + "</h2>"], by = {};
+    cfg.apps.forEach(function (a) { by[a.id] = a; });
+    h.push("<p>" + esc((phone ? st.phone : st.text) || "") + "</p></div>");
+    var b = [];
+    if (phone) (st.phone_apps || []).forEach(function (id, i) {
+      if (by[id]) b.push('<a class="btn' + (i ? " secondary" : "") + '" href="#app/' + esc(id) + '">' + esc(by[id].name) + "</a>");
+    });
+    else if (url) b.push('<a class="btn" href="' + esc(url) + '" rel="noopener">下載 ' + esc(hub.name) + "</a>",
+      '<a class="btn secondary" href="#app/' + esc(hub.id) + '">Mac、其他裝法</a>');
+    if (b.length) h.push('<div class="buttons">' + b.join("") + "</div>");
     h.push("</section>");
     return h.join("");
   }
 
-  function isPhone(nav) {
-    return /iPhone|iPod|Android.*Mobile/.test(String((nav || {}).userAgent || ""));
+  /** 封面下面：三步就能開始，旁邊是裝好之後的樣子（電腦才有）。 */
+  function renderHow(cfg, opts) {
+    var hub = (cfg.apps || []).filter(function (a) { return a.role === "hub"; })[0], st = (cfg.hub || {}).start || {};
+    if (!hub || !(st.steps || []).length || (opts || {}).phone) return "";
+    var shot = assetUrl(hub.screenshot);
+    return '<section class="how"><div><h2>三步就能開始</h2><ol>' + st.steps.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ol></div>" +
+      (shot ? '<a href="#app/' + esc(hub.id) + '"><img class="shot" src="' + esc(shot) + '"' + shotSrcset(shot, hub.screenshot_hd) + ' alt="' + esc(hub.name) +
+        ' 的畫面" loading="lazy" onerror="this.remove()"></a>' : "") + "</section>";
   }
 
-  /** 首頁最上面「我想…」（apps.json 的 hub.wants）：新來的人不認得名字，從想做的事找。 */
-  function renderWants(cfg) {
-    var by = {};
-    (cfg.apps || []).forEach(function (a) { by[a.id] = a; });
-    var items = ((cfg.hub || {}).wants || []).filter(function (w) { return w && w.text && by[w.app]; });
-    if (!items.length) return "";
-    return '<section class="wants"><h2>我想…</h2><div>' + items.map(function (w) {
-      var a = by[w.app], color = /^#[0-9a-fA-F]{6}$/.test(a.color || "") ? a.color : "";
-      return '<a href="#app/' + esc(a.id) + '"' + (color ? ' style="--app:' + color + '"' : "") + "><b>" + esc(w.text) + "</b><span>" + esc(a.name) + "</span></a>";
-    }).join("") + "</div></section>";
+  function isPhone(nav) {
+    return /iPhone|iPod|Android.*Mobile/.test(String((nav || {}).userAgent || ""));
   }
 
   function howToInstall(app) {
@@ -324,22 +365,27 @@
     return h.join("");
   }
 
+  var view = {};                 // 這次畫什麼：搜尋的字、分類、封面索引、是不是手機（start 每次畫之前填好）
+
+  /** 整個 #apps 的內容：id 是空的＝首頁，不然是那個軟體的頁面。 */
   function renderPage(cfg, id, infoOf, opts) {
-    opts = opts || {};
+    opts = Object.assign({}, view, opts);
+    if (!id) return renderAll(cfg, infoOf, opts);
     var app = (cfg.apps || []).filter(function (a) { return a.id === id; })[0];
     var back = '<p class="back"><a href="#">← 全部軟體</a>　<button type="button" class="link" data-copy-url>複製這頁的網址</button>' +
       '　<button type="button" class="link" data-share-url hidden>分享…</button></p>';
     if (!app) return back + '<p class="note">找不到這個軟體（網址可能打錯了）。</p>';
-    return back + renderCard(app, infoOf(app), { page: true, now: opts.now,
+    return back + renderCard(app, infoOf(app), { now: opts.now, covers: opts.covers,
       error: typeof opts.error === "function" ? opts.error(app) : opts.error,
       pending: opts.pendingOf ? opts.pendingOf(app) : null });
   }
 
   // ---- 分組、搜尋（軟體越來越多時用） ----
-  function matches(app, q) {
+  function matches(app, q, cfg) {                 // 也找「想做的事」（apps.json 的 hub.wants）：不認得名字的人打「記帳」「蝕刻」也找得到
     q = String(q || "").trim().toLowerCase();
     if (!q) return true;
-    return [app.name, app.id, app.plain, app.tagline, app.description].join(" ").toLowerCase().indexOf(q) >= 0;
+    var wants = (((cfg || {}).hub || {}).wants || []).filter(function (w) { return w && w.app === app.id; }).map(function (w) { return w.text; });
+    return [app.name, app.id, app.plain, app.tagline, app.description].concat(wants).join(" ").toLowerCase().indexOf(q) >= 0;
   }
 
   function groupsOf(cfg) {
@@ -354,23 +400,21 @@
     return out.filter(function (g) { return g.apps.length; });
   }
 
+  /** 首頁：最大的那一塊（這是什麼、下載）＋每個軟體一張封面。搜尋、選分類時：每張一樣大，不放介紹。 */
   function renderAll(cfg, infoOf, opts) {
     opts = opts || {};
-    var h = [], shown = 0;
-    groupsOf(cfg).forEach(function (g) {
-      if (opts.group && opts.group !== g.id) return;
-      var apps = g.apps.filter(function (a) { return matches(a, opts.query); });
-      if (!apps.length) return;
-      shown += apps.length;
-      h.push('<section class="group"><h2 class="group-title">' + esc(g.label) + '<span class="count">' + apps.length +
-        "</span></h2><div class=\"grid\">");
-      apps.forEach(function (a) {
-        h.push(renderCard(a, infoOf(a), { error: opts.error && opts.error(a), pending: opts.pendingOf && opts.pendingOf(a) }));
-      });
-      h.push("</div></section>");
+    var known = {}, picked = !!(String(opts.query || "").trim() || opts.group);
+    groupsOf(cfg).forEach(function (g) { g.apps.forEach(function (a) { known[a.id] = g.id; }); });
+    var first = opts.phone ? ((cfg.hub || {}).start || {}).phone_apps || [] : [];
+    var apps = (cfg.apps || []).filter(function (a) {
+      return a.role !== "hub" && (!opts.group || known[a.id] === opts.group) && matches(a, opts.query, cfg);
     });
-    if (!shown) h.push('<p class="empty">沒有符合的軟體</p>');
-    return h.join("");
+    apps = apps.filter(function (a) { return first.indexOf(a.id) >= 0; }).concat(apps.filter(function (a) { return first.indexOf(a.id) < 0; }));   // 手機上：手機能用的先
+    if (!apps.length) return '<p class="empty">找不到。換個字試試，例如想做的事：「記帳」「量測」「照片」</p>';
+    var s4 = spans(apps.length, 4, 2), s3 = spans(apps.length, 3, 1), s2 = spans(apps.length, 2, 0);
+    return '<div class="wall' + (picked ? " picked" : "") + '">' + (picked ? "" : renderStart(cfg, opts)) + apps.map(function (a, i) {
+      return renderCover(a, infoOf(a), { covers: opts.covers, now: opts.now, span: [s4[i], s3[i], s2[i]] });
+    }).join("") + "</div>" + (picked ? "" : renderHow(cfg, opts));
   }
 
   function list(items) {
@@ -500,6 +544,22 @@
     });
   }
 
+  // 封面上的今天幾號：讀一次那個小檔、換掉數字
+  var liveText = {};
+  function liveCovers(box) {
+    var imgs = box.querySelectorAll ? box.querySelectorAll("img[data-live]") : [];
+    Array.prototype.forEach.call(imgs, function (img) {
+      var src = img.getAttribute("src");
+      if (!/^covers\/[a-z0-9-]+\.svg$/.test(src)) return;
+      (liveText[src] ? Promise.resolve(liveText[src]) : getText(src)).then(function (text) {
+        if (!text) return;
+        liveText[src] = text;
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(liveSvg(text, new Date().getDate()));
+      }).catch(function () { /* 沒網路就留著檔案裡的數字 */ });
+    });
+  }
+
+  var MANY = 12;
   function start(force) {
     var doc = root.document;
     var appsBox = doc.getElementById("apps"), status = doc.getElementById("status");
@@ -510,11 +570,11 @@
     }
     status.textContent = "讀取中…";
     var state = root._yeepState || (root._yeepState = { query: "", group: "" });
-    return Promise.all([getJson("apps.json"), getJson("shots/sizes.json").catch(function () { return {}; })]).then(function (got) {
-      var cfg = got[0], sizes = got[1] || {};
+    return Promise.all([getJson("apps.json"), getJson("shots/sizes.json").catch(function () { return {}; }),
+      getJson("covers/index.json").catch(function () { return {}; })]).then(function (got) {
+      var cfg = got[0], sizes = got[1] || {}, covers = got[2] || {}, phone = isPhone(root.navigator);
       cfg.apps.forEach(function (a) { if (Array.isArray(sizes[a.id])) a.screenshot_hd = sizes[a.id]; });
       doc.getElementById("hub-name").textContent = cfg.hub.name;
-      doc.getElementById("tagline").textContent = cfg.hub.tagline || "";
       doc.title = cfg.hub.name;
       var cache = loadCache(), now = Date.now(), meta = { offline: false, oldest: 0, failed: [] };
       var apps = cfg.apps, loading = true;
@@ -527,30 +587,30 @@
         var infoOf = function (a) { return cache[a.id] && cache[a.id].info; };
         var pendingOf = function (a) { return cache[a.id] && cache[a.id].pending; };
         var chips = doc.getElementById("chips");
-        if (one) {                                   // 一個軟體的頁面
-          appsBox.innerHTML = renderPage(cfg, one, infoOf, { error: errorText, pendingOf: pendingOf });
-          if (chips) chips.innerHTML = "";
-          var it = cfg.apps.filter(function (a) { return a.id === one; })[0];
-          doc.title = (it ? it.name + "・" : "") + cfg.hub.name;
-          var sh = appsBox.querySelector ? appsBox.querySelector("[data-share-url]") : null;
-          if (sh && root.navigator && root.navigator.share) sh.hidden = false;      // 手機才有分享選單
-          return;
-        }
-        doc.title = cfg.hub.name;
-        appsBox.innerHTML = (state.query || state.group ? "" : renderStart(cfg, { phone: isPhone(root.navigator) }) + renderWants(cfg)) + renderAll(cfg, infoOf,
-          { query: state.query, group: state.group, error: errorText, pendingOf: pendingOf });
+        var some = one ? [] : apps.filter(function (a) { return a.role !== "hub"; });
+        var gs = some.length > MANY ? [{ id: "", label: "全部", apps: some }].concat(groupsOf({ hub: cfg.hub, apps: some })) : [];   // 分類：軟體多了才需要（和桌面版一樣）
+        view = { query: state.query, group: state.group, covers: covers, phone: phone };          // 首頁或一個軟體的頁面都走 renderPage
+        appsBox.innerHTML = renderPage(cfg, one, infoOf, { error: errorText, pendingOf: pendingOf });
+        liveCovers(appsBox);
         if (chips) {
-          var gs = [{ id: "", label: "全部", apps: apps }].concat(groupsOf(cfg));
           chips.innerHTML = gs.map(function (g) {
             return '<button type="button" class="chip" data-group="' + esc(g.id) + '" aria-pressed="' +
               (state.group === g.id) + '">' + esc(g.label) + " " + g.apps.length + "</button>";
           }).join("");
         }
+        var it = apps.filter(function (a) { return a.id === one; })[0];
+        doc.title = (it ? it.name + "・" : "") + cfg.hub.name;
+        var sh = appsBox.querySelector ? appsBox.querySelector("[data-share-url]") : null;
+        if (sh && root.navigator && root.navigator.share) sh.hidden = false;      // 手機才有分享選單
       }
       var search = doc.getElementById("search"), chipBox = doc.getElementById("chips");
       if (search && !search._bound) {
         search._bound = true;
-        search.addEventListener("input", function () { state.query = search.value; draw(); });
+        search.addEventListener("input", function () {
+          state.query = search.value;
+          if (appFromHash(root.location && root.location.hash)) root.location.hash = "";      // 在某個軟體的頁面上打字：回首頁找
+          else draw();
+        });
       }
       if (chipBox && !chipBox._bound) {
         chipBox._bound = true;
@@ -615,7 +675,8 @@
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
               startConnect: startConnect, UPDATE_EXAMPLE: UPDATE_EXAMPLE, shotSrcset: shotSrcset, pendingSource: pendingSource,
-              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall, renderWants: renderWants, renderStart: renderStart, isPhone: isPhone, renderFit: renderFit };
+              pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall, renderStart: renderStart, renderHow: renderHow, isPhone: isPhone, renderFit: renderFit,
+              coverOf: coverOf, liveSvg: liveSvg, spans: spans, renderCover: renderCover };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

@@ -3,7 +3,7 @@
 一個地方打開、更新 Yeep 的所有軟體（Tallomi、Magic Tool、LowTempAnalysis、Magpie、Daybook、Inspectr、Notebook Launcher）。
 兩個部分：
 - **桌面版**（`YeepHub.pyw`，tkinter，Windows 可以釘選到工作列，Mac 也能跑）：打開軟體、各自更新、一鍵還原；擁有者電腦上另外能收更新。
-- **網站**（`docs/`，GitHub Pages，免費）：每個軟體一張卡片、版本紀錄、下載；手機也能看。
+- **網站**（`docs/`，GitHub Pages，免費）：首頁一牆封面，每個軟體一頁（介紹、下載、版本紀錄）；手機也能看。
 介面和訊息一律**繁體中文**。名字「Yeep Hub」只寫在 `docs/apps.json` 的 `hub.name`，改名只改那裡。
 
 ## 共用的固定規則（所有 Yeep 的軟體都一樣）
@@ -76,7 +76,7 @@
 
 ## Yeep Hub 自己的規則：30 條原則
 
-**完整的 107 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
+**完整的 109 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
 括號裡是那邊的編號。這裡只留「違反了會出事」的；新規則寫進 `docs/rules.md`（接著編號），夠重要才加到這裡，**這裡不超過 30 條**（v0.40.0 起，測試會數）。
 
 ### 更新、還原、連網
@@ -105,7 +105,7 @@
 15. tkinter：`after` 排的工作關掉時要取消（一次性的用 `self._later`）；類別不用 `self._w`；小視窗用 `_Dialog`、不用 `ScrollFrame`；會長很高的 Frame 用 `tall_bg()`。（13、33、64、70）
 16. 背景執行緒一直丟給畫面的東西要併在一起畫；跟著寬度重算的工作走 `defer`；動畫先問 `motion_ok()`。
     重排、整批重畫包在 `with self.still():`；只差幾個字的改字（`Card.patch`），不要整張重做。（46、57、65、101）
-17. 首頁是封面牆（第 105～107 條）：點封面＝打開，要處理的事都在右邊，沒有按鈕的那一格寫為什麼。每張卡片只有一顆實心按鈕，就是「開啟」（還沒裝時是「安裝」）；灰掉的按鈕一定給原因（`Btn.off(原因)`）。
+17. 首頁是封面牆（第 105～107 條），小視窗先講一個重點、細節收起來（第 108 條）：點封面＝打開，要處理的事都在右邊，沒有按鈕的那一格寫為什麼。每張卡片只有一顆實心按鈕，就是「開啟」（還沒裝時是「安裝」）；灰掉的按鈕一定給原因（`Btn.off(原因)`）。
     畫面元件用 `Btn`／`Para`／`Pill`／`RoundFrame`／`Check`，圖示加在 `paint.py`，不用系統原生的勾選框、不用字型符號當圖示。（57、89、105）
 18. 指令面板、右下角選單、鍵盤、第一次使用的引導，裡面的動作**只能是畫面上本來就有的按鈕**（一樣跳確認、擁有者才有的照舊只有擁有者有）。（20、49、78、80）
 19. 展示模式：新的擁有者按鈕、會露出路徑或金額的畫面，一律看 `show_owner`／`display_folder`。（73）
@@ -131,7 +131,7 @@
 
 ### 網站
 
-27. 網站沒有帳號、不收集任何資料；從 GitHub 讀到的文字先跳脫、連結只接受 https；新頁面加進 `sw.js` 的 SHELL，改了就把 CACHE 往上加。Tallomi 待收的版本不顯示。（8、37、62）
+27. 網站首頁也是封面牆，圖和桌面版同一組：封面改了跑 `python tools/cover_preview.py --index`（第 109 條）。網站沒有帳號、不收集任何資料；從 GitHub 讀到的文字先跳脫、連結只接受 https；新頁面加進 `sw.js` 的 SHELL，改了就把 CACHE 往上加。Tallomi 待收的版本不顯示。（8、37、62）
 
 ### 測試、隱私
 
@@ -143,8 +143,8 @@
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
-- **畫面拆成六個檔**（v0.33.0、v0.67.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）← `gui_preview.py`（換樣子的預覽圖）←
-  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_cards.py`（Card）← `gui_wall.py`（封面牆 Wall、右邊那一塊 Side）← `gui.py`（HubWindow、Palette、selftest、main）。
+- **畫面拆成七個檔**（v0.33.0、v0.67.0、v0.68.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）← `gui_preview.py`（換樣子的預覽圖）←
+  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_progress.py`（收更新進度）← `gui_cards.py`（Card）← `gui_wall.py`（封面牆 Wall、右邊那一塊 Side）← `gui.py`（HubWindow、Palette、selftest、main）。
   **只能往左 import**（`tests/test_gui_split.py` 檢查）；小視窗、卡片要用主視窗的東西一律走 `win`／`self.win`。
   對外照舊 `from yeephub import gui`：gui.py 用 `import *` 把名字全部帶進來（每個檔的 `__all__` 要列出新加的最上層名字，底線開頭的也要），
   `patch.object(gui, "名字")` 會同步到各個檔（gui.py 最下面的 `_Facade`）。新的小視窗放 gui_dialogs、新的小元件放 gui_base；

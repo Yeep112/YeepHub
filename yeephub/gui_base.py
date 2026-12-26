@@ -74,6 +74,7 @@ __all__ = [
     "Para",
     "Pill",
     "RoundFrame",
+    "ThinBar",
     "Check",
     "center_on",
     "hide_from_capture",
@@ -475,6 +476,7 @@ class Fonts:
     def __init__(self, root):
         fam = pick_family(root)
         self.family = fam
+        self.big = tkfont.Font(root, family=fam, size=34, weight="bold")        # 小視窗最上面的大數字（v0.68.0）
         self.h1 = tkfont.Font(root, family=fam, size=18, weight="bold")
         self.h2 = tkfont.Font(root, family=fam, size=12, weight="bold")
         self.h3 = tkfont.Font(root, family=fam, size=11, weight="bold")
@@ -837,6 +839,31 @@ class Para(tk.Label):
         return super().cget(key)
 
     __getitem__ = cget
+
+
+class ThinBar(tk.Label):
+    """細細一條進度，兩頭圓的。"""
+
+    def __init__(self, master, win, color, track, bg):
+        super().__init__(master, bg=bg, bd=0, padx=0, pady=0, highlightthickness=0, anchor="w")
+        self.win, self.color, self.track, self.under, self.pct, self.room = win, color, track, bg, 0, 0
+        self.wrap = False
+        self.bind("<Configure>", self._on_size)
+
+    def _on_size(self, e):
+        if e.width != self.room and e.width > 8:
+            self.room = e.width
+            self.draw()
+
+    def set(self, pct):
+        if round(pct) != round(self.pct):
+            self.pct = pct
+            self.draw()
+
+    def draw(self):
+        w, h = (self.room or px(self.win, 120)), px(self.win, 8)
+        self.image = painter(self.win).rounded(w, h, h // 2, self.track, self.under, progress=(max(0.02, min(1.0, self.pct / 100)), self.color))
+        self.configure(image=self.image)
 
 
 class RoundFrame(tk.Frame):

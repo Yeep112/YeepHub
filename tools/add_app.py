@@ -25,7 +25,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from yeephub import config, covers, fsutil, localapps  # noqa: E402
-from tools import privacy_rule  # noqa: E402
+from tools import cover_preview, privacy_rule  # noqa: E402
 
 REPO_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*$")
 ASKS = re.compile(r"\binput\s*\(|Read-Host|set\s+/p\b", re.I)        # 收更新會問問題的寫法（docs/rules.md 第 51 條）
@@ -277,6 +277,7 @@ def main(argv=None, root=ROOT, out=print, fetcher=fetch):
                 os.makedirs(os.path.dirname(os.path.join(root, *rel.split("/"))), exist_ok=True)
                 with open(os.path.join(root, *rel.split("/")), "w", encoding="utf-8", newline="\n") as f:
                     f.write(text)
+            cover_preview.write_index(os.path.join(root, "docs", "covers"))          # 網站的封面索引跟著加
         out(("寫好了：" if a.write else "會改（加 --write 才真的寫）：") + "、".join(list(files) + ([f"docs/icons/{app['id']}.png"] if icon else [])))
         out("還要做：")
         for t in todo:

@@ -9,7 +9,7 @@
 <rect x="80" y="28" width="206" height="330" rx="14" fill="#ffffff"/>
 <path d="M94 28H272A14 14 0 0 1 286 42V68H80V42A14 14 0 0 1 94 28Z" fill="#ffd3da"/>
 <circle cx="124" cy="48" r="7" fill="#d23c57"/><circle cx="242" cy="48" r="7" fill="#d23c57"/>
-<text data-live="day" x="183" y="180" font-size="116" font-weight="900" text-anchor="middle" fill="#d23c57">26</text>
+<text data-live="day" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" x="183" y="180" font-size="116" font-weight="900" text-anchor="middle" fill="#d23c57">26</text>
 </g>
 </svg>
 </svg>

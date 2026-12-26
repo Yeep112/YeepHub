@@ -72,7 +72,10 @@ def fmt_range(lo, hi):
     if lo is None:
         return "無法估計"
     a, b = fmt_seconds(lo), fmt_seconds(hi)
-    return a if a == b else f"約 {a} ～ {b}"
+    for unit in (" 分鐘", " 秒"):                          # 單位一樣只寫一次：約 5～11 分鐘
+        if a != b and a.endswith(unit) and b.endswith(unit):
+            a = a[:-len(unit)]
+    return a if a == b else f"約 {a}～{b}"
 
 
 def fmt_bytes(n):

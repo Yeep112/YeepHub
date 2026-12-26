@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（107 條，照主題分節）
+# Yeep Hub 的規則：完整版（109 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -73,7 +73,7 @@
     `ui.auto_update`（預設關；`Hub.auto_update_on`、`HubWindow.auto_update`／`toggle_auto_update`，「⋯」和設定視窗都有）：`tell_news` 裡 update 的那幾個走 `auto_update`，和按「更新」同一條路
     （`preflight` → 沒開著 `hub.update`；開著 `stage`＋`set_install_on_close`＋`start_close_watch`；看不出來 `stage`，下次從 Yeep Hub 打開時裝）；**不會替你關掉軟體**、開發資料夾和正在忙的不動、失敗就跳「點這裡再試一次」。
     間隔 `ui.quick_every`（`QUICK_CHOICES` 60／120／300 秒，看不懂的用 120）、`quick_interval(battery)`：用電池 2 倍、至少 `QUICK_BATTERY_MIN_S`（300）；`power.on_battery()`（ctypes `GetSystemPowerStatus`，Windows 以外 None＝當作插著電）每次排下一輪時看一次。
-    「⋯」裡只有說明、按不了的一行寫成 `(文字, None)`（`_fill_menu` 灰掉）。網站：`isFresh(info, now)`（Release 用 `released_at` 的時間算 24 小時；只有日期的算今天、昨天），`renderCard` 加 `🆕`；`sw.js` CACHE 往上加。
+    「⋯」裡只有說明、按不了的一行寫成 `(文字, None)`（`_fill_menu` 灰掉）。網站：`isFresh(info, now)`（Release 用 `released_at` 的時間算 24 小時；只有日期的算今天、昨天），封面和軟體的頁面寫「剛更新」（v0.68.0 以前是 `🆕`）；`sw.js` CACHE 往上加。
 83. **從哪裡打開**（v0.41.0，使用者 2026-12-23 截圖：Inspectr、Notebook Launcher「打不開：找不到啟動檔」）：launcher 的開發資料夾只有原始碼，exe 是發佈時才打包的。
     `Hub.folder()`：幾個「裝了」的位置裡有啟動檔的優先；`Hub.launch_folder()`：卡片的資料夾沒有啟動檔時找 Yeep Hub 上次裝的位置和 `default_dirs`；
     `Hub.open_note()`／`view` 的 `can_open`、`open_note`：打不開就先灰掉「開啟」、寫原因，並給「安裝到…」（`Card` 的 `need_copy`）。**不要用 Yeep Hub 自己的 Python 去跑原始碼**（那個環境不一定有 plottr／Jupyter）。
@@ -281,7 +281,7 @@
     自動更新後 `Hub.note_auto_updated`（state `auto_updated`）→ `HubWindow.tell_auto_updated`（`show_window` 之後、或視窗開著時裝好就說；每版一次）。
     體檢 `HealthDialog.AUTO_FIX`／`fix_all`：只放「不用使用者決定、做了沒壞處」的（housekeep、errorlog），其他照舊一項一項。
     設定 `SettingsDialog.query`／`apply_query`（看每一列裡所有的字，新加的區塊不用另外處理）。
-    網站每軟體一頁：`appFromHash`（`#app/<id>`，id 只收英數、底線、減號）、`renderPage`、`howToInstall`；`renderCard(opts.page)` 只放最近三版；
+    網站每軟體一頁：`appFromHash`（`#app/<id>`，id 只收英數、底線、減號）、`renderPage`、`howToInstall`（v0.68.0 起這一頁才有版本紀錄，首頁只有封面）；
     `hashchange` 只綁一次、叫 `root._yeepDraw`。沒有新的 html 檔，所以 sw.js 的 SHELL 不用加，只把 CACHE 往上加。
 
 80. **v0.35.0**：設定分頁 `SettingsDialog.TABS`（照每一列的字裡有沒有那幾個詞歸類；新設定的標題、說明寫到那些詞就會自己進對的分頁，都沒有的只在「全部」；有打字時不管分頁）。
@@ -315,7 +315,7 @@
     - 第一次打開先問主要用在哪（`ui.use_for`＝`life`／`lab`／空的）：那一組排前面、另一組先收起來。
     - 釘在「常用」的不再出現在「今天」。大磚（`ui.big_tiles`）的數據走 `view()["data"]`，所以展示模式、關掉即時數據時自動沒有；新的顯示數據的地方也要走這條。
     - 提醒那一條（`set_notice`）一次只有一個：`check_outdated`（重新打開）不蓋掉別的。收更新還在跑時不叫人重開（檔案可能會換回去）。
-    - 網站最上面是 `hub.start`（這是什麼、三步、下載）；手機上不給 Windows 的下載。Magpie 不放「我想…」（v0.45.0 決定的）。
+    - 網站最大的那一塊是 `hub.start`（這是什麼、下載），三步在封面下面；手機上不給 Windows 的下載。`hub.wants`（想做的事）v0.68.0 起不排成一排按鈕，改成搜尋認得（第 109 條）；Magpie 不寫在裡面（v0.45.0 決定的）。
 92. **白話的一句、打開中、問一次自動更新、先畫看得到的**（v0.53.0）：
     - 卡片上的那一句走 `localapps.one_line(app)`：有 `plain` 就用它，沒有才用 `tagline`。`plain` 不放專有名詞（`test_yeep_json.py` 會擋）；各軟體的 `yeep.json` 想自己寫就加 `plain`，寫了以它為準（同第 1 條的共用欄位）。
     - 「打開中…」是 `card.opening`，叫起來之後固定 `OPENING_MS` 就放開，不輪詢、不去找對方的視窗。這段時間從哪裡再打開都只說一聲（`open_app` 開頭擋）。
@@ -342,6 +342,15 @@
     1～60 個軟體 × 8 種大小 × 4 種縮放都要成立（`tests/test_wallplan.py`）。搜尋、篩選時改成一樣大的格子（打字時不會忽大忽小）。超過 12 個軟體才多一排分類。
     視窗變寬、變窄時先決定右邊那一塊在不在（`place_side`），封面只排一次。畫在 Canvas 上的字 layoutcheck 看不到，由 `wallcheck.py` 量（名字被截短、超出封面、按鈕蓋到標題都會抓到）。
     測試的示範資料預設是卡片首頁（`demo.make(home="cards")`），測封面牆寫 `home="wall"`；`YEEPHUB_DEMO_HOME=wall` 可以把全部測試用封面牆跑一遍，只看有沒有當掉（量卡片位置的本來就會不過）。
+    窄的視窗：從封面打開的詳細看完回封面、從「N 個更新」打開的回那一塊；開始找東西就讓封面出來（v0.67.0 第二次推）。
+108. **小視窗先講一個重點，細節收起來**（v0.68.0，使用者 2026-12-26 選的）：
+    - `_Dialog.hero(數字, 一句話)`：最上面一個大數字＋一句話（「1 件事要你看，其他都好」「4 個要收，約 20～44 分鐘」），沒有數字就一句大字。視窗叫什麼在標題列，裡面不重複寫。下面的說明最多兩行。
+    - `_Dialog.fold(列, 字, 名字)`：正常的、紀錄、進階的工具收在裡面，點整列（或 Tab 過來按 Enter）打開；重新整理後打開的還是打開。裡面的東西照樣先做好，只是不畫。
+      要使用者處理的、會動到東西的按鈕不能收起來。
+    - 收更新進度是 `gui_progress.py` 的 `ReceiveProgress`（封面、「4 分鐘後好」、在做什麼、第幾步），一大串紀錄在「看細節」。還要多久只用這台電腦的紀錄或雲端的時間估（`countdown`），沒有就寫「正在收」，不亂猜。
+      「縮到背景，好了再叫我」記在 `win.call_me`：收完一定跳通知，就算 Yeep Hub 開著。
+    - 體檢裡「沒壞，但有空做一下比較好」的（例如還沒有搬家檔）放「有空的時候」，不算進「幾件事要你看」，才不會和首頁說的不一樣。
+    - 新的小視窗照這個做；字有沒有被切掉用 `layoutcheck.audit(dlg.top)` 量（`tests/test_small_windows.py` 的 `fits`），開著、收著、寬的、窄的都要量。
 
 ### Windows、工作列、背景執行、設定
 
@@ -441,9 +450,17 @@
 
 ### 網站
 
-8. **網站**：沒有帳號、不收集任何資料；所有從 GitHub 讀到的文字都先跳脫（`esc`），連結只接受 https；圖只接受 https 或網站自己的 `icons/`、`shots/` 簡單路徑（`assetUrl`）。
+8. **網站**：沒有帳號、不收集任何資料；所有從 GitHub 讀到的文字都先跳脫（`esc`），連結只接受 https；圖只接受 https 或網站自己的 `icons/`、`shots/` 簡單路徑（`assetUrl`），封面只接受 `covers/<id>.svg`（`coverOf`：id 只收小寫英數和減號、顏色只收 #rrggbb）。
 37. **網站的「接上 Yeep Hub」頁**（`docs/connect.html`、`app.js` 的 `yeepJsonExample`／`renderConnect`）：範例要跟 Python 的 `localapps.example` 一樣
     （`tests/site.test.js` 拿 repo 的 yeep.json 比對）；新增頁面要加進 `sw.js` 的 SHELL 並把 CACHE 版本往上加。
+109. **網站首頁也是封面牆**（v0.68.0）：和桌面版同一組圖（`docs/covers/`），放名字那一條的顏色、字的顏色在 `docs/covers/index.json`。
+    - 封面檔改過、或加了新的：跑 `python tools/cover_preview.py --index`（`tools/add_app.py --write` 會自己跑；`tests/test_covers.py` 會擋忘記的）。索引裡沒有的軟體用自己的圖示放在顏色中間，不會空一塊。
+    - 首頁只有：介紹那一塊（`renderStart`：一句大字、一顆下載）、每個軟體一張封面（名字、一句白話、「剛更新／新加入」）、三步（`renderHow`，手機沒有）。版本、下載、說明、紀錄全部在軟體自己的頁面。
+    - 排法是 `spans(幾張, 幾欄, 大的旁邊幾欄)` 算每張佔幾欄，**1～60 個軟體都剛好排滿沒有洞**；CSS 只照 `--c4`／`--c3`／`--c2` 放。搜尋、選分類時改成一樣大。超過 12 個才有分類那一排（和桌面版一樣）。
+    - 搜尋認得想做的事（`hub.wants`）：打「記帳」「蝕刻」找得到，不用先知道名字。
+    - 會變的字（Daybook 的今天幾號）：`liveCovers` 讀那個小檔換數字；沒網路就留著檔案裡的。`sw.js` 照索引把封面全部先存，離線也看得到整面牆。
+    - 圓角各自切（圖切上面兩個角、名字切下面兩個角）：整塊鋪底色再切，角落會露出一條別的顏色。
+    - `tests/site_shots.js`（雲端）：手機、平板、電腦、深色、47 個軟體都量有沒有洞、有沒有超出、圖會不會被擠扁。
 
 ### 測試、隱私
 

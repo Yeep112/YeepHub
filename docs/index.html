@@ -10,25 +10,17 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="hero">
-  <div class="top">
-    <img src="icon-180.png" alt="" class="logo" width="44" height="44">
-    <div>
-      <h1 id="hub-name">Yeep Hub</h1>
-      <p id="tagline"></p>
-    </div>
-  </div>
+<header class="top">
+  <a class="brand" href="#" aria-label="回到全部軟體"><img src="icon-180.png" alt="" width="40" height="40"><span id="hub-name">Yeep Hub</span></a>
   <label class="search"><span class="visually-hidden">搜尋軟體</span>
-    <input id="search" type="search" placeholder="搜尋軟體…" autocomplete="off"></label>
+    <input id="search" type="search" placeholder="找軟體，或打想做的事" autocomplete="off"></label>
 </header>
 <nav id="chips" class="chips" aria-label="分類"></nav>
-<p id="status" class="status" role="status"></p>
 <main id="apps" aria-live="polite"></main>
 <footer class="muted">
+  <p><span id="status" role="status"></span> <button type="button" id="reload" class="link">重新讀取最新版本</button></p>
   <p>每個軟體的程式碼都在 GitHub（帳號 Yeep112）。這個網站不需要帳號、不收集任何資料。</p>
-  <p><a href="try.html">給第一次用的人：試兩週（可以把這頁傳給同學）</a></p>
-  <p><a href="connect.html">讓你的軟體接上 Yeep Hub（yeep.json、即時數據、外掛）</a></p>
-  <p><button type="button" id="reload" class="link">重新讀取最新版本</button></p>
+  <p class="links"><a href="try.html">給第一次用的人：試兩週（可以把這頁傳給同學）</a><a href="connect.html">讓你的軟體接上 Yeep Hub</a></p>
 </footer>
 <script src="app.js"></script>
 <script>

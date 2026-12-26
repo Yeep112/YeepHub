@@ -482,7 +482,9 @@ class ReceiveMixin:
                     card.say(f"v{pend.get('version')} 沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
                              + ("　（按「看紀錄」看最後幾行）" if why else "")
                              + ("　（收更新視窗還開著，看完可以關掉）" if window else ""), error=True)
-                if self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
+                asked = card.app["id"] in self.call_me      # 進度視窗按了「好了再叫我」（v0.68.0）
+                self.call_me.discard(card.app["id"])
+                if asked or self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
                     self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
                                 + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),
                                 app=card.app["id"], open_log=not ok)

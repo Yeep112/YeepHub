@@ -82,6 +82,7 @@ class AddAppTest(unittest.TestCase):
                 self.assertEqual(add_app.main([folder, "--write"], root=root, out=said.append), 0)
                 got = read(root, "docs", "covers", "newtool.svg")
                 covers.parse(got)
+                self.assertIn("newtool", json.loads(read(root, "docs", "covers", "index.json")))      # 網站的索引跟著加
                 if want == own:
                     self.assertEqual(got, own)
                     self.assertFalse(any("自動圖樣" in s for s in said))

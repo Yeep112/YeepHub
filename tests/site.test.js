@@ -6,6 +6,7 @@ const path = require("node:path");
 const S = require("../docs/app.js");
 
 const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "docs", "apps.json"), "utf8"));
+const covers = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "docs", "covers", "index.json"), "utf8"));
 const app = (id) => cfg.apps.find((a) => a.id === id);
 
 test("escape everything that comes from GitHub", () => {
@@ -93,8 +94,8 @@ test("icons and screenshots: only simple relative paths", () => {
   assert.strictEqual(S.assetUrl("../secret.png"), "");
   assert.strictEqual(S.assetUrl("icons/a.png\" onerror=x"), "");
   assert.strictEqual(S.assetUrl("javascript:alert(1)"), "");
-  const html = S.renderCard(app("magpie"), null);
-  assert.ok(html.includes('src="icons/magpie.png"'));
+  assert.ok(S.renderCover(app("magpie"), null, {}).includes('src="icons/magpie.png"'));                  // 還沒有封面：自己的圖示
+  assert.ok(S.renderCover(app("magpie"), null, { covers }).includes('src="covers/magpie.svg"'));
 });
 
 test("groups and search, also with many apps", () => {
@@ -108,11 +109,11 @@ test("groups and search, also with many apps", () => {
   assert.strictEqual(groups.reduce((n, g) => n + g.apps.length, 0), many.apps.length, "every app is in one group");
   assert.strictEqual(groups[groups.length - 1].label, "其他", "unknown groups go last");
   const all = S.renderAll(many, () => null, {});
-  assert.strictEqual((all.match(/<article/g) || []).length, many.apps.length);
+  assert.strictEqual((all.match(/class="tile cover"/g) || []).length, many.apps.length - 1);             // Yeep Hub 自己是最大的那一塊
   const one = S.renderAll(many, () => null, { query: "magpie" });
   assert.ok(one.includes("app-magpie"));
   assert.ok(!one.includes("app-magictool"));
-  assert.ok(S.renderAll(many, () => null, { query: "zzz找不到" }).includes("沒有符合的軟體"));
+  assert.ok(S.renderAll(many, () => null, { query: "zzz找不到" }).includes("找不到"));
   const lab = S.renderAll(many, () => null, { group: "lab" });
   assert.ok(!lab.includes("app-dummy0"));
   assert.ok(lab.includes("app-dummy1"));
@@ -192,7 +193,7 @@ test("pending versions show on the card (not Tallomi), from public GitHub data",
   assert.ok(html.includes("下一版準備中：v0.16.0&lt;b&gt;"));
 });
 
-test("🆕 for versions published in the last 24 hours (v0.22.0)", () => {
+test("「剛更新」 for versions published in the last 24 hours (v0.22.0)", () => {
   const now = Date.parse("2026-12-16T12:00:00Z");
   assert.equal(S.isFresh({ released_at: "2026-12-16T01:00:00Z", date: "2026-12-16" }, now), true);
   assert.equal(S.isFresh({ released_at: "2026-12-15T11:00:00Z", date: "2026-12-15" }, now), false);   // 25 小時前
@@ -205,9 +206,10 @@ test("🆕 for versions published in the last 24 hours (v0.22.0)", () => {
   assert.equal(rel.released_at, "2026-12-16T03:00:00Z");
   const app = cfg.apps.find((a) => a.id === "magpie");
   const html = S.renderCard(app, { version: "0.6.0", date: "2026-12-16", notes: [], history: [], downloads: [] }, { now });
-  assert.ok(html.includes("🆕"));
+  assert.ok(html.includes("剛更新"));
+  assert.ok(S.renderCover(app, { version: "0.6.0", date: "2026-12-16" }, { now }).includes("剛更新"));
   const old = S.renderCard(app, { version: "0.5.0", date: "2026-11-01", notes: [], history: [], downloads: [] }, { now });
-  assert.ok(!old.includes("🆕"));
+  assert.ok(!old.includes("剛更新"));
 });
 
 test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
@@ -221,13 +223,10 @@ test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
   assert.ok(html.includes("← 全部軟體"));
   assert.ok(html.includes("data-copy-url") && html.includes("data-share-url hidden"));   // v0.35.0：複製網址、手機的分享
   assert.ok(html.includes("怎麼裝"));
-  assert.ok(html.includes("<details open>"));
-  assert.ok(html.includes("v0.2.0") && !html.includes("最舊的"));        // 只放最近三版
+  assert.ok(html.includes("v0.4.0 改了什麼") && html.includes("<details><summary>更早的 3 版") && html.includes("最舊的"));      // 以前的收起來
   assert.ok(!html.includes("#app/magpie"));                               // 自己的頁面上不再放「這個軟體的頁面」
-  const app = cfg.apps.find((a) => a.id === "magpie");
-  const card = S.renderCard(app, info, {});
-  assert.ok(card.includes('href="#app/magpie"'));
-  assert.ok(card.includes("最舊的"));                                      // 首頁的卡片照舊有全部紀錄
+  const home = S.renderAll(cfg, () => info, { covers });
+  assert.ok(home.includes('href="#app/magpie"') && !home.includes("最舊的") && !home.includes("0.4.0"));                            // 首頁只有封面、名字、一句話
   assert.ok(S.renderPage(cfg, "nope", () => null, {}).includes("找不到這個軟體"));
   assert.ok(S.howToInstall(cfg.apps.find((a) => a.id === "tallomi")).includes("Tallomi 網站"));
   assert.ok(!S.renderPage(cfg, "tallomi", () => null, {}).includes("待收"));
@@ -254,19 +253,81 @@ test("connect page shows how to allow updates", () => {
   }
 });
 
-test("「我想…」：從想做的事找軟體，每一個都連得到", () => {
-  const html = S.renderWants(cfg);
+test("搜尋也認得想做的事：不知道名字也找得到", () => {
   assert.ok(cfg.hub.wants.length >= 4);
-  for (const w of cfg.hub.wants) { assert.ok(app(w.app), w.app); assert.ok(html.includes('href="#app/' + w.app + '"') && html.includes(w.text)); }
-  assert.ok(!html.includes("magpie"));                                      // 存社群影片的不和實驗室工具一起推
-  assert.strictEqual(S.renderWants({ apps: cfg.apps, hub: {} }), "");
-  assert.ok(!S.renderWants({ apps: cfg.apps, hub: { wants: [{ text: "<b>x", app: "daybook" }, { text: "沒有", app: "nope" }] } }).includes("<b>x</b>"));
+  for (const w of cfg.hub.wants) {
+    assert.ok(app(w.app), w.app);
+    assert.ok(S.renderAll(cfg, () => null, { query: w.text }).includes('href="#app/' + w.app + '"'), w.text);
+  }
+  assert.ok(S.renderAll(cfg, () => null, { query: "照片" }).includes("app-magpie"));
+  assert.ok(!S.renderAll(cfg, () => null, { query: "<b>x" }).includes("<b>x"));
+  assert.ok(S.matches(app("tallomi"), "記帳", { apps: cfg.apps }));          // 清單沒寫 wants 也不會壞
+});
+
+test("封面：和桌面版同一組圖；每個軟體都有；怪的名字和顏色不會跑進網頁", () => {
+  for (const a of cfg.apps) {
+    const c = S.coverOf(a, covers);
+    assert.ok(c.src && fs.existsSync(path.join(__dirname, "..", "docs", c.src)), a.id);
+    assert.match(c.strip + c.ink, /^#[0-9a-f]{6}#[0-9a-f]{6}$/i, a.id);
+  }
+  const evil = S.coverOf({ id: "x", color: "red" }, { x: { strip: "red;background:url(x)", ink: "\"><script>" } });
+  assert.deepStrictEqual([evil.strip, evil.ink], ["#404a63", "#ffffff"]);
+  assert.strictEqual(S.coverOf({ id: "../a" }, { "../a": {} }).src, "");
+  const html = S.renderCover({ id: "x", name: "<b>壞</b>", plain: "<i>壞</i>", published: {} }, null, { covers: {} });
+  assert.ok(!/<b><b>|<i>壞/.test(html) && html.includes("&lt;b&gt;壞"));
+});
+
+test("Daybook 封面上的日期是今天", () => {
+  assert.ok(covers.daybook.live);
+  const svg = fs.readFileSync(path.join(__dirname, "..", "docs", "covers", "daybook.svg"), "utf8");
+  assert.match(S.liveSvg(svg, 7), /data-live="day"[^>]*>7<\/text>/);
+  assert.strictEqual(S.liveSvg("<svg/>", 7), "<svg/>");
+});
+
+test("封面剛好排滿，幾個軟體都一樣（以後會越來越多）", () => {
+  // 照 CSS grid 的規則放一次：最大的那一塊 2×2 在左上角，其他照順序放進第一個放得下的位置
+  const place = (list, cols, big) => {
+    const used = new Set(), key = (r, c) => r * 100 + c;
+    if (big) for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) used.add(key(r, c));
+    let r = 0, c = 0;
+    for (const w of list) {
+      for (;;) {
+        if (c + w > cols) { r++; c = 0; continue; }
+        let free = true;
+        for (let i = 0; i < w; i++) if (used.has(key(r, c + i))) free = false;
+        if (free) break;
+        c++;
+      }
+      for (let i = 0; i < w; i++) used.add(key(r, c + i));
+      c += w;
+    }
+    const rows = Math.max(...[...used].map((k) => Math.floor(k / 100))) + 1;
+    return rows * cols - used.size;                    // 有幾個洞
+  };
+  for (let n = 1; n <= 60; n++) {
+    for (const [cols, side] of [[4, 2], [3, 1], [2, 0]]) {
+      const list = S.spans(n, cols, side);
+      assert.strictEqual(list.length, n);
+      const holes = place(list, cols, side > 0);
+      const spare = side && n === 1 ? side : 0;        // 只有一個軟體：大的旁邊只放得了一張，下面空一格
+      assert.ok(holes <= spare, `${n} 個、${cols} 欄：${holes} 個洞 ${list}`);
+    }
+  }
+  assert.deepStrictEqual(S.spans(7, 4, 2), [1, 1, 1, 1, 2, 1, 1]);
+});
+
+test("沒網路也看得到整面牆：封面都先存下來", () => {
+  const sw = fs.readFileSync(path.join(__dirname, "..", "docs", "sw.js"), "utf8");
+  assert.ok(sw.includes('"covers/index.json"') && sw.includes('"covers/" + id + ".svg"'));
+  assert.deepStrictEqual(Object.keys(covers).sort(), cfg.apps.map((a) => a.id).sort());
 });
 
 test("第一次來的人：最上面就有這是什麼、三步、下載；手機上改說哪幾個直接能用（v0.52.0）", () => {
-  const html = S.renderStart(cfg, {});
+  const html = S.renderStart(cfg, {}) + S.renderHow(cfg, {});
   assert.ok(html.includes("下載 " + cfg.hub.name) && html.includes(app("yeephub").entries[0].url));
   assert.equal((html.match(/<li>/g) || []).length, 3);
+  assert.equal(S.renderHow(cfg, { phone: true }), "");                      // 手機上不能裝：不講三步
+  assert.ok(S.renderAll(cfg, () => null, {}).indexOf('class="tile intro"') < S.renderAll(cfg, () => null, {}).indexOf('class="tile cover"'));
   for (const word of ["pending", "Python", "GitHub", "repo"]) assert.ok(!html.includes(word), word);
   const phone = S.renderStart(cfg, { phone: true });
   assert.ok(!phone.includes(".zip"));                                       // 手機下載了也不能裝
@@ -280,7 +341,7 @@ test("第一次來的人：最上面就有這是什麼、三步、下載；手�
 test("適合誰、不適合誰、自己的裝法只在軟體自己的頁面", () => {
   const page = S.renderPage(cfg, "daybook", () => null, {});
   assert.ok(page.includes("不適合") && page.includes("正式實驗紀錄本") && page.includes("不用先裝 Python") && page.includes("仍要執行"));
-  assert.ok(!S.renderCard(app("daybook"), null).includes("正式實驗紀錄本"));
+  assert.ok(!S.renderAll(cfg, () => null, {}).includes("正式實驗紀錄本"));
   assert.strictEqual(S.renderFit(app("tallomi")), "");
   assert.ok(S.howToInstall(app("magictool")).includes("#app/yeephub"));
 });

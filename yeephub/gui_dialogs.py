@@ -281,7 +281,7 @@ class VersionsDialog:
             if r.get("date"):
                 tx.insert("end", "　" + r["date"], ("muted",))
             tx.insert("end", "　")
-            tx.window_create("end", window=Btn(tx, win, "跳到卡片", kind="ghost", command=lambda a=r["id"]: self.go(a)))
+            tx.window_create("end", window=Btn(tx, win, "看詳細", kind="ghost", command=lambda a=r["id"]: self.go(a)))
             tx.insert("end", "\n")
             tx.tag_bind(tag, "<ButtonRelease-1>", lambda e, a=r["id"]: self.go(a))
             if r.get("title"):
@@ -328,6 +328,7 @@ class LogDialog:
     """看完整的開啟紀錄（v0.6.0）：怎麼開的（啟動檔、參數、資料夾）＋軟體印出來的全部文字，可以複製、找字。"""
 
     LIVE_MS = 1000
+    GEO = None                   # 大小和位置記在哪個名字下面；None＝"log_"＋哪一種紀錄
 
     def __init__(self, win, app, info, kind="open", live=False):
         self.win, self.app, self.info, self.kind = win, app, info, kind
@@ -338,7 +339,7 @@ class LogDialog:
         title = f"{app['name']}：錯誤紀錄" if kind == "error" else f"{app['name']}：上次{what}的紀錄"
         top.title(title)
         top.transient(root)
-        self.geo_key = "log_" + kind
+        self.geo_key = self.GEO or "log_" + kind
         geo = win.dialog_geometry(self.geo_key)
         top.geometry(geo) if geo else center_on(win, top, "760x520")
         top.minsize(420, 280)
@@ -347,7 +348,7 @@ class LogDialog:
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
         # v0.52.0：跟其他小視窗一樣——軟體圖示＋名字當標題，下面一行小字；紀錄放在圓角的框裡
-        hd = tk.Frame(top, bg=t["surface"])
+        hd = self.hd = tk.Frame(top, bg=t["surface"])
         hd.grid(row=0, column=0, sticky="ew", padx=18, pady=(16, 2))
         hd.columnconfigure(1, weight=1)
         app_badge(hd, win, app, 34).grid(row=0, column=0, rowspan=2, sticky="n", padx=(0, px(win, 12)))
@@ -358,7 +359,7 @@ class LogDialog:
         self.head_lbl = Para(top, text=head, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left", wraplength=700)
         self.head_lbl.grid(row=1, column=0, sticky="ew", padx=18, pady=(6, 0))
         top.bind("<Configure>", lambda e: e.widget is top and self.head_lbl.configure(wraplength=max(200, e.width - 40)), add="+")
-        body = RoundFrame(top, win, r=10, fill=t["surface2"], border=t["border"], padx=px(win, 6), pady=px(win, 6))
+        body = self.box = RoundFrame(top, win, r=10, fill=t["surface2"], border=t["border"], padx=px(win, 6), pady=px(win, 6))
         body.grid(row=2, column=0, sticky="nsew", padx=18, pady=(10, 0))
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
@@ -382,7 +383,7 @@ class LogDialog:
             self.txt.insert("end", line, ("err",) if bad else ())
         self.txt.configure(state="disabled")
         self.txt.see("end")
-        fl = Flow(top, t["surface"])
+        fl = self.tools = Flow(top, t["surface"])
         fl.grid(row=3, column=0, sticky="ew", padx=18, pady=12)
         self.find = tk.StringVar(top)
         find_box = RoundFrame(fl, win, r=9, fill=t["surface2"], border=t["border"])
@@ -399,7 +400,7 @@ class LogDialog:
         fl.add(Btn(fl, win, "打開紀錄資料夾", command=lambda: open_path(os.path.dirname(info["path"]))))
         if kind == "receive" and not live:
             fl.add(Btn(fl, win, "複製給 Claude", command=self.copy_for_claude))
-        if kind == "receive":
+        if kind == "receive" and not live:
             card = win.cards.get(app["id"])
             if card is not None and card.receive_btn is not None and not card.receive_btn.instate(["disabled"]):
                 fl.add(Btn(fl, win, "再收一次", kind="owner", command=lambda: (self.close(), card.on_receive())))
@@ -409,7 +410,8 @@ class LogDialog:
         elif app.get("role") != "hub" and kind == "open":
             fl.add(Btn(fl, win, "用一般視窗開", command=lambda: win.cards[app["id"]].on_open_visible()
                        if app["id"] in win.cards else None))
-        fl.add(Btn(fl, win, "關閉", command=self.close, kind="ghost"))
+        if not live:                 # 看進度的視窗上面已經有了
+            fl.add(Btn(fl, win, "關閉", command=self.close, kind="ghost"))
         self.note = Para(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w")
         self.note.grid(row=4, column=0, sticky="ew", padx=18, pady=(0, 10))
         win.log_dlgs.append(self)
@@ -526,10 +528,12 @@ class LogDialog:
 
 
 class _Dialog:
-    """小視窗的共同部分：標題、說明、可以捲動的內容、底下一排按鈕。"""
+    """小視窗的共同部分：標題、說明、可以捲動的內容、底下一排按鈕。
+    v0.68.0 起先講一個重點（hero），細節收起來（fold）——使用者 2026-12-26「小視窗一起換，先講一個重點、細節收起來」。"""
 
     def __init__(self, win, title, size="640x520", attr=None):
         self.win, self.attr = win, attr
+        self._hero, self.folds, self._fold_bodies = None, {}, []
         root, t, f = win.root, win.t, win.f
         self.t, self.f = t, f
         self.top = top = tk.Toplevel(root, bg=t["surface"])
@@ -543,14 +547,14 @@ class _Dialog:
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
-        Para(top, text=title, font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(
-            row=0, column=0, sticky="ew", padx=18, pady=(16, 2))
+        self.title_lbl = Para(top, text=title, font=f.h1, fg=t["text"], bg=t["surface"], anchor="w", justify="left", bd=0, padx=0, wraplength=560)
+        self.title_lbl.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 2))
         self.sub = Para(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left",
                             wraplength=560)
         self.sub.grid(row=1, column=0, sticky="ew", padx=18)
         # 說明跟著視窗寬度換行（v0.16.0：以前固定 560，視窗窄一點右邊就被切掉）
-        top.bind("<Configure>", lambda e: e.widget is top and self.sub.configure(wraplength=max(200, e.width - 40)),
-                 add="+")
+        top.bind("<Configure>", lambda e: e.widget is top and (self.sub.configure(wraplength=max(200, e.width - 40)),
+                                                              self.title_lbl.configure(wraplength=max(200, e.width - 44))), add="+")
         # 自己的捲動區（不用 ScrollFrame：它的滾輪是 bind_all，會搶走主視窗的滾輪）
         box = tk.Frame(top, bg=t["surface"])
         box.grid(row=2, column=0, sticky="nsew", padx=(12, 4), pady=(8, 0))
@@ -591,6 +595,76 @@ class _Dialog:
             new.canvas.yview_moveto(y)
         return new
 
+    # ---- 先講一個重點、細節收起來（v0.68.0）----
+    def hero(self, number="", words="", tone="text"):
+        """最上面：大大的數字＋一句話；沒有數字的就是一句大字。視窗叫什麼在標題列上，裡面不用再寫一次。"""
+        t, f = self.t, self.f
+        if self._hero is None:
+            self.title_lbl.grid_remove()
+            fr = self._hero = tk.Frame(self.top, bg=t["surface"])
+            fr.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 2))
+            fr.columnconfigure(1, weight=1)
+            self.num = tk.Label(fr, font=f.big, bg=t["surface"], bd=0, padx=0, pady=0)
+            self.num.wrap = False
+            self.words = Para(fr, font=f.h1, fg=t["text"], bg=t["surface"], anchor="w", justify="left", bd=0, padx=0, pady=0, wraplength=400)
+            self.words.grid(row=0, column=1, sticky="ew")
+            fr.bind("<Configure>", lambda e: self._fit_hero(e.width))
+        self.num.configure(text=str(number), fg=t[tone])
+        self.words.configure(text=words, fg=t["text"] if str(number) else t[tone])
+        if str(number):
+            self.num.grid(row=0, column=0, sticky="w", padx=(0, px(self.win, 12)))
+        else:
+            self.num.grid_remove()
+        self._fit_hero(self._hero.winfo_width())
+
+    def _fit_hero(self, width):
+        side = self.num.winfo_reqwidth() + px(self.win, 12) if self.num.cget("text") else 0
+        if width > 1:
+            self.words.configure(wraplength=max(120, width - side - 8))
+
+    def fold(self, row, text, key):
+        """收起來的細節：點整列（或 Tab 過來按 Enter、空白鍵）打開，再點收起；重新整理後維持原樣。
+        佔 row 和 row+1 兩列，回傳裡面的框（row_frame(i, host=框) 往裡面放）。"""
+        t, f, win = self.t, self.f, self.win
+        head = tk.Frame(self.inner, bg=t["surface"], cursor="hand2", takefocus=1, highlightthickness=2, highlightbackground=t["surface"],
+                        highlightcolor=t["accent"], padx=6, pady=7)
+        head.grid(row=row, column=0, sticky="ew", padx=4, pady=(8, 0))
+        head.columnconfigure(1, weight=1)
+        arrow = tk.Label(head, bg=t["surface"], bd=0)
+        arrow.wrap = False
+        arrow.grid(row=0, column=0, padx=(2, px(win, 8)))
+        lbl = Para(head, text=text, font=f.bold, fg=t["sub"], bg=t["surface"], anchor="w", justify="left", wraplength=400)
+        lbl.grid(row=0, column=1, sticky="ew")
+        body = tk.Frame(self.inner, bg=t["surface"])
+        body.columnconfigure(0, weight=1)
+        self._fold_bodies.append(body)
+
+        def show(opened):
+            self.folds[key] = bool(opened)
+            img = painter(win).icon("up" if opened else "down", px(win, 16), t["sub"], t["surface"])
+            arrow.configure(image=img)
+            arrow.image = img
+            if opened:
+                body.grid(row=row + 1, column=0, sticky="ew")
+                self._queue_fit()
+            else:
+                body.grid_remove()
+
+        def flip(_e=None):
+            show(not self.folds.get(key))
+            return "break"
+        for w in (head, arrow, lbl):
+            w.bind("<ButtonRelease-1>", flip)
+        for seq in ("<Return>", "<space>"):
+            head.bind(seq, flip)
+        body.flip, body.head = flip, head
+        show(self.folds.get(key, False))
+        return body
+
+    def _queue_fit(self):
+        if self._fit_job is None:
+            self._fit_job = self.top.after_idle(self.fit_rows)
+
     def _wheel(self, step):
         try:
             if self.canvas.yview() != (0.0, 1.0):
@@ -600,6 +674,7 @@ class _Dialog:
         return "break"
 
     def clear(self):
+        self._fold_bodies = []
         for w in self.inner.winfo_children():
             w.destroy()
 
@@ -610,7 +685,7 @@ class _Dialog:
             width = width or self.canvas.winfo_width()
             if width <= 1:
                 return
-            for fr in self.inner.winfo_children():
+            for fr in [w for host in (self.inner, *self._fold_bodies) for w in host.winfo_children()]:
                 pad = int(str(fr.cget("padx"))) if fr.winfo_class() == "Frame" else 0
                 side, texts = 0, []
                 for w in fr.winfo_children():
@@ -629,15 +704,15 @@ class _Dialog:
         except (tk.TclError, ValueError):
             pass
 
-    def row_frame(self, r, bg=None):
+    def row_frame(self, r, bg=None, host=None):
+        host = host or self.inner
         if bg and bg != self.t["surface"]:
-            fr = RoundFrame(self.inner, self.win, r=10, fill=bg, padx=14, pady=11)
+            fr = RoundFrame(host, self.win, r=14, fill=bg, padx=px(self.win, 16), pady=px(self.win, 12))
         else:
-            fr = tk.Frame(self.inner, bg=self.t["surface"], padx=10, pady=8)
+            fr = tk.Frame(host, bg=self.t["surface"], padx=10, pady=8)
         fr.grid(row=r, column=0, sticky="ew", padx=4, pady=4)
         fr.columnconfigure(1, weight=1)
-        if self._fit_job is None:
-            self._fit_job = self.top.after_idle(self.fit_rows)
+        self._queue_fit()
         return fr
 
     def app_icon(self, fr, app, column=0, size=30):
@@ -1121,17 +1196,15 @@ class RollbackDialog(_Dialog):
 
 
 class ReceiveBatchDialog(_Dialog):
-    """一個一個收（v0.9.0）：列出待收的版本，可以收的預設勾好、旁邊寫大約要多久；按一次「開始」就照順序收，
-    中間不再一個一個問（有一個沒發佈就停）。收不了的（雲端沒過、pending 分岔）列出來但不能勾。"""
+    """一個一個收（v0.9.0）：列出待收的版本，可以收的預設勾好；最上面跟著勾選說「幾個要收、大約多久」（v0.68.0）。
+    按一次「開始」就照順序收，中間不再一個一個問（有一個沒發佈就停）。收不了的（雲端沒過、pending 分岔）列出來但不能勾。"""
 
     def __init__(self, win):
-        super().__init__(win, "收更新", "660x540", attr="receive_dlg")
+        super().__init__(win, "收更新", "640x560", attr="receive_dlg")
         t, f = self.t, self.f
         self.vars, self.one_btns = {}, {}
         cards = win.receive_cards()
-        self.sub.configure(text="Claude 準備好、等你收的版本都在這裡。可以「只收這個」，或勾好按「開始」照順序一個一個收"
-                                "（一次只收一個；等最久的排前面）。\n"
-                                "能在背景收的不開視窗；開視窗的跑完 20 秒自己關。有一個沒發佈就停下來，全部跑完跳一個總結。")
+        self.sub.configure(text="勾好按「開始」，照順序一個一個收；有一個沒發佈就停下來，跑完跳總結。這段時間可以照常用電腦。" if cards else "")
         for r, card in enumerate(cards):
             v, pend = card.v, card.v.get("pending") or {}
             ok = bool(v.get("can_receive"))
@@ -1139,33 +1212,25 @@ class ReceiveBatchDialog(_Dialog):
             var = tk.BooleanVar(self.top, value=ok and not v.get("rules_only"))       # 只改規則的先不勾（v0.55.0）
             self.vars[card.app["id"]] = var
             pick = tk.Frame(fr, bg=t["surface2"])
-            pick.grid(row=0, column=0, rowspan=2, sticky="n")
+            pick.grid(row=0, column=0, rowspan=3, sticky="n")
             cb = Check(pick, win, "", var, command=self.update_total)
             cb.grid(row=0, column=0, rowspan=2, padx=(0, 10))
             self.app_icon(pick, card.app, column=1)
             if not ok:
                 cb.configure(state="disabled")
-            name = f"{card.app['name']}  v{pend.get('version')}"
-            Para(fr, text=name, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
+            Para(fr, text=f"{card.app['name']}  v{pend.get('version')}", font=f.h3, fg=t["text"], bg=t["surface2"], anchor="w").grid(
                 row=0, column=1, sticky="w")
-            lo, hi, _basis = v.get("receive_time") or (None, None, "")
-            when = estimate.fmt_range(lo, hi) if lo else "時間還不知道"
-            # 中文沒有空格，Tk 只會在空格斷行：時間、雲端狀態各一行，才不會斷在「11 / 分鐘」中間
-            waited = _waited(v.get("pending_since"))
-            bg_ok, bg_why = win.hub.receive_in_background(card.app["id"])
-            how = "在背景收（不開視窗）" if bg_ok else ("會開視窗：" + bg_why if sys.platform.startswith("win") else "")
-            lines = ([f"時間：{when}" + (f"　·　{waited}" if waited else ""), pend.get("ci_text") or "",
-                      sources.QUIET_TEXT if v.get("rules_only") else "", v.get("receive_note") or "", how] if ok
-                     else [f"現在收不了：{v.get('receive_note') or '雲端測試沒有通過'}"])
-            text = "\n".join(x for x in lines if x)
-            Para(fr, text=text, font=f.small, fg=t["sub"] if ok else t["bad"], bg=t["surface2"], anchor="w",
-                     justify="left", wraplength=int(480 * win.ui_scale())).grid(row=1, column=1, sticky="w")
+            said = sources.pending_line(pend)                      # 這版多了什麼，一句話（v0.68.0；以前只有時間和雲端結果）
+            if ok and said:
+                Para(fr, text=said, font=f.body, fg=t["text"], bg=t["surface2"], anchor="w", justify="left", wraplength=380).grid(row=1, column=1, sticky="w")
+            Para(fr, text=self.small_print(card, ok), font=f.small if ok else f.body, fg=t["muted"] if ok else t["bad"], bg=t["surface2"], anchor="w",
+                 justify="left", wraplength=380).grid(row=2, column=1, sticky="w", pady=(2, 0))
             for w in (fr,) + tuple(fr.winfo_children()):          # 點整列都可以勾（使用者的固定規則）
                 if w is not cb and w is not pick and ok:
                     w.bind("<Button-1>", lambda e, var=var: (var.set(not var.get()), self.update_total()))
             # 收更新的地方（v0.15.0）：每一列也可以只收這一個、看上次沒發佈的紀錄
             side = tk.Frame(fr, bg=t["surface2"])
-            side.grid(row=0, column=2, rowspan=2, sticky="ne", padx=(8, 0))
+            side.grid(row=0, column=2, rowspan=3, sticky="ne", padx=(8, 0))
             one = Btn(side, win, "只收這個", kind="soft", color=t["owner"], command=lambda c=card: self.only(c))
             one.grid(row=0, column=0, sticky="e")
             if card.busy:
@@ -1175,10 +1240,6 @@ class ReceiveBatchDialog(_Dialog):
             self.one_btns[card.app["id"]] = one
             if v.get("receive_fail"):
                 Btn(side, win, "看紀錄", command=card.on_receive_log).grid(row=1, column=0, sticky="e", pady=(4, 0))
-        if not cards:
-            Para(self.inner, text="沒有等你收的新版。", font=f.body, fg=t["muted"], bg=t["surface"]).grid(
-                row=0, column=0, sticky="w", padx=8, pady=12)
-        self.total = Para(self.foot, text="", font=f.small, fg=t["muted"], bg=t["surface"])
         self.start_btn = Btn(self.foot, win, "開始", kind="owner", command=self.start)
         self.foot.add(self.start_btn)
         self.foot.add(Btn(self.foot, win, "收更新前檢查", command=lambda: (self.close(), win.open_receive_check())))
@@ -1187,8 +1248,21 @@ class ReceiveBatchDialog(_Dialog):
                           else "排時間提醒…", command=(lambda: (win.set_receive_remind(None), self.close())) if at
                           else self.schedule))
         self.foot.add(Btn(self.foot, win, "取消", kind="ghost", command=self.close))
-        self.foot.add(self.total)
         self.update_total()
+
+    def small_print(self, card, ok):
+        """每一列最下面的小字：多久、等了多久、會不會開視窗；收不了的寫原因。"""
+        v, pend = card.v, card.v.get("pending") or {}
+        if not ok:
+            return f"現在收不了：{v.get('receive_note') or '雲端測試沒有通過'}"
+        lo, hi, _basis = v.get("receive_time") or (None, None, "")
+        bg_ok, bg_why = self.win.hub.receive_in_background(card.app["id"])
+        bits = [estimate.fmt_range(lo, hi) if lo else "時間還不知道", _waited(v.get("pending_since")),
+                "在背景收，不開視窗" if bg_ok else "會開視窗：" + bg_why if bg_why and sys.platform.startswith("win") else ""]
+        # 中文沒有空格，Tk 只會在空格斷行：雲端狀態另外一行，才不會斷在「11 / 分鐘」中間
+        cloud = pend.get("ci_text") or ""
+        lines = ["　".join(x for x in bits if x), "雲端：" + cloud if cloud and "雲端" not in cloud else cloud, sources.QUIET_TEXT if v.get("rules_only") else "", v.get("receive_note") or ""]
+        return "\n".join(x for x in lines if x)
 
     def schedule(self, answer=None):
         """排時間提醒（v0.16.0）：到時間只提醒你、等你按開始，不會自己收、不會自己發佈。"""
@@ -1215,8 +1289,11 @@ class ReceiveBatchDialog(_Dialog):
                 known = False
             else:
                 lo, hi = lo + a, hi + (b or a)
-        txt = f"選了 {len(ids)} 個" + (f"，合計{estimate.fmt_range(lo, hi)}" if ids and known else "")
-        self.total.configure(text=txt)
+        when = "，" + estimate.fmt_range(lo, hi) if ids and known else ""
+        if ids:
+            self.hero(len(ids), "個要收" + when)
+        else:
+            self.hero("", "先勾要收的" if self.vars else "沒有等你收的新版", tone="text" if self.vars else "good")
         self.start_btn.state(["!disabled"] if ids else ["disabled"])
         self.start_btn.reason = "" if ids else "先勾要收的軟體"
         return ids
@@ -1262,10 +1339,10 @@ class ReceiveCheckDialog(_Dialog):
     MARK = {"ready": "✓ 可以收", "wait": "… 等雲端", "none": "－ 不用收", "bad": "✗ 不能收", "offline": "？ 沒網路", "unknown": "？ 查不到"}
 
     def __init__(self, win, run=True):
-        super().__init__(win, "收更新前檢查", "640x480", attr="check_dlg")
-        self.sub.configure(text="和 Claude 在雲端跑的檢查同一套判斷，另外看這台電腦：卡片上有沒有收更新、另一邊是不是正在收。只讀，不改任何東西。")
+        super().__init__(win, "收更新前檢查", "620x480", attr="check_dlg")
+        self.sub.configure(text="和 Claude 在雲端跑的檢查同一套判斷，另外看這台電腦：有沒有收更新、另一邊是不是正在收。只讀，不改任何東西。")
         self.rows = []
-        self.again_btn = Btn(self.foot, win, "重新檢查", command=self.run, kind="primary")
+        self.again_btn = Btn(self.foot, win, "重新檢查", command=self.run)
         self.foot.add(self.again_btn)
         self.batch_btn = Btn(self.foot, win, "一個一個收…", command=self.to_batch, kind="owner")
         self.foot.add(self.batch_btn)
@@ -1276,7 +1353,8 @@ class ReceiveCheckDialog(_Dialog):
 
     def run(self):
         self.clear()
-        Para(self.inner, text="檢查中…（查 GitHub，大約 10～30 秒）", font=self.f.body, fg=self.t["muted"],
+        self.hero("", "檢查中…")
+        Para(self.inner, text="在查 GitHub，大約 10～30 秒。", font=self.f.body, fg=self.t["muted"],
                  bg=self.t["surface"]).grid(row=0, column=0, sticky="w", padx=8, pady=12)
         self.again_btn.state(["disabled"])
         self.win.run_bg(None, self.win.hub.receive_check, self._done)
@@ -1295,6 +1373,7 @@ class ReceiveCheckDialog(_Dialog):
         self.clear()
         self.rows = rows
         if err:
+            self.hero("", "這次沒查成", tone="bad")
             Para(self.inner, text=f"檢查失敗：{err}", font=f.body, fg=t["bad"], bg=t["surface"]).grid(
                 row=0, column=0, sticky="w", padx=8, pady=12)
             return
@@ -1309,8 +1388,8 @@ class ReceiveCheckDialog(_Dialog):
                      wraplength=int(440 * self.win.ui_scale())).grid(row=1, column=1, sticky="w")
         ready = [r for r in rows if r["state"] == "ready"]
         bad = [r for r in rows if r["state"] == "bad"]
-        self.sub.configure(text=(f"{len(ready)} 個可以收" + (f"、{len(bad)} 個不能收（看原因）" if bad else "")
-                                 + "。和 Claude 在雲端跑的檢查同一套判斷，另外看這台電腦。"))
+        rest = f"{len(bad)} 個不能收，原因在下面" if bad else ""
+        self.hero(len(ready) or "", ("個可以收" + ("，" + rest if rest else "")) if ready else rest or "現在沒有要收的", tone="text")
         self.batch_btn.state(["!disabled"] if ready else ["disabled"])
 
     def to_batch(self):
@@ -1330,10 +1409,9 @@ class BatchSummaryDialog(_Dialog):
         self.results = results
         done = [r for r in results if r["state"] == "ok"]
         bad = [r for r in results if r["state"] == "fail"]
-        head = f"{len(done)} 個發佈了" + (f"、{len(bad)} 個沒發佈" if bad else "")
-        if total_secs:
-            head += f"　·　一共花了 {estimate.fmt_seconds(total_secs)}"
-        self.sub.configure(text=head + ("。沒發佈的原因和下一步也寫在那張卡片上。" if bad else "。"))
+        self.hero(len(done), "個發佈了" + (f"，{len(bad)} 個沒發佈" if bad else ""), tone="good" if done and not bad else "text")
+        self.sub.configure(text=(f"一共花了 {estimate.fmt_seconds(total_secs)}。" if total_secs else "")
+                           + ("沒發佈的原因和下一步也寫在那張卡片上。" if bad else ""))
         for i, r in enumerate(results):
             mark, tone = self.MARK.get(r["state"], (r["state"], "muted"))
             fr = self.row_frame(i, t["surface2"])
@@ -1868,14 +1946,12 @@ class RestoreDialog(_MoveBase):
 
 
 class HealthDialog(_Dialog):
-    """體檢（v0.7.0）：每個軟體現在有沒有要注意的地方（資料夾不見、找不到啟動檔、上次沒開起來、磁碟快滿…），旁邊直接給修的按鈕。"""
+    """體檢（v0.7.0）：先說有幾件事要你看（v0.68.0），每件旁邊直接給修的按鈕；正常的、收更新的紀錄、整理空間都收在「看細節」。"""
 
     def __init__(self, win):
-        super().__init__(win, "體檢", "640x480", attr="health_dlg")
-        self.foot.add(Btn(self.foot, win, "重新檢查", command=self.show, kind="primary"))
+        super().__init__(win, "體檢", "600x500", attr="health_dlg")
+        self.foot.add(Btn(self.foot, win, "重新檢查", command=self.show))
         self.fix_btn = self.foot.add(Btn(self.foot, win, "能自動修的一次修好", command=self.fix_all))
-        self.foot.add(Btn(self.foot, win, "整理空間", command=win.do_housekeep))
-        self.foot.add(Btn(self.foot, win, "讓 Claude 讀畫面停頓…", command=win.open_stall_share))
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost"))
         self.show()
 
@@ -1890,53 +1966,83 @@ class HealthDialog(_Dialog):
                 self.foot.items.remove(self.fix_btn)
                 self.fix_btn.place_forget()
             elif n and self.fix_btn not in self.foot.items:
-                self.foot.items.insert(1, self.fix_btn)
+                self.foot.items.insert(0, self.fix_btn)
             self.foot.reflow()
         self.clear()
         n_apps = len([a for a in win.hub.apps(include_hub=False)])
-        self.sub.configure(text=f"看了 {n_apps} 個軟體：" + ("都沒問題。" if not issues else f"{len(issues)} 個地方要注意。")
-                           + "只看這台電腦上的檔案，不連網。")
         try:
             oks = win.hub.health_ok()
         except Exception:  # noqa: BLE001 — 體檢壞掉不能讓畫面壞掉
             oks = []
-        self.ok_rows = []
-        top = 0
-        if not issues:
-            Para(self.inner, text="♥ 全部正常", font=f.h2, fg=t["good"], bg=t["surface"]).grid(
-                row=0, column=0, sticky="w", padx=8, pady=16)
-            top = 1
-        for j, ok in enumerate(oks):                # 正常的那幾行（v0.9.1）：例如「收更新按鈕：7 個軟體都有 ✓」
-            fr = self.row_frame(top + j, t["good_bg"] if ok.get("all") else t["warn_bg"])
-            Para(fr, text="✓" if ok.get("all") else "…", font=f.h3, fg=t["good"] if ok.get("all") else t["warn"],
-                     bg=fr.cget("bg"), width=2).grid(row=0, column=0, sticky="n")
-            lbl = Para(fr, text=ok["text"], font=f.body, fg=t["text"], bg=fr.cget("bg"), anchor="w", justify="left",
-                           wraplength=int(480 * win.ui_scale()))
-            lbl.grid(row=0, column=1, sticky="w")
-            self.ok_rows.append(lbl)
-            if ok.get("button"):                # 搬家檔（v0.66.0）：做一份，或檢查還打不打得開
-                Btn(fr, win, ok["button"][0], command=getattr(win, ok["button"][1])).grid(row=0, column=2, sticky="ne", padx=(8, 0))
+        later = [i for i, ok in enumerate(oks) if not ok.get("all") and ok.get("button")]      # 沒壞，但有空做一下比較好（例如還沒有搬家檔）
+        self.hero(len(issues) or "", "件事要你看" + ("" if len(issues) >= n_apps else "，其他都好") if issues else "都好，沒有要你處理的",
+                  tone="text" if issues else "good")
+        self.sub.configure(text=f"看了 {n_apps} 個軟體。只看這台電腦上的檔案，不連網。")
+        r = 0
+        for it in issues:
+            self._issue(r, it, solid=len(issues) == 1)
+            r += 1
+        labels = {}
+        if later:
+            Para(self.inner, text="有空的時候", font=f.bold, fg=t["sub"], bg=t["surface"], anchor="w").grid(
+                row=r, column=0, sticky="w", padx=10, pady=(12, 2))
+            r += 1
+        for i in later:
+            fr = self.row_frame(r, t["surface2"])
+            labels[i] = self._words(fr, oks[i]["text"])
+            Btn(fr, win, oks[i]["button"][0], command=getattr(win, oks[i]["button"][1])).grid(row=0, column=2, sticky="e", padx=(10, 0))
+            r += 1
+        box = self.fold(r, "看細節：哪些是正常的" + ("、收更新的紀錄" if win.hub.show_owner else ""), "more")
+        k = 0
+        for i, ok in enumerate(oks):                # 正常的那幾行（v0.9.1）：例如「收更新按鈕：7 個軟體都有 ✓」
+            if i in later:
+                continue
+            fr = self.row_frame(k, t["surface2"], host=box)
+            labels[i] = self._words(fr, ok["text"], mark=("check", t["good"]) if ok.get("all") else ("more", t["warn"]))
             if ok.get("copy"):                  # 畫面停頓（v0.61.0）：要不要給 Claude 由你按
-                box = tk.Frame(fr, bg=fr.cget("bg"))
-                box.grid(row=0, column=2, sticky="ne", padx=(8, 0))
-                Btn(box, win, "複製", command=lambda text=ok["copy"]: self.copy_text(text)).pack(side="left")
-                Btn(box, win, "清掉", kind="ghost", command=self.clear_stalls).pack(side="left", padx=(4, 0))
-        top += len(oks)
-        for i, it in enumerate(issues):
-            bad = it["level"] == "bad"
-            fr = self.row_frame(top + i, t["bad_bg"] if bad else t["warn_bg"])
-            Para(fr, text="✗" if bad else "!", font=f.h3, fg=t["bad"] if bad else t["warn"],
-                     bg=fr.cget("bg"), width=2).grid(row=0, column=0, rowspan=2, sticky="n")
-            Para(fr, text=it["name"], font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
-                row=0, column=1, sticky="w")
-            Para(fr, text=it["text"], font=f.body, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
-                     wraplength=380).grid(row=1, column=1, sticky="w")
-            label, fn = self.fix(it)
-            if label:
-                Btn(fr, win, label, command=fn).grid(row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
-        self.receive_rows = self.show_receive_stats(top + len(issues))
+                side = tk.Frame(fr, bg=fr.cget("bg"))
+                side.grid(row=0, column=2, sticky="ne", padx=(8, 0))
+                Btn(side, win, "複製", command=lambda text=ok["copy"]: self.copy_text(text)).pack(side="left")
+                Btn(side, win, "清掉", kind="ghost", command=self.clear_stalls).pack(side="left", padx=(4, 0))
+            k += 1
+        self.ok_rows = [labels[i] for i in sorted(labels)]
+        k, self.receive_rows = self.show_receive_stats(k, box)
+        tools = Flow(box, t["surface"])
+        tools.grid(row=k, column=0, sticky="ew", padx=4, pady=(8, 6))
+        tools.add(Btn(tools, win, "整理空間", command=win.do_housekeep))
+        tools.add(Btn(tools, win, "讓 Claude 讀畫面停頓…", command=win.open_stall_share))
         win.draw_filters()
         return issues
+
+    def _words(self, fr, text, mark=None):
+        """一列的字（中間那一欄）；mark：（圖示, 顏色）。"""
+        if mark:
+            img = painter(self.win).icon(mark[0], px(self.win, 18), mark[1], str(fr.cget("bg")))
+            m = tk.Label(fr, image=img, bg=fr.cget("bg"), bd=0)
+            m.image, m.wrap = img, False
+            m.grid(row=0, column=0, sticky="n", padx=(0, px(self.win, 10)), pady=1)
+        lbl = Para(fr, text=text, font=self.f.body, fg=self.t["text"], bg=fr.cget("bg"), anchor="w", justify="left", wraplength=int(420 * self.win.ui_scale()))
+        lbl.grid(row=0, column=1, sticky="ew")
+        return lbl
+
+    def _issue(self, r, it, solid=False):
+        """要你看的一件事：哪個軟體、怎麼了、旁邊就是修的按鈕。"""
+        win, t, f = self.win, self.t, self.f
+        bad = it["level"] == "bad"
+        fr = self.row_frame(r, t["bad_bg"] if bad else t["warn_bg"])
+        card = win.cards.get(it.get("app"))
+        if card is not None:
+            self.app_icon(fr, card.app)
+        else:
+            img = painter(win).icon("health", px(win, 24), t["bad"] if bad else t["warn"], str(fr.cget("bg")))
+            m = tk.Label(fr, image=img, bg=fr.cget("bg"), bd=0)
+            m.image, m.wrap = img, False
+            m.grid(row=0, column=0, rowspan=2, sticky="n", padx=(0, px(win, 12)), pady=2)
+        Para(fr, text=it["name"], font=f.h3, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(row=0, column=1, sticky="w")
+        Para(fr, text=it["text"], font=f.body, fg=t["text"], bg=fr.cget("bg"), anchor="w", justify="left", wraplength=380).grid(row=1, column=1, sticky="w")
+        label, fn = self.fix(it)
+        if label:
+            Btn(fr, win, label, command=fn, kind="primary" if solid else "secondary").grid(row=0, column=2, rowspan=2, sticky="e", padx=(10, 0))
 
     def copy_text(self, text):
         try:
@@ -1951,30 +2057,31 @@ class HealthDialog(_Dialog):
         self.win.hub.clear_stalls()
         self.show()
 
-    def show_receive_stats(self, row):
-        """收更新健康度（v0.25.0，擁有者）：每個軟體最近 10 次收更新，成功幾次、沒過的原因分類、平均花多久，沒過多的排前面。"""
+    def show_receive_stats(self, row, host):
+        """收更新健康度（v0.25.0，擁有者）：每個軟體最近 10 次收更新，成功幾次、沒過的原因分類、平均花多久，沒過多的排前面。
+        回傳（下一列, 那幾行字）。"""
         win, t, f = self.win, self.t, self.f
         if not win.hub.show_owner:
-            return []
+            return row, []
         try:
             stats = win.hub.receive_stats()
         except Exception:  # noqa: BLE001 — 體檢壞掉不能讓畫面壞掉
             stats = []
         if not stats:
-            return []
-        Para(self.inner, text="收更新（每個軟體最近 10 次，從 Yeep Hub 收的）", font=f.bold, fg=t["text"],
+            return row, []
+        Para(host, text="收更新（每個軟體最近 10 次，從 Yeep Hub 收的）", font=f.bold, fg=t["text"],
                  bg=t["surface"], anchor="w").grid(row=row, column=0, sticky="w", padx=8, pady=(14, 2))
         out = []
         for i, r in enumerate(stats):
             bad = r["n"] - r["ok"]
-            fr = self.row_frame(row + 1 + i, t["warn_bg"] if bad * 2 > r["n"] else t["surface2"])
+            fr = self.row_frame(row + 1 + i, t["warn_bg"] if bad * 2 > r["n"] else t["surface2"], host=host)
             Para(fr, text=f"{r['ok']}/{r['n']}", font=f.bold, fg=t["warn"] if bad else t["good"], bg=fr.cget("bg"),
                      width=5, anchor="w").grid(row=0, column=0, sticky="nw")
             lbl = Para(fr, text=win.hub.receive_stats_line(r), font=f.body, fg=t["text"], bg=fr.cget("bg"),
                            anchor="w", justify="left", wraplength=int(470 * win.ui_scale()))
             lbl.grid(row=0, column=1, sticky="w")
             out.append(lbl)
-        return out
+        return row + 1 + len(out), out
 
     AUTO_FIX = ("housekeep", "errorlog")      # 不用你決定、做了也沒有壞處的：整理空間、把看過的錯誤標成已讀（v0.34.0）
 
@@ -2012,7 +2119,7 @@ class HealthDialog(_Dialog):
         if it["fix"] == "errorlog":               # v0.14.0：看過就不再列
             return "看錯誤紀錄", lambda: (win.open_error_log(), self.show())
         if card is not None:
-            return "跳到卡片", lambda: (self.close(), win.jump_to(aid))
+            return "看詳細", lambda: (self.close(), win.jump_to(aid))
         return None, None
 
 
