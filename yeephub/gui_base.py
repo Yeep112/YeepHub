@@ -1495,9 +1495,10 @@ class Btn(tk.Label):
 class Flow(tk.Frame):
     """一排按鈕／小標籤：放不下就換行（視窗窄的時候不會被切掉）。"""
 
-    def __init__(self, master, bg, hgap=6, vgap=6, middle=False):
+    def __init__(self, master, bg, hgap=6, vgap=6, middle=False, share=False):
         super().__init__(master, bg=bg, height=1)
         self.items, self.hgap, self.vgap = [], hgap, vgap
+        self.share = share              # 一樣大的一格一格：要換行時每一排差不多多，最後一排不會只剩一個（v0.76.0）
         self.middle = middle            # 同一排高矮不一樣的對齊中間（封面牆右邊：實心的按鈕旁邊接一顆沒有框的，v0.67.0）
         self._last_w = 0
         self._job = None
@@ -1552,6 +1553,10 @@ class Flow(tk.Frame):
             width = max(1, guess, self.master.winfo_width() - 2 * PAD)
         x = y = row_h = 0
         tall = max([w.winfo_reqheight() for w in self.items if w.winfo_exists()] or [0]) if self.middle else 0
+        if self.share and self.items:
+            n, each = len(self.items), max(w.winfo_reqwidth() for w in self.items) + self.hgap
+            fits = max(1, (width + self.hgap) // each)
+            width = -(-n // -(-n // fits)) * each - self.hgap        # 要幾排 → 一排放幾個
         for w in self.items:
             if not w.winfo_exists():
                 continue

@@ -561,6 +561,12 @@ class WallMixin:
             if rows and rows[0].get("kind") == "section":
                 rows = rows[1:]
             return n_update, "個有新版", rows
+        if notes:                                 # 有東西沒打開、沒收成：不能說「都收完了」（v0.76.0）
+            return len(notes), "件事要你看", rows
+        if any(r["kind"] == "loading" for r in going):
+            return "", "正在換新版", rows
+        if fix:
+            return len(fix), "個要請 Claude 修", rows[1:] if rows[0].get("kind") == "section" else rows
         if not rows:
             rows = self._calm_rows()
         return "", ("都收完了" if self.hub.show_owner else "都是最新的"), rows
@@ -854,8 +860,8 @@ class WallMixin:
                 self.hdr_btns.remove(b)
                 b.place_forget()
             return
-        number = self.side_rows()[0]
-        text = "← 封面" if self.side_mode == "over" else f"{number} 個更新" if str(number) else "更新"
+        number, words, _rows = self.side_rows()
+        text = "← 封面" if self.side_mode == "over" else f"{number} {'件事' if words.startswith('件') else '個更新'}" if str(number) else "更新"
         b.configure(text=text)
         if b not in self.hdr_btns:
             self.hdr_btns.insert(0, b)
@@ -908,13 +914,29 @@ class WallMixin:
         n.grid(row=1, column=0, sticky="ew", padx=px(self, self.WALL_PAD), pady=(0, px(self, 12)))
 
     def tell_new_home(self):
-        """換了新首頁的第一次：說一聲怎麼用、怎麼換回去（只說一次）。"""
-        if self.wall is None or self.hub.ui_get("wall_told") or self.notice_state or getattr(self.hub, "demo_root", None):
+        """換了新首頁的第一次：說一聲怎麼用、怎麼換回去。以前自己換成精簡、列表的，首頁不會自己換：問一次要不要看看（v0.76.0）。只說一次。"""
+        if self.hub.ui_get("wall_told") or self.notice_state or getattr(self.hub, "demo_root", None):
             return False
         self.hub.ui_set("wall_told", True)
         if not self.hub.store.section("opens"):                # 第一次用 Yeep Hub 的人沒看過舊的
             return False
-        self.set_notice("首頁換成封面牆了：點封面就打開，按右鍵看更多，也可以拖著換位置。要收的更新都在右邊。", [
-            ("知道了", lambda: self.set_notice(None), "primary"),
-            ("換回卡片", lambda: (self.set_notice(None), self.set_view_mode("normal")), "flat")])
+        if self.wall is not None:
+            self._say_wall("首頁換成封面牆了", "知道了")
+        elif self.hub.ui_get("home"):                          # 自己從封面牆換回來的：看過了
+            return False
+        else:
+            self.set_notice(f"首頁可以換成一整面封面了：點封面就打開，要收的更新都在旁邊。你選過「{self.back_name()}」，所以沒有自己換。", [
+                ("看看封面牆", lambda: (self.set_view_mode("wall"), self._say_wall("這就是封面牆", "留著")), "primary"),
+                ("不用", lambda: self.set_notice(None), "flat")])
         return True
+
+    def back_name(self):
+        """從封面牆換回去是哪一種排法（封面牆不動以前選的）。"""
+        return "列表" if self.hub.ui_get("list", False) else "精簡" if self.hub.ui_get("compact", False) else "卡片"
+
+    def _say_wall(self, first, ok):
+        back = {"列表": "list", "精簡": "compact", "卡片": "normal"}[self.back_name()]
+        self.set_notice(first + "：點封面就打開，按右鍵看更多，也可以拖著換位置。要收的更新都在右邊。", [
+            (ok, lambda: self.set_notice(None), "primary"),
+            ("看別的樣子", lambda: (self.set_notice(None), self.on_looks()), "flat"),
+            ("換回" + self.back_name(), lambda: (self.set_notice(None), self.set_view_mode(back)), "flat")])

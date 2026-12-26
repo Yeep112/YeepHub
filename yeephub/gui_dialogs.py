@@ -522,7 +522,7 @@ class _Dialog:
                 return
             for fr in [w for host in (self.inner, *self._fold_bodies) for w in host.winfo_children()]:
                 pad = int(str(fr.cget("padx"))) if fr.winfo_class() == "Frame" else 0
-                side, texts = 0, []
+                cols, texts = {}, []
                 for w in fr.winfo_children():
                     if w.winfo_manager() != "grid":
                         continue
@@ -532,10 +532,11 @@ class _Dialog:
                     if int(info["column"]) == 1:
                         if isinstance(w, Para) and w.cget("text"):
                             texts.append((w, gap))            # 自己往裡面縮的（單選鈕下面的說明）也要扣掉
-                    else:
-                        side = max(side, 0) + (0 if int(info["row"]) else w.winfo_reqwidth() + gap)
+                    elif int(info.get("columnspan", 1)) == 1:      # 旁邊那一欄多寬看最寬的那一個（v0.76.0；以前只看第一列，下面的「看紀錄」比較寬時字會被切掉）
+                        col = int(info["column"])
+                        cols[col] = max(cols.get(col, 0), w.winfo_reqwidth() + gap)
                 for w, gap in texts:
-                    w.configure(wraplength=max(140, width - 8 - 2 * pad - side - gap - 10), justify="left")
+                    w.configure(wraplength=max(140, width - 8 - 2 * pad - sum(cols.values()) - gap - 10), justify="left")
         except (tk.TclError, ValueError):
             pass
 

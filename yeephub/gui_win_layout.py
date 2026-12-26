@@ -926,17 +926,27 @@ class LayoutMixin:
         name = dict(self.FILTERS).get(self.filter, "")
         clear = ("清除搜尋", lambda: self.search.set(""))
         show_all = ("看全部", lambda: self.set_filter("all"))
+        want = SEARCH_STATUS.get(q.lower()) if self.filter == "all" else None      # 打「有新版」而一個都沒有：不是找不到，是都更新好了（v0.76.0）
+        if want:
+            q, show_all = "", clear
+        want = want or self.filter
         if q and self.filter != "all":
             return (f"「{name}」裡找不到「{q}」", "換個關鍵字，或在全部的軟體裡找。",
                     [clear, ("在全部裡找", lambda: self.set_filter("all"))])
         if q:
             return (f"找不到「{q}」", "可以打軟體的名字或簡介裡的字；指令（收更新、外觀…）在 Ctrl+K。",
                     [clear, ("打開指令面板", self.open_palette)])
-        if self.filter == "receive":
+        if want == "receive":
             return "沒有等你收的新版", "Claude 推了新的版本到 pending，這裡才會有。", [("檢查更新", lambda: self.start_refresh(
                 auto=False)), show_all]
-        if self.filter == "update":
-            return "都是最新版", "沒有要更新的軟體。", [("檢查更新", lambda: self.start_refresh(auto=False)), show_all]
+        if want == "update":
+            own = self.wall is not None and any(card_status(c.v) == "update" for c in self.cards.values() if c.v and c.app.get("role") == "hub")
+            return "軟體都是最新版", f"{self.hub.name} 自己有新版，在右邊那一塊。" if own else "沒有要更新的軟體。", [
+                ("檢查更新", lambda: self.start_refresh(auto=False)), show_all]
+        if want == "missing":
+            return "全部都裝好了", "", [show_all]
+        if want == "installed":
+            return "還沒裝任何軟體", "", [show_all]
         if self.filter != "all":
             return f"「{name}」裡沒有軟體", "", [show_all]
         return "還沒有軟體", "把有 yeep.json 的資料夾加進來，或看怎麼接上 Yeep Hub。", [

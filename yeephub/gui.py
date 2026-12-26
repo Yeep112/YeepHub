@@ -328,9 +328,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         # 空白狀態（v0.15.0）：一句話＋下一步的按鈕，不是空白一片
         self.empty = tk.Frame(self.inner, bg=t["bg"], pady=28)
         self.empty.columnconfigure(0, weight=1)
-        self.empty_lbl = tk.Label(self.empty, font=self.f.h3, fg=t["sub"], bg=t["bg"], justify="center")
+        self.empty_lbl = Para(self.empty, font=self.f.h3, fg=t["sub"], bg=t["bg"], justify="center")
         self.empty_lbl.grid(row=0, column=0)
-        self.empty_sub = tk.Label(self.empty, font=self.f.body, fg=t["muted"], bg=t["bg"], justify="center")
+        self.empty_sub = Para(self.empty, font=self.f.body, fg=t["muted"], bg=t["bg"], justify="center")
         self.empty_sub.grid(row=1, column=0, pady=(4, 10))
         self.empty_btns = tk.Frame(self.empty, bg=t["bg"])
         self.empty_btns.grid(row=2, column=0)

@@ -46,7 +46,7 @@ class CoverDialog(_Dialog):
         self.name = app["name"]
         self._head(1, "圖樣")
         self.tiles = {}
-        fl = Flow(self.inner, t["surface"], hgap=px(win, 8), vgap=px(win, 8))
+        fl = Flow(self.inner, t["surface"], hgap=px(win, 8), vgap=px(win, 8), share=True)
         fl.grid(row=2, column=0, sticky="ew", padx=6)
         self.flow = fl
         for key in (None,) + covers.PATTERNS:
@@ -66,7 +66,7 @@ class CoverDialog(_Dialog):
             self.tiles[key] = fl.add(cell)
             cell.pic, cell.lbl = pic, lbl
         self._head(3, "顏色")
-        fl = Flow(self.inner, t["surface"], hgap=px(win, 8), vgap=px(win, 8))
+        fl = Flow(self.inner, t["surface"], hgap=px(win, 8), vgap=px(win, 8), share=True)
         fl.grid(row=4, column=0, sticky="ew", padx=6, pady=(0, 8))
         self.dots = {}
         for color, name in ((self.color0, "這個軟體的顏色"),) + tuple(c for c in COVER_COLORS if c[0] != str(self.color0).lower()):

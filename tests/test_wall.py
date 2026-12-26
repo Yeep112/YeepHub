@@ -490,6 +490,30 @@ class SideTest(_WallCase):
         self.assertEqual(rows[0]["aid"], "magpie")                                           # 有一件在等的：它在最上面，空的地方照樣列剛換好的
         self.assertIn(("fresh", "magictool"), [(r["kind"], r.get("aid")) for r in rows])
 
+    def test_headline_matches_the_list(self):
+        """v0.76.0：右邊明明列著「打不開」「要請 Claude 修」，上面的大字卻寫「都收完了」。"""
+        w, hub = self.win, self.hub
+        for a in hub.apps():
+            pub, _ = hub.store.get_cache(a["id"], "published")
+            hub.store.put_cache(a["id"], "published", dict(pub, version="0.9.0"))
+            hub.store.put_cache(a["id"], "pending", None)
+        w.refresh_cards()
+        self.assertEqual(w.side_rows()[1], "都收完了")
+        w.wall_notes["magpie"] = "打不開：找不到檔案"
+        self.assertEqual(w.side_rows()[:2], (1, "件事要你看"))
+        w._drop_note("magpie")
+        hub.store.put_cache("magpie", "pending", {"version": "1.0.9", "sha": "x", "ci_state": "failure", "ci_text": "Windows 沒過"})
+        w.refresh_cards()
+        n, words, rows = w.side_rows()
+        self.assertEqual((n, words), (1, "個要請 Claude 修"))
+        self.assertEqual([r["kind"] for r in rows[:1]], ["fix"])                             # 大字已經說了，不再放一條一樣的小標題
+        hub.store.put_cache("magpie", "pending", None)
+        w.refresh_cards()
+        card = w.cards["magpie"]
+        card.busy, card.stage, card.stage_text = True, "download", "下載中 1 MB / 10 MB"
+        self.assertEqual(w.side_rows()[:2], ("", "正在換新版"))
+        card.busy, card.stage = False, None
+
     def test_while_one_is_being_received_the_others_say_who_they_wait_for(self):
         w = self.win
         ready = [r["aid"] for r in w.side_rows()[2] if r["kind"] == "ready"]
@@ -759,6 +783,33 @@ class UserTest(_WallCase):
         self.assertEqual(self.hub.ui_get("home"), "cards")
         w.build()
         self.assertEqual(w.home, "cards")                                                  # 記得住
+
+    def test_people_on_the_short_layouts_are_asked_once(self):
+        """v0.76.0：以前自己換成精簡、列表的，首頁不會自己變——以前也完全沒說，更新了十版看起來跟沒更新一樣。"""
+        w, hub = self.win, self.hub
+        root, hub.demo_root = hub.demo_root, None
+        self.addCleanup(setattr, hub, "demo_root", root)
+        hub.store.section("opens")["magpie"] = {"n": 1, "at": time.time()}
+        for layout, name in (("compact", "精簡"), ("list", "列表")):
+            w.set_view_mode(layout)
+            hub.store.section("ui").pop("home", None)                                      # 沒選過首頁（從舊版更新上來的）
+            hub.ui_set("wall_told", None)
+            w.build()
+            self.assertEqual((w.home, w.view_mode()), ("cards", layout))
+            self.assertTrue(w.tell_new_home())
+            self.assertIn(f"你選過「{name}」", w.notice_state["text"])
+            self.assertFalse(w.tell_new_home())
+            say = {b[0]: b[1] for b in w.notice_state["buttons"]}
+            say["看看封面牆"]()
+            self.pump()
+            self.assertIsNotNone(w.wall)
+            say = {b[0]: b[1] for b in w.notice_state["buttons"]}
+            self.assertEqual(list(say), ["留著", "看別的樣子", "換回" + name])
+            say["換回" + name]()
+            self.pump()
+            self.assertEqual((w.view_mode(), w.notice_state), (layout, None))               # 換回去是原本那一種，不是卡片
+        hub.ui_set("wall_told", None)
+        self.assertFalse(w.tell_new_home())                                                # 自己從封面牆換回來的：看過了，不再問
 
 
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")

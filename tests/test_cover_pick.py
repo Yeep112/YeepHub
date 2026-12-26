@@ -120,6 +120,20 @@ class CoverDialogTest(unittest.TestCase):
         self.assertNotIn("cover_pick", self.hub.app("magictool"))
         self.assertNotIn("用回原本的封面", self.menu("magictool"))
 
+    def test_no_row_is_left_with_one(self):
+        """v0.76.0：Windows 上十三個顏色排成 12＋1，最後一個自己一排。要換行就每排差不多多。"""
+        fl = self.gui.Flow(self.root, "#ffffff", hgap=8, vgap=8, share=True)
+        fl.place(x=0, y=0, width=10)
+        for _ in range(13):
+            fl.add(tk.Frame(fl, width=26, height=26))
+        self.pump()
+        for width, rows in ((26 * 13 + 8 * 12, [13]), (26 * 12 + 8 * 11, [7, 6]), (26 * 6 + 8 * 5, [5, 5, 3]), (20, [1] * 13)):
+            fl.place(width=width)
+            self.pump()
+            tops = [int(w.place_info()["y"]) for w in fl.items]
+            self.assertEqual([tops.count(y) for y in sorted(set(tops))], rows, width)
+        fl.destroy()
+
     def test_small_picture_beside_the_name_changes_too(self):
         w = self.win
         row = next(p for r, p in zip(w.side_rows()[2], w.side.parts["rows"]) if r.get("aid") == "notebook")

@@ -138,9 +138,17 @@ class ViewModeTest(unittest.TestCase):
         self.assertFalse(win.empty.winfo_ismapped())
         win.filter = "update"
         with mock.patch.object(win, "groups", return_value=([], {})):
-            self.assertEqual(win.empty_state()[0], "都是最新版")
+            self.assertEqual(win.empty_state()[0], "軟體都是最新版")
             win.filter = "receive"
             self.assertEqual(win.empty_state()[0], "沒有等你收的新版")
+            win.filter = "all"
+            for word, says in (("有新版", "軟體都是最新版"), ("待收", "沒有等你收的新版"), ("還沒裝", "全部都裝好了")):      # 打字找狀態（v0.76.0）
+                win.search.set(word)
+                title, _sub, btns = win.empty_state()
+                self.assertEqual(title, says)
+                self.assertEqual(btns[-1][0], "清除搜尋")
+                self.assertNotIn("找不到", title)
+        win.search.set("")
         win.filter = "all"
 
     def test_follow_system_theme(self):
