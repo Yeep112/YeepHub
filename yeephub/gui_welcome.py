@@ -32,10 +32,10 @@ class _Pick(tk.Frame):
         name = tk.Label(self, text=looks.clip_text(f.h3, card.app["name"], w), font=f.h3, fg=t["text"], bg=t["surface"], anchor="w", bd=0, padx=0)
         name.wrap = False
         name.grid(row=1, column=0, sticky="w", pady=(px(win, 8), 0))
-        said = looks.clip_lines(f.small, localapps.one_line(card.app), w, 2, even=True)
-        desc = tk.Label(self, text="\n".join(said), height=2, font=f.small, fg=t["muted"], bg=t["surface"], anchor="nw", justify="left", bd=0, padx=0)
-        desc.wrap = False
-        desc.grid(row=2, column=0, sticky="w")
+        self.desc = tk.Label(self, height=2, font=f.small, bg=t["surface"], anchor="nw", justify="left", bd=0, padx=0)
+        self.desc.wrap = False
+        self.desc.grid(row=2, column=0, sticky="w")
+        self.tried = False                                # 在這裡按過「安裝」：沒裝成要在這裡說，主視窗的訊息被蓋住了
         self.foot = tk.Frame(self, bg=t["surface"])
         self.foot.grid(row=3, column=0, sticky="w", pady=(px(win, 6), px(win, 4)))
         self.sync()
@@ -51,9 +51,12 @@ class _Pick(tk.Frame):
         aid = card.app["id"]
         busy = bool(card.busy and not card.opening)
         v = card.v or {}
-        state = "busy" if busy else "web" if v.get("website_only") else "done" if v.get("is_installed") else "new"
+        state = "busy" if busy else "web" if v.get("website_only") else "done" if v.get("is_installed") else \
+            "fail" if self.tried and card.said[1] else "new"
         if state != self.state:
             self.state = state
+            words = card.said[0] if state == "fail" else localapps.one_line(card.app)
+            self.desc.configure(text="\n".join(looks.clip_lines(f.small, words, px(win, self.W), 2, even=True)), fg=t["bad" if state == "fail" else "muted"])
             for w in self.foot.winfo_children():
                 w.destroy()
             dlg.install_btns.pop(aid, None)
@@ -66,8 +69,8 @@ class _Pick(tk.Frame):
             else:
                 b = dlg.install_btns[aid] = Btn(self.foot, win, "安裝", kind="soft", command=lambda: dlg.install(card))
                 b.min_w = f.bold.measure("安裝中 100%") + 2 * b._pad[0]          # 變成進度時寬度不變，旁邊的不會跳
-                b.configure(text="安裝中" if busy else "安裝 ")
-                b.configure(text="安裝中" if busy else "安裝")
+                b.configure(text="")
+                b.configure(text="安裝中" if busy else "再試一次" if state == "fail" else "安裝")
                 b.grid(row=0, column=0)
                 if busy:
                     b.off("正在安裝，可以先挑別的")
@@ -235,6 +238,10 @@ class WelcomeDialog(_Dialog):
         self.fill()
 
     def install(self, card):
+        for tile in self.tiles:
+            if tile.card is card:
+                tile.tried, tile.state = True, None
+        card.said = ("", False)
         card.on_install_default()
         self.refresh_installed()
 

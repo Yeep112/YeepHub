@@ -22,11 +22,12 @@ class FitWindowTest(unittest.TestCase):
         self.assertEqual(fit_window("900x640+-1200+80", self.TWO), "900x640+-1200+80")            # 在第二個螢幕上：留在那裡
 
     def test_pulled_back_when_the_screen_is_gone_or_smaller(self):
+        self.assertEqual(fit_window("953x1003+-7+0", self.ONE), "953x1003+-7+0")                   # Windows 靠左貼齊半邊：不要每次往右跑一點
         self.assertEqual(fit_window("900x640+-1200+80", self.ONE), "900x640+0+80")
         self.assertEqual(fit_window("1800x1000+100+50", (0, 0, 1366, 768)), "1366x728+0+0")
         for geo in ("900x640+5000+5000", "900x640+-5000+-5000", "4000x3000+0+0", "560x420+1900+1060"):
             w, h, x, y = parse_geometry(fit_window(geo, self.ONE))
-            self.assertTrue(x >= 0 and y >= 0 and x + w <= 1920 and y + h <= 1080, (geo, w, h, x, y))
+            self.assertTrue(x >= -8 and y >= 0 and x + w <= 1928 and y + h <= 1080, (geo, w, h, x, y))
 
     def test_nonsense(self):
         for geo in (None, "", "zoomed", "1x1+0+0", "0x0+0+0", 5):

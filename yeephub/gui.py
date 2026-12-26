@@ -1387,6 +1387,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         if self.sleeping:
             self.wake()
         self.stalls_start()
+        self.sky_now()                           # 電腦睡過、藏在背景很久：天黑了、換一天了（v0.74.0）
         self.check_outdated()                    # 在資料夾雙擊收了 Yeep Hub 的新版（v0.52.0）
         if self.follow_system_theme():           # 外觀「跟著系統」：Windows 換了深淺色（v0.15.0）
             return
@@ -2346,6 +2347,7 @@ def main(argv=None, hub=None):
     root.after(2500, win.discover)          # 旁邊有新的 yeep.json 軟體就自動加進來（v0.7.0；只看一層，很快）
     root.after(4000, win.weekly_hello)      # 新的一週第一次打開：動態島說一句上週回顧（v0.8.0）
     root.after(3000, win.sync_check)        # 設定同步資料夾：另一台存了不一樣的就問（v0.25.0）
+    win.watch_sky()                          # 天亮、天黑、換一天：封面跟著變（v0.74.0）
     win._later(1600, win.tell_new_home)     # 換了新首頁的第一次：說一聲怎麼用、怎麼換回去（v0.67.0）
     try:
         root.mainloop()
@@ -2643,8 +2645,9 @@ def selftest_run(shot_dir, scales, many, light):
 
 def shot_main(argv):
     """網站和卡片用的 Yeep Hub 截圖（假資料、不連網）：python YeepHub.pyw --shot 資料夾"""
-    from . import demo
+    from . import covers, demo
     out = argv[0] if argv else "shots"
+    covers.NIGHT = False                         # 網站上的圖一律白天的樣子，不跟著雲端幾點拍的變
     hub, root_dir = demo.make(owner_mode=False, home="wall")
     hub.folder_alias = demo.short_paths(hub)     # 卡片上顯示 D:\MagicTool 這種平常的位置，不是暫存資料夾
     try:
@@ -2706,6 +2709,10 @@ def shot_main(argv):
         win.refresh_cards()
         take("calm")
         take("activity-week", win.open_activity())
+        covers.NIGHT = True
+        win.set_theme("dark")
+        take("night")
+        covers.NIGHT = False
     finally:
         if win:
             win.close()

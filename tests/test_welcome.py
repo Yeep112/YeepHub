@@ -124,5 +124,27 @@ class WelcomeTest(unittest.TestCase):
         dlg.close()
 
 
+    def test_a_failed_install_says_why_right_there(self):
+        """主視窗被這個視窗蓋住：沒裝成的原因寫在那張封面下面，按一下再試（v0.74.0）。"""
+        win = self.win
+        card = win.cards["magpie"]
+        card.v = dict(card.v, is_installed=False)
+        dlg = win.open_welcome()
+        tile = next(x for x in dlg.tiles if x.card is card)
+        self.assertEqual(tile.state, "new")
+        card.on_install_default = lambda: card.say("沒有更新：連不上 GitHub", error=True)
+        dlg.install(card)
+        self.assertEqual((tile.state, dlg.install_btns["magpie"].cget("text")), ("fail", "再試一次"))
+        self.assertIn("連不上 GitHub", tile.desc.cget("text").replace("\n", ""))
+        card.on_install_default = lambda: setattr(card, "busy", True)
+        dlg.install_btns["magpie"].invoke()                                     # 再試一次：變回進度，紅字不見
+        self.assertEqual(tile.state, "busy")
+        self.assertNotIn("連不上", tile.desc.cget("text"))
+        card.busy = False
+        dlg.refresh_installed()
+        self.assertEqual(tile.state, "new")
+        dlg.close()
+
+
 if __name__ == "__main__":
     unittest.main()

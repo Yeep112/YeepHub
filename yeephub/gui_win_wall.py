@@ -274,6 +274,8 @@ class WallMixin:
             return ("收更新中", "new"), None
         if not v["is_installed"] and not v["website_only"]:
             return ("還沒裝", "quiet"), None
+        if card is not None and card.finished():              # 剛收完：到右邊按「知道了」為止（v0.74.0；以前封面上看不出來）
+            return ("收好了", "good"), None
         if self.focus_active():
             return None, None
         if self.hub.show_owner and wants_receive(v) and v.get("can_receive") and (v.get("pending") or {}).get("ci_state") not in ("running", "none"):
@@ -546,7 +548,7 @@ class WallMixin:
             rows.append({"kind": "section", "title": "只改了規則，可以晚點"})
             rows += later
         if 0 < len(rows) <= 2:                    # 只有一兩件事：下面空著的地方放剛換好的（v0.72.0）
-            rows += self._fresh_rows()
+            rows += self._fresh_rows([r["aid"] for r in rows if r.get("aid")])
         n = len(ready) + (1 if receiving is not None else 0)
         if n:
             return n, "個更新等你收" if receiving is None else f"個更新，正在收 {receiving.app['name']}", rows
@@ -608,12 +610,12 @@ class WallMixin:
             rows.append({"kind": "week", "aid": None, "days": days})
         return rows + self._fresh_rows()
 
-    def _fresh_rows(self):
-        """「剛換好的」：最近三天收好、更新好的，各寫一句多了什麼；點一下看全部。"""
+    def _fresh_rows(self, already=()):
+        """「剛換好的」：最近三天收好、更新好的，各寫一句多了什麼；點一下看全部。上面已經有那個軟體的一格就不再列。"""
         rows = []
         for aid, at in self.hub.fresh():
             card = self.cards.get(aid)
-            if card is None or not card.v:
+            if card is None or not card.v or aid in already:
                 continue
             pub = card.v.get("published") or {}
             said = (pub.get("notes") or [""])[0]
@@ -652,6 +654,23 @@ class WallMixin:
         if self.wall is None or self._closed or self.defer("wall_sync", self.card_touched):
             return
         self.wall_sync()
+
+    # ---- 天亮、天黑、換一天（v0.74.0）----
+    _sky_was = None
+
+    def sky_now(self):
+        """封面上會跟著時間變的（太陽換月亮、日曆換數字）：和上次不一樣就換過來。回傳有沒有換。"""
+        now = (covers.is_night(), today()["day"])
+        was, self._sky_was = self._sky_was, now
+        if was is None or was == now or self._closed or self.wall is None:
+            return False
+        self.wall_sync()
+        return True
+
+    def watch_sky(self):
+        """算好下一次什麼時候會變，只醒來那一次，不一直看。電腦睡著過的話時間會晚，叫到前面時（on_focus_in）也看一次。"""
+        self.sky_now()
+        self._later(int(covers.next_change() * 1000) + 1500, self.watch_sky)
 
     def wall_sync(self):
         if self._wall_job is not None:

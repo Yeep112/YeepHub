@@ -277,7 +277,7 @@ class Wall(tk.Frame):
         padx, h = px(win, 12), px(win, 29)
         text = looks.clip_text(f, text, tile.w - 2 * edge - 2 * padx)
         w = f.measure(text) + 2 * padx
-        fg = "#b3261e" if tone == "bad" else paint.readable(tile.strip, "#ffffff", 5.5)
+        fg = {"bad": "#b3261e", "good": "#14693f"}.get(tone) or paint.readable(tile.strip, "#ffffff", 5.5)
         x, y = tile.x + edge, tile.y + edge
         c.create_image(x, y, image=win.paint.glass(w, h, h // 2, "#ffffff", 0.80 if tone == "quiet" else 0.97), anchor="nw", tags=(tile.tag,))
         c.create_text(x + w // 2, y + h // 2, text=text, font=f, fill=fg, tags=(tile.tag,))

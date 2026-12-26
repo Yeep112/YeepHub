@@ -1,7 +1,10 @@
 """封面（v0.67.0）：小 SVG → 圖。每個軟體都有封面、名字看得清楚、寫壞的檔不會讓畫面空一塊。"""
+import json
 import os
 import re
+import time
 import unittest
+from unittest import mock
 
 from tests.helpers import tempdir, write
 from tools import cover_preview
@@ -53,7 +56,7 @@ class CoverFilesTest(unittest.TestCase):
         for app in config.apps(config.load()):                                              # 網站上 Yeep Hub 自己也有一頁
             got = index[app["id"]]
             self.assertGreaterEqual(paint.contrast(got["strip"], got["ink"]), 3.4, app["id"])
-        self.assertEqual([i for i in index if index[i].get("live")], ["daybook"])
+        self.assertEqual([i for i in index if index[i].get("live")], ["daybook", "magpie"])      # 今天幾號、晚上換月亮
 
     def test_new_app_gets_a_cover_in_its_own_colour(self):
         a = {"id": "newtool", "color": "#0f766e"}
@@ -168,6 +171,46 @@ class PreviewToolTest(unittest.TestCase):
             self.assertEqual(cover_preview.main(["--auto", "#0f766e", "--out", out], out=said.append), 0)
             self.assertEqual(cover_preview.main(["--auto", "red", "--out", out], out=said.append), 1)
             self.assertEqual(cover_preview.main(["nope", "--out", out], out=said.append), 1)
+
+
+class NightTest(unittest.TestCase):
+    """晚上封面會變（v0.74.0）：喜鵲後面的太陽換成月亮，多幾顆星星。"""
+
+    def at(self, hour, minute=0):
+        return time.mktime((2026, 12, 27, hour, minute, 0, 0, 0, -1))
+
+    def test_when(self):
+        with mock.patch.object(covers, "NIGHT", None):
+            self.assertEqual([covers.is_night(self.at(h)) for h in (0, 5, 6, 12, 17, 18, 23)], [True, True, False, False, False, True, True])
+        self.assertEqual([covers.next_change(self.at(*t)) for t in ((5, 0), (6, 0), (17, 59), (18, 0), (23, 59))], [3600, 12 * 3600, 60, 6 * 3600, 60])
+        with mock.patch.object(covers, "NIGHT", True):
+            self.assertTrue(covers.is_night(self.at(12)))
+
+    def test_magpie_at_night(self):
+        app = {"id": "magpie"}
+        day = covers.cover_for(app)
+        with mock.patch.object(covers, "NIGHT", True):
+            night = covers.cover_for(app)
+            self.assertIs(covers.cover_for({"id": "tallomi"}), covers.cover_for({"id": "tallomi"}))
+        self.assertNotEqual((day.key, day.bg, day.strip), (night.key, night.bg, night.strip))
+        count = lambda c: sum(len(layer.shapes) for layer in c.layers)
+        self.assertGreater(count(night), count(day) + 5)                                   # 星星只有晚上有
+        self.assertGreaterEqual(covers.contrast(night.strip, covers.ink(night.strip)), 4.5)
+
+    def test_same_as_day_when_not_marked(self):
+        for aid in ("tallomi", "magictool", "daybook"):
+            day = covers.cover_for({"id": aid})
+            with mock.patch.object(covers, "NIGHT", True):
+                self.assertIs(covers.cover_for({"id": aid}), day)                          # 沒寫晚上的：同一張，不用重畫
+
+    def test_website_index_has_the_night_strip(self):
+        with open(os.path.join(covers.FOLDER, "index.json"), encoding="utf-8") as fh:
+            index = json.load(fh)
+        with mock.patch.object(covers, "NIGHT", True):
+            strip = covers.cover_for({"id": "magpie"}).strip
+        self.assertEqual(index["magpie"]["night"], {"strip": strip, "ink": covers.ink(strip)})
+        self.assertTrue(index["magpie"]["live"])
+        self.assertNotIn("night", index["tallomi"])
 
 
 if __name__ == "__main__":

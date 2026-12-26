@@ -200,9 +200,16 @@
   // ---- 封面（v0.67.0 桌面版、v0.68.0 網站）：圖是 docs/covers/<id>.svg，兩邊同一份；放名字那一條的顏色在 covers/index.json ----
   function hex(c) { return /^#[0-9a-fA-F]{6}$/.test(String(c || "")) ? String(c) : ""; }
 
-  function coverOf(app, covers) {
+  // 晚上 6 點到早上 6 點：封面上的太陽換成月亮（和桌面版 covers.is_night 一樣）；沒給時間＝白天
+  function isNight(now) {
+    var h = now ? new Date(now).getHours() : 12;
+    return h < 6 || h >= 18;
+  }
+
+  function coverOf(app, covers, now) {
     var id = /^[a-z0-9-]{2,40}$/.test(String(app.id || "")) ? app.id : "", c = (id && (covers || {})[id]) || null;
-    return { src: c ? "covers/" + id + ".svg" : "", strip: hex(c && c.strip) || hex(app.color) || "#404a63", ink: hex(c && c.ink) || "#ffffff",
+    var bar = c && c.night && isNight(now) ? c.night : c;
+    return { src: c ? "covers/" + id + ".svg" : "", strip: hex(bar && bar.strip) || hex(app.color) || "#404a63", ink: hex(bar && bar.ink) || "#ffffff",
              live: !!(c && c.live) };
   }
 
@@ -214,9 +221,10 @@
       ' onerror="this.remove()">' : icon ? '<img src="' + esc(icon) + '" alt="" onerror="this.remove()">' : "") + "</span>";
   }
 
-  // 封面上的今天幾號（Daybook）：檔案裡寫的是固定的數字，換成今天
-  function liveSvg(text, day) {
-    return String(text).replace(/(<text\b[^>]*data-live="day"[^>]*>)[^<]*(<\/text>)/g, "$1" + Number(day) + "$2");
+  // 封面上會變的：今天幾號（Daybook；檔案裡寫的是固定的數字）、晚上的顏色（data-night）
+  function liveSvg(text, day, night) {
+    var s = String(text).replace(/(<text\b[^>]*data-live="day"[^>]*>)[^<]*(<\/text>)/g, "$1" + Number(day) + "$2");
+    return night ? s.replace(/fill="[^"]*" data-night="([^"]*)"/g, 'fill="$1"') : s;
   }
 
   // 每張封面佔幾欄：大的那一塊旁邊先放，剩下的一排一排，最後一排也剛好排滿（沒有洞）。side：大的旁邊還有幾欄（高兩排）；0＝大的自己一整排
@@ -247,7 +255,7 @@
   }
 
   function renderCover(app, info, opts) {
-    var c = coverOf(app, opts.covers), badge = badgeOf(app, info, opts.now), w = opts.span || [1, 1, 1];
+    var c = coverOf(app, opts.covers, opts.now), badge = badgeOf(app, info, opts.now), w = opts.span || [1, 1, 1];
     return '<a class="tile cover" id="app-' + esc(app.id) + '" href="#app/' + esc(app.id) + '" style="' + coverStyle(app, c) + ";--c4:" + w[0] + ";--c3:" + w[1] + ";--c2:" + w[2] + '">' +
       coverArt(app, c) + (badge ? '<span class="flag">' + badge + "</span>" : "") +
       '<span class="name"><b>' + esc(app.name) + "</b>" + (app.unofficial ? "<i>非官方</i>" : "") + "<small>" + phrase(app.plain || app.tagline || "") + "</small></span></a>";
@@ -256,7 +264,7 @@
   // 一個軟體的完整介紹：上面是封面橫幅（名字、下載），下面左邊看它長什麼樣子、這版改了什麼，右邊適不適合、怎麼裝
   function renderCard(app, info, opts) {
     opts = opts || {};
-    var c = coverOf(app, opts.covers), h = [], buttons = [], side = [];
+    var c = coverOf(app, opts.covers, opts.now), h = [], buttons = [], side = [];
     (app.entries || []).forEach(function (e) {
       var url = e.download === "main_zip" ? zipDownload(app).url : safeUrl(e.url);
       if (url) buttons.push({ label: e.label, url: url, note: e.note });
@@ -570,7 +578,7 @@
       (liveText[src] ? Promise.resolve(liveText[src]) : getText(src)).then(function (text) {
         if (!text) return;
         liveText[src] = text;
-        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(liveSvg(text, new Date().getDate()));
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(liveSvg(text, new Date().getDate(), isNight(Date.now())));
       }).catch(function () { /* 沒網路就留著檔案裡的數字 */ });
     });
   }
@@ -605,7 +613,7 @@
         var chips = doc.getElementById("chips");
         var some = one ? [] : apps.filter(function (a) { return a.role !== "hub"; });
         var gs = some.length > MANY ? [{ id: "", label: "全部", apps: some }].concat(groupsOf({ hub: cfg.hub, apps: some })) : [];   // 分類：軟體多了才需要（和桌面版一樣）
-        view = { query: state.query, group: state.group, covers: covers, phone: phone };          // 首頁或一個軟體的頁面都走 renderPage
+        view = { query: state.query, group: state.group, covers: covers, phone: phone, now: Date.now() };          // 首頁或一個軟體的頁面都走 renderPage
         appsBox.innerHTML = renderPage(cfg, one, infoOf, { error: errorText, pendingOf: pendingOf });
         liveCovers(appsBox);
         if (chips) {
@@ -692,7 +700,7 @@
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
               startConnect: startConnect, UPDATE_EXAMPLE: UPDATE_EXAMPLE, shotSrcset: shotSrcset, pendingSource: pendingSource,
               pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall, renderStart: renderStart, renderHow: renderHow, isPhone: isPhone, renderFit: renderFit,
-              coverOf: coverOf, liveSvg: liveSvg, spans: spans, renderCover: renderCover };
+              coverOf: coverOf, isNight: isNight, liveSvg: liveSvg, spans: spans, renderCover: renderCover };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

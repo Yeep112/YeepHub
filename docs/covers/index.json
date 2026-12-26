@@ -18,7 +18,12 @@
  },
  "magpie": {
   "strip": "#0c5e57",
-  "ink": "#ffffff"
+  "ink": "#ffffff",
+  "live": true,
+  "night": {
+   "strip": "#123f50",
+   "ink": "#ffffff"
+  }
  },
  "notebook": {
   "strip": "#f2a00c",

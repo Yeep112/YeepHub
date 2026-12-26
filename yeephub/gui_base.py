@@ -711,7 +711,10 @@ def fit_window(geo, screen, min_w=560, min_h=420):
         return None
     (w, h, x, y), (sx, sy, sw, sh) = g, screen
     w, h = max(min_w, min(w, sw)), max(min_h, min(h, sh - 40))
-    return f"{w}x{h}+{max(sx, min(x, sx + sw - w))}+{max(sy, min(y, sy + sh - h - 40))}"
+    far = sx + sw - w
+    if not sx - 8 <= x <= far + 8:                       # 差 8 格以內不動：Windows 的視窗外面有一圈看不到的邊，靠左貼齊時 x 是 -7
+        x = max(sx, min(x, far))
+    return f"{w}x{h}+{x}+{max(sy, min(y, sy + sh - h - 40))}"
 
 
 class Tip:

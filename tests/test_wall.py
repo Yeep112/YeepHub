@@ -259,6 +259,30 @@ class WallTest(_WallCase):
         self.assertTrue(until(self.root, lambda: w.wall._todo() is None))
         self.assertEqual(w.wall._coarse, 1)
 
+    def test_covers_follow_the_time_of_day(self):
+        """天黑了：只有會變的那張重畫（v0.74.0）。"""
+        from yeephub import covers
+        w = self.win
+        before = {a: t.img for a, t in w.wall.tiles.items()}
+        self.assertFalse(w.sky_now())                                                     # 第一次只記下來
+        with mock.patch.object(covers, "NIGHT", True):
+            self.assertTrue(w.sky_now())
+            self.assertTrue(self.pictures())
+            self.assertEqual([a for a, t in w.wall.tiles.items() if t.img is not before[a]], ["magpie"])
+            self.assertFalse(w.sky_now())                                                  # 一樣就什麼都不做
+        self.assertTrue(w.sky_now())
+        self.assertTrue(self.pictures())
+        self.assertIs(w.wall.tiles["magpie"].img, before["magpie"])                        # 白天那張還留著，不用重畫
+
+    def test_finished_update_shows_on_the_cover(self):
+        w = self.win
+        w.recv_done["magictool"] = {"version": w.cards["magictool"].v["pending"]["version"], "secs": 240, "h": 0, "window": False, "t": time.time()}
+        w.wall_sync()
+        self.assertIn("收好了", self.texts("magictool"))
+        w.clear_finished("magictool")
+        self.pump()
+        self.assertNotIn("收好了", self.texts("magictool"))
+
     def test_big_screen_shows_something_at_once_then_sharpens(self):
         w = self.win
         t = w.wall.tiles[w.wall.order[0]]

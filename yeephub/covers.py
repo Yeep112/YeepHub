@@ -10,6 +10,8 @@
   照 SVG 的規矩放進這張封面（slice 蓋滿、meet 整個放得下、none 拉滿），所以同一個檔直的、橫的、方的都能用。
   圖形：path、rect（rx）、circle、ellipse、polygon、polyline、line、g；屬性：fill、stroke、stroke-width、transform、opacity（整塊一個值）。
   <text data-live="day">：不畫，交給畫面放字（Daybook 封面上的今天幾號）。
+  fill="…" data-night="…"（v0.74.0）：晚上 6 點到早上 6 點換成 data-night 的顏色（白天的 fill 寫 none＝晚上才出現，例如星星）；
+  最外面的 data-strip-night 是放名字那一條晚上的顏色。沒寫的白天晚上一樣。
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ import functools
 import math
 import os
 import re
+import time
 import xml.etree.ElementTree as ET
 import zlib
 
@@ -428,11 +431,38 @@ def index(folder=None):
     folder, out = folder or FOLDER, {}
     for n in sorted(os.listdir(folder)):
         if n.endswith(".svg"):
-            cover = parse(_text(os.path.join(folder, n)))
-            out[n[:-4]] = {"strip": cover.strip, "ink": ink(cover.strip)}
+            text = _text(os.path.join(folder, n))
+            cover, it = parse(text), {}
+            out[n[:-4]] = it
+            it.update(strip=cover.strip, ink=ink(cover.strip))
             if any(t.live for layer in cover.layers for t in layer.texts):
-                out[n[:-4]]["live"] = True
+                it["live"] = True
+            if "data-night" in text:
+                dark = parse(at_night(text)).strip
+                it.update(live=True, night={"strip": dark, "ink": ink(dark)})
     return out
+
+
+_NIGHT = re.compile(r'fill="[^"]*" data-night="([^"]*)"')
+_NIGHT_STRIP = re.compile(r'data-strip="[^"]*" data-strip-night="([^"]*)"')
+NIGHT = None                 # True／False：固定晚上或白天（截圖、測試用）；None＝看現在幾點
+
+
+def is_night(now=None):
+    """現在是晚上嗎（18:00～06:00；封面上的太陽換成月亮）。"""
+    return NIGHT if NIGHT is not None else not 6 <= time.localtime(now).tm_hour < 18
+
+
+def at_night(text):
+    """晚上的樣子：標了 data-night 的換成晚上的顏色（網站的 app.js liveSvg 做一樣的事）。"""
+    return _NIGHT_STRIP.sub(r'data-strip="\1"', _NIGHT.sub(r'fill="\1"', text)) if "data-night" in text else text
+
+
+def next_change(now=None):
+    """再過幾秒封面會變：天亮、天黑、換一天。"""
+    t = time.localtime(now)
+    past = t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec
+    return next(h * 3600 - past for h in (6, 18, 24) if h * 3600 > past)
 
 
 def good_pick(pick):
@@ -449,7 +479,8 @@ def cover_for(app, default="#4f6bed"):
     path = file_of(app)
     if path:
         try:
-            return _parsed(_text(path))
+            text = _text(path)
+            return _parsed(at_night(text) if is_night() else text)
         except (OSError, ValueError):
             pass
     return _parsed(auto_svg(pattern_of(app), app.get("color") or default))

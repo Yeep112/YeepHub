@@ -21,7 +21,9 @@ os.environ["YEEP_PEER_MT_INFO"] = os.path.join(_DATA, "peer", "mt_ai_link.json")
 
 os.environ.pop("YEEP_RECEIVE_BY", None)                              # 收更新的紀錄：測試一律當成「資料夾」
 
-from yeephub import fsutil  # noqa: E402  (要在設好資料夾之後才 import)
+from yeephub import covers, fsutil  # noqa: E402  (要在設好資料夾之後才 import)
+
+covers.NIGHT = False                                                 # 封面固定白天的樣子：測試不跟著現在幾點變（v0.74.0；要測晚上的自己設）
 
 atexit.register(fsutil.rmtree, _DATA)
 

@@ -238,6 +238,20 @@ test("一句話換行不拆開詞：先跳脫、只加可以換行的地方（v0
   for (const a of cfg.apps) assert.equal(S.phrase(a.plain || a.tagline || "").split("<wbr>").join(""), S.esc(a.plain || a.tagline || ""));
 });
 
+test("晚上封面會變：太陽換月亮（v0.74.0；和桌面版 covers.is_night 一樣）", () => {
+  const at = (h) => new Date(2026, 11, 27, h, 0).getTime();
+  assert.deepStrictEqual([0, 5, 6, 12, 17, 18, 23].map((h) => S.isNight(at(h))), [true, true, false, false, false, true, true]);
+  assert.equal(S.isNight(undefined), false);
+  const svg = fs.readFileSync(path.join(__dirname, "..", "docs", "covers", "magpie.svg"), "utf8");
+  const night = S.liveSvg(svg, 5, true);
+  assert.equal(S.liveSvg(svg, 5, false), svg);
+  assert.ok(!night.includes("data-night") && night.includes('fill="#2a687e"') && !night.includes('fill="#1fa497"'));
+  assert.equal(S.coverOf(app("magpie"), covers, at(12)).strip, covers.magpie.strip);
+  assert.equal(S.coverOf(app("magpie"), covers, at(23)).strip, covers.magpie.night.strip);
+  assert.equal(S.coverOf(app("tallomi"), covers, at(23)).strip, covers.tallomi.strip);
+  assert.ok(S.renderPage(cfg, "magpie", () => null, { covers, now: at(23) }).includes("--strip:" + covers.magpie.night.strip));
+});
+
 test("看完一個接著看：下面三張別的封面，同一類的先（v0.72.0）", () => {
   const more = (id) => (S.renderPage(cfg, id, () => null, { covers }).split('class="more"')[1] || "").match(/href="#app\/[a-z0-9-]+"/g) || [];
   for (const a of cfg.apps.filter((x) => x.role !== "hub")) {

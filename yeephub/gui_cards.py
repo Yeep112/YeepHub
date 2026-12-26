@@ -1461,7 +1461,10 @@ class Card(RoundFrame):
 
     MSG_SETTLE_MS = 10 * 60 * 1000
 
+    said = ("", False)               # 最近說的一句話、是不是壞消息（第一次使用的視窗蓋在上面，也要看得到；v0.74.0）
+
     def say(self, text, error=False):
+        self.said = (text, bool(error))
         self.msg.configure(text=text, fg=self.t["bad"] if error else self.t["muted"])
         self.show_msg()
         # v0.30.0：訊息放 10 分鐘後收成一行淡字（舊訊息不要一直佔位置）；一則訊息只排一次、卡片關掉時取消
