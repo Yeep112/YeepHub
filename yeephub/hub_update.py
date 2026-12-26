@@ -296,6 +296,8 @@ class UpdateOps:
 
     def _after_install(self, app, folder, version, sha, res):
         self.store.add_timing(app["id"], "install_s", res["seconds"])
+        was = next((b.get("version") for b in self.inst.backups(app["id"])), None) or (self.store.section("installed").get(app["id"]) or {}).get("version")
+        self.note_jump(app["id"], was, version)
         self.store.section("installed")[app["id"]] = {"version": version, "sha": sha, "at": time.time(),
                                                       "folder": os.path.abspath(folder)}
         self.store.section("dirs").setdefault(app["id"], os.path.abspath(folder))
@@ -386,6 +388,24 @@ class UpdateOps:
             self.store.save()
         self._after_install(app, folder, st.get("version"), st.get("sha"), res)
         return st.get("version")
+
+    # ---- 這一版多了什麼（v0.77.0）----
+    def note_jump(self, app_id, old, new):
+        """從哪一版換到哪一版：一次跳好幾版時，「剛換好的」「這一版多了什麼」才知道要列哪幾版。只存在這台電腦，不給 AI。"""
+        if old and new and sources.newer(new, old):
+            self.store.section("jumps")[app_id] = [str(old), str(new)]
+
+    def whats_new(self, app_id, version):
+        """這台電腦的這一版多了什麼，連同這次一起換過來的前面幾版：[(版本, 日期, [說明])]，新的在前；不知道 → []。只讀存下來的更新說明。"""
+        pub, _ts = self.store.get_cache(app_id, "published")
+        if not pub or not version:
+            return []
+        jump = self.store.section("jumps").get(app_id)
+        old = jump[0] if isinstance(jump, list) and len(jump) == 2 and jump[1] == str(version) else None
+        rows = [r for r in sources.notes_between(pub, old or "0") if not sources.newer(r[0], version)]
+        if not rows or rows[0][0] != str(version):              # 網站還沒跟上：不要把上一版的說明當成這一版的
+            return []
+        return [r for r in (rows if old else rows[:1]) if r[2]]
 
     # ---- 還原 ----
     def lost_by_rollback(self, app_id, to, now=None, most=3):

@@ -419,11 +419,11 @@ class ReceiveManyTest(_WallCase):
         self.assertEqual([b[1] for b in self.rows("note")["notebook"]["btns"]], ["看紀錄", "知道了"])      # 原因旁邊直接看得到紀錄
         self.assertEqual([b[1] for b in self.rows("fix")["notebook"]["btns"]], ["複製原因"])
         dlg = self.gui.BatchSummaryDialog(w, [
-            {"app": "magictool", "name": "Magic Tool", "state": "ok", "version": "1.1.2", "secs": 240},
+            {"app": "magictool", "name": "Magic Tool", "state": "ok", "version": "1.1.2", "secs": 240, "gained": ["快速預覽", "首頁有圖"]},
             {"app": "notebook", "name": "Notebook Launcher", "state": "fail", "version": "1.1.6", "text": "這台電腦上的測試沒過", "next": "給 Claude 看"},
             {"app": "yeephub", "name": "Yeep Hub", "state": "stop", "version": "1.1.0", "text": "沒有收"}], 300)
         said = "\n".join(self.gui._all_text(dlg.top))
-        self.assertIn((hub.store.get_cache("magictool", "published")[0]["notes"])[0][:8], said)    # 收好的寫這一版多了什麼
+        self.assertIn("2 版一起：\n・快速預覽\n・首頁有圖", said)                              # 收好的寫這次多了什麼
         self.assertIn("✓ 已發佈　4 分鐘", said)
         self.assertIn("後面的就先停下來", said)
         dlg.close()
@@ -489,6 +489,50 @@ class SideTest(_WallCase):
         rows = w.side_rows()[2]
         self.assertEqual(rows[0]["aid"], "magpie")                                           # 有一件在等的：它在最上面，空的地方照樣列剛換好的
         self.assertIn(("fresh", "magictool"), [(r["kind"], r.get("aid")) for r in rows])
+
+    def test_a_row_opens_the_whole_story(self):
+        """v0.77.0：點「剛換好的」以前打開的卡片裡找不到那一句的下文；一次換了三版的，三版都列出來，而且捲到看得到的地方。"""
+        from yeephub import demo
+        w, hub = self.win, self.hub
+        demo.calm(hub)
+        os.makedirs(os.path.join(hub.store.section("dirs")["magictool"], ".git"))              # 使用者的電腦上每個都是開發資料夾：一樣要看得到
+        w.refresh_cards()
+        self.pump()
+        rows = [r for r in w.side_rows()[2] if r["kind"] == "fresh"]
+        self.assertEqual((rows[0]["aid"], rows[0]["text"]), ("magictool", "3 版一起：搜尋打想做的事就找得到"))
+        self.assertNotIn("版一起", rows[1]["text"])
+        w.scroll.canvas.yview_moveto(0)
+        rows[0]["open"]()
+        self.pump(8)
+        card = w.cards["magictool"]
+        self.assertTrue(card.v["dev_folder"])
+        said = "\n".join(self.gui._all_text(card.body))
+        for x in ("這次 3 版一起換過來", "v0.9.0", "v0.8.0", "停在小圖上就看得到大圖", "樣品可以加照片"):
+            self.assertIn(x, said)
+        self.assertNotIn("第一版", said)                                                      # 本來就在用的那一版不列
+        canvas = w.scroll.canvas
+        top = card.what_at.winfo_rooty() - canvas.winfo_rooty()
+        self.assertGreaterEqual(top, 0)
+        self.assertLess(top, canvas.winfo_height() - 60)                                     # 一打開就看得到，不用自己往下找
+        card.new_btn.invoke()                                                                # 收起
+        self.pump()
+        self.assertNotIn("v0.8.0", "\n".join(self.gui._all_text(card.body)))
+        w.hide_detail()
+        self.pump()
+        self.assertLess(canvas.yview()[0], 0.02)                                             # 回總覽：不會停在捲到一半的地方
+        rows[1]["open"]()
+        self.pump(6)
+        self.assertIn("這一版多了什麼", "\n".join(self.gui._all_text(w.cards[rows[1]["aid"]].body)))
+
+    def test_waiting_versions_stacked_together(self):
+        w = self.win
+        row = next(r for r in w.side_rows()[2] if r.get("aid") == "notebook")
+        self.assertTrue(row["text"].startswith("3 版一起收："), row["text"])
+        w.show_what("notebook")
+        self.pump(8)
+        said = "\n".join(self.gui._all_text(w.cards["notebook"].body))
+        for x in ("3 版一起收，收一次就好", "v1.1.6", "v1.1.5", "v1.1.4", "停在小圖上就看得到大圖"):
+            self.assertIn(x, said)
 
     def test_headline_matches_the_list(self):
         """v0.76.0：右邊明明列著「打不開」「要請 Claude 修」，上面的大字卻寫「都收完了」。"""

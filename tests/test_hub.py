@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 
-from yeephub import config, installer
+from yeephub import config, installer, sources
 from yeephub.hub import Hub, HubError
 from yeephub.installer import Installer
 from yeephub.store import Store
@@ -189,6 +189,44 @@ class HubTest(unittest.TestCase):
             ok, secs = hub.receive("magictool", popen=P)
             self.assertTrue(ok)
             self.assertTrue(hub.store.timings("magictool", "receive_s"))
+
+    def test_every_version_that_came_together(self):
+        """一次換好幾版（v0.77.0）：收更新、更新之後都說得出這次一起過來的每一版多了什麼；不知道從哪一版來的只說這一版。"""
+        def body(ver, *old):
+            return json.dumps({"version": ver, "notes": [f"{ver} 的說明", "第二條"],
+                               "history": [{"version": v, "date": "", "notes": [f"{v} 的說明"]} for v in old]}).encode()
+        with tempdir() as d:
+            net = github(pending="1.4.0", runs=[{"name": "w", "status": "completed", "conclusion": "success"}])
+            net.raw_[(REPO, SHAP, "release.json")] = body("1.4.0", "1.3.0", "1.2.0", "1.1.0", "1.0.0")
+            hub, _ = make_hub(d, net, owner=True)
+            hub.refresh(auto=False)
+            pend = hub.view(hub.app("magictool"))["pending"]
+            self.assertEqual([(v, n) for v, _d, n in sources.pending_versions(pend, "1.1.0")],
+                             [("1.4.0", ["1.4.0 的說明", "第二條"]), ("1.3.0", ["1.3.0 的說明"]), ("1.2.0", ["1.2.0 的說明"])])
+            self.assertEqual(sources.pending_line(pend, "1.1.0"), "3 版一起收：1.4.0 的說明")
+            self.assertEqual(sources.pending_line(pend, "1.3.0"), "1.4.0 的說明")                    # 只有一版：照舊
+
+            class P:
+                returncode = 0
+
+                def __init__(self, *a, **k):
+                    net.refs_[REPO] = {"main": SHAP}
+
+                def wait(self):
+                    return 0
+            self.assertEqual(hub.whats_new("magictool", "1.1.0"), [("1.1.0", "2026-12-13", ["新功能"])])
+            self.assertTrue(hub.receive("magictool", popen=P)[0])
+            self.assertEqual([v for v, _d, _n in hub.whats_new("magictool", "1.4.0")], ["1.4.0", "1.3.0", "1.2.0"])
+            self.assertEqual([v for v, _d, _n in hub.whats_new("magictool", "1.3.0")], ["1.3.0"])     # 還原回去的那一版：只說它自己
+            self.assertEqual(hub.whats_new("magictool", "1.5.0"), [])                                  # 網站還沒跟上：不拿上一版的來充數
+            self.assertEqual(hub.whats_new("magictool", None), [])
+        with tempdir() as d:
+            net = github("1.4.0")
+            net.raw_[(REPO, SHA2, "release.json")] = body("1.4.0", "1.3.0", "1.2.0", "1.1.0", "1.0.0", "0.9.0")
+            hub, _ = make_hub(d, net)
+            hub.refresh(auto=False)
+            hub.update("magictool")                                                                   # 這台電腦本來是 1.0.0
+            self.assertEqual([v for v, _d, _n in hub.whats_new("magictool", "1.4.0")], ["1.4.0", "1.3.0", "1.2.0", "1.1.0"])
 
     def test_disk_space_check(self):
         with tempdir() as d:

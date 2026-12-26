@@ -114,6 +114,8 @@ class VersionsDialog:
                 tx.insert("end", r["title"] + "\n", ("title",))
             for p in r.get("points", []):
                 tx.insert("end", "・" + p + "\n", ("point",))
+            for ver, _date, notes in (r.get("older") or [])[:8]:          # 一起收、一起換過來的前面幾版（v0.77.0）
+                tx.insert("end", f"・v{ver}　{notes[0]}\n" if notes else "", ("point",))
             if r.get("extra"):
                 tx.insert("end", r["extra"] + "\n", (r.get("tone") or "muted",))
         tx.configure(state="disabled")
@@ -127,13 +129,15 @@ class VersionsDialog:
             pub = v.get("published") or {}
             if pub.get("version"):
                 extra = f"你裝的是 v{v['installed']}" if v.get("installed") and v["installed"] != pub["version"] else ""
+                older = sources.notes_between(pub, v["installed"])[1:] if extra else hub.whats_new(a["id"], v.get("installed"))[1:]
                 rel.append({"id": a["id"], "name": a["name"], "version": "v" + pub["version"],
-                            "date": pub.get("date", ""), "points": list(pub.get("notes") or [])[:8], "extra": extra})
+                            "date": pub.get("date", ""), "points": list(pub.get("notes") or [])[:8], "older": older, "extra": extra})
             if has_pending(v):
                 p = v["pending"]
                 wl = p.get("worklog") or {}
                 pend.append({"id": a["id"], "name": a["name"], "version": "v" + p["version"],
                              "title": wl.get("title", ""), "points": list(wl.get("points") or []),
+                             "older": sources.pending_versions(p, pub["version"])[1:] if pub.get("version") else [],
                              "tone": {"success": "good", "failure": "bad", "running": "accent"}.get(p.get("ci_state")),
                              "extra": "　".join(x for x in ("雲端：" + p["ci_text"] if p.get("ci_text") else "", "" if wl else
                                                             "（worklog 裡沒有找到這一版的說明）") if x)})
@@ -899,7 +903,7 @@ class ReceiveBatchDialog(_Dialog):
                 cb.configure(state="disabled")
             Para(fr, text=f"{card.app['name']}  v{pend.get('version')}", font=f.h3, fg=t["text"], bg=t["surface2"], anchor="w").grid(
                 row=0, column=1, sticky="w")
-            said = sources.pending_line(pend)                      # 這版多了什麼，一句話（v0.68.0；以前只有時間和雲端結果）
+            said = sources.pending_line(pend, (v.get("published") or {}).get("version"))                      # 這版多了什麼，一句話（v0.68.0；以前只有時間和雲端結果）
             if ok and said:
                 Para(fr, text=said, font=f.body, fg=t["text"], bg=t["surface2"], anchor="w", justify="left", wraplength=380).grid(row=1, column=1, sticky="w")
             Para(fr, text=self.small_print(card, ok), font=f.small if ok else f.body, fg=t["muted"] if ok else t["bad"], bg=t["surface2"], anchor="w",
@@ -1100,8 +1104,9 @@ class BatchSummaryDialog(_Dialog):
             title = r["name"] + (f"　v{r['version']}" if r.get("version") else "")
             Para(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(row=0, column=1, sticky="w")
             if r["state"] == "ok":                          # 收好的寫這一版多了什麼（v0.75.0；以前只有花多久）
-                pub, _ts = win.hub.store.get_cache(r["app"], "published")
-                detail = ((pub or {}).get("notes") or [""])[0]
+                got = r.get("gained") or []                      # 一次好幾版的，每版最重要的那一條（v0.77.0）
+                detail = "\n".join([f"{len(got)} 版一起："] + ["・" + x for x in got[:4]] + ([f"　前面還有 {len(got) - 4} 版"] if len(got) > 4 else [])) \
+                    if len(got) > 1 else "".join(got)
                 mark += f"　{estimate.fmt_seconds(r['secs'])}" if r.get("secs") else ""
             else:
                 detail = (r.get("text") or "") + (f"\n下一步：{r['next']}" if r.get("next") else "")

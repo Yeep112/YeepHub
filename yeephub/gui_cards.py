@@ -611,7 +611,7 @@ class Card(RoundFrame):
         self.actions.clear()
         for w in self.side.winfo_children():
             w.destroy()
-        self.update_btn = self.later_btn = None
+        self.update_btn = self.later_btn = self.what_at = None
         self.update_folded = False      # 「有新版」縮成一句話（v0.61.0）：「稍後、先不要這一版」改放在「更多」
         lst = self.win.list_mode                # 列表排法：一行一個（v0.15.0）
         # 精簡排法（v0.61.0）：一格只有名字、狀態、按鈕，固定矮；點開（tile_open）才是完整的卡片（沒有截圖）
@@ -796,12 +796,7 @@ class Card(RoundFrame):
             # v0.24.0：預設收成一行「有新版 v… → v…　[更新] [▾]　▾ N 條說明」；說明、下載大小、時間點開才展開，
             # 「稍後／先不要這一版／暫停更新 1 週」收進 ▾ 選單（展開時照舊排出來）
             vers = [] if compact else sources.notes_between(pub, v["installed"])
-            lines = []
-            for ver, _date, ns in vers:
-                if len(vers) > 1:
-                    lines.append(("head", f"v{ver}"))
-                lines += [("item", n) for n in ns]
-            n_items = sum(1 for k, _t in lines if k == "item")
+            n_items = sum(len(ns) for _ver, _date, ns in vers)
             opened = self.notes_open and not compact
             head = tk.Frame(p, bg=p.cget("bg"))
             head.columnconfigure(0, weight=1)
@@ -815,11 +810,8 @@ class Card(RoundFrame):
                     self.label(p, f"這次會跳過 {len(vers) - 1} 版，一起更新到 v{pub['version']}：", "sub").grid(
                         row=rr, column=0, sticky="ew", pady=(4, 0))
                     rr += 1
-                # 項目符號後面不放空白：tk 只在空白斷行，中文長句會讓符號自己留在一行
-                if lines:
-                    text = "\n".join(("　" + t if k == "head" else "・" + t) for k, t in lines)
-                    self.label(p, text, "body").grid(row=rr, column=0, sticky="ew", pady=(4, 0))
-                    rr += 1
+                self.what_at = p
+                rr = self.draw_versions(p, rr, vers, older=3)
                 size = estimate.fmt_bytes(v["download_size"]) if v["download_size"] else "?"
                 if v["download_size"] and not v["download_size_exact"]:
                     size = "約 " + size
@@ -889,6 +881,7 @@ class Card(RoundFrame):
                 p = self.pend_panel = self.panel(r, "owner")
                 r += 1
                 stack = v.get("pending_stack") or []
+                vers = sources.pending_versions(pend, pub.get("version")) if pub.get("version") else []       # 一次收好幾版（v0.77.0）
                 opened = self.owner_notes_open and not compact
                 # v0.52.0：平常只有兩行——哪一版、雲端結果、按鈕；時間、上次收更新、這一版改了什麼，按「▾ 重點」才展開
                 self._pend_text = self.pend_line(v)
@@ -906,7 +899,7 @@ class Card(RoundFrame):
                 if waiting:
                     note = ""                    # 「會等它跑完」放在按鈕的說明裡（v0.56.0）：雲端一跑完少一行，整頁會跳一下
                 if opened:
-                    if len(stack) > 1:
+                    if len(stack) > 1 and len(vers) < 2:
                         note += ("\n" if note else "") + f"疊了 {len(stack)} 版（v{stack[0]} → v{stack[-1]}），收一次就好"
                     if lo is not None:
                         note += ("\n" if note else "") + f"時間：{estimate.fmt_range(lo, hi)}（{basis}）"
@@ -922,9 +915,11 @@ class Card(RoundFrame):
                     self.label(p, wl["title"], "body", font=self.f.bold).grid(row=rr, column=0, sticky="ew",
                                                                              pady=(6, 0))
                     rr += 1
-                if pts and opened:
-                    self.label(p, "\n".join("・" + x for x in pts), "body").grid(row=rr, column=0, sticky="ew", pady=(2, 0))
-                    rr += 1
+                self.what_at = p if opened else None
+                if opened:
+                    if len(vers) > 1:
+                        self.label(p, f"{len(vers)} 版一起收，收一次就好", "body").grid(row=rr, column=0, sticky="ew", pady=(6, 0))
+                    rr = self.draw_versions(p, rr + 1, vers if len(vers) > 1 else [("", "", pts)])
                 q = v.get("queued")
                 if q:
                     qr = tk.Frame(p, bg=p.cget("bg"))
@@ -980,6 +975,8 @@ class Card(RoundFrame):
         if after_owner is not None:          # 「另外有新版」那一行，接在待收（或剛收完）那一塊下面
             after_owner(r)
             r += 1
+        if self.beside and v["is_installed"] and status in ("latest", "website", "dev") and not (has_pending(v) and v.get("owner")):
+            r = self.draw_whats_new(r, v)
         entry_notes = [f"{e['label']}：{e['note']}" for e in app.get("entries", []) if e.get("note")]
         if entry_notes and not compact and not v["is_installed"]:        # 裝好了就不用再看怎麼裝（v0.52.0）
             self.label(self.body, "\n".join(entry_notes), "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
@@ -1301,6 +1298,41 @@ class Card(RoundFrame):
         text = f"{base}　花了 {estimate.fmt_seconds(d['secs'])}"
         room = self.win.card_width() - 2 * PAD - px(self.win, 40)
         return text if self.f.bold.measure(text) <= room else base
+
+    what_at = None               # 「改了什麼」展開的那一塊：從右邊的總覽點進來時捲到那裡（v0.77.0）
+
+    def draw_versions(self, p, r, vers, most=6, first=8, older=2):
+        """更新說明，一次好幾版的每一版一行版本號、下面是說明；最新的全部列，前面的每版最重要的一兩條（v0.77.0）。回傳下一列。"""
+        shown = [x for x in vers if x[2]][:most]
+        for i, (ver, _date, notes) in enumerate(shown):
+            if len(shown) > 1:
+                self.label(p, f"v{ver}", "sub", font=self.f.bold).grid(row=r, column=0, sticky="ew", pady=(8, 0))
+            # 項目符號後面不放空白：tk 只在空白斷行，中文長句會讓符號自己留在一行
+            self.label(p, "\n".join("・" + n for n in notes[:older if i else first]), "body").grid(row=r + 1, column=0, sticky="ew", pady=(2, 0))
+            r += 2
+        left = len([x for x in vers if x[2]]) - len(shown)
+        if left > 0:
+            self.label(p, f"前面還有 {left} 版", "muted").grid(row=r, column=0, sticky="ew", pady=(8, 0))
+            r += 1
+        return r
+
+    def draw_whats_new(self, r, v):
+        """右邊的詳細：這台電腦的這一版（和這次一起換過來的前面幾版）多了什麼。從「剛換好的」點進來直接展開（v0.77.0；以前點進來找不到那一句的下文）。"""
+        vers = self.win.hub.whats_new(self.app["id"], v["installed"])
+        if not vers:
+            return r
+        box = tk.Frame(self.body, bg=self.t["surface"])
+        box.grid(row=r, column=0, sticky="ew", pady=(6, 0))
+        box.columnconfigure(0, weight=1)
+        rr = 1
+        if self.notes_open:
+            self.what_at = box
+            self.label(box, "這一版多了什麼" if len(vers) < 2 else f"這次 {len(vers)} 版一起換過來，多了什麼", "body", font=self.f.bold).grid(row=0, column=0, sticky="ew")
+            rr = self.draw_versions(box, rr, vers)
+        fl = Flow(box, self.t["surface"])
+        fl.grid(row=rr, column=0, sticky="ew", pady=(4 if self.notes_open else 0, 0))
+        self.new_btn = fl.add(self.flow_link(fl, "▴ 收起" if self.notes_open else "▾ 這一版多了什麼", self.toggle_notes))
+        return r + 1
 
     def draw_finished(self, row, d):
         p = self.panel(row, "owner")

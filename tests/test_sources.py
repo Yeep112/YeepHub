@@ -110,6 +110,19 @@ class PendingTest(unittest.TestCase):
         self.assertEqual(sources.pending_line(None), "")
         self.assertEqual(sources.pending_line({"version": "1.0.0"}), "")
 
+    def test_older_waiting_versions_are_kept_short(self):
+        """前面疊的那幾版（v0.77.0）：每版只留兩句、最多十四版（存在這台電腦的檔不要變大）；history 寫壞了，這一版的說明照樣有。"""
+        long = {"version": "3.0.0", "notes": ["新"], "history": [{"version": f"2.{i}.0", "notes": ["a" * 500, "b", "c"]} for i in range(30, 0, -1)]}
+        notes, older = sources._release_in(json.dumps(long))
+        self.assertEqual((notes, len(older)), (["新"], sources.OLDER_VERSIONS))
+        self.assertEqual(older[0][0], "2.30.0")
+        self.assertEqual(len(older[0][2]), 2)
+        self.assertLess(len(older[0][2][0]), 150)
+        for bad in ("字串", [1, 2], [{"version": "1.0.0", "notes": "不是清單"}], {"a": 1}, None):
+            self.assertEqual(sources._release_in(json.dumps({"version": "3.0.0", "notes": ["新"], "history": bad})), (["新"], []), bad)
+        self.assertEqual(sources._release_in("不是 JSON"), ([], []))
+        self.assertEqual(sources._release_in("[1]"), ([], []))
+
     def test_pending_already_in_main_counts_as_released(self):
         """LowTempAnalysis：main 在 pending 上面多一個簽章 commit，pending 沒刪 → 算發佈過了（v0.3.0 誤判）。"""
         app = app_cfg("lowtempanalysis")

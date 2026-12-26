@@ -259,19 +259,35 @@ def pending_said(pend):
     return {"title": wl.get("title") or "", "points": list(wl.get("points") or [])}
 
 
-def pending_line(pend):
-    """這版多了什麼，一句話。沒有說明 → ""。"""
+def pending_versions(pend, latest):
+    """這一次會一起收到哪幾版（v0.77.0）：[(版本, 日期, [說明])]，新的在前。好幾個對話疊了好幾版時才會有兩個以上；
+    前面的只有 release.json 留著 history 的軟體知道，不知道的就只有最新這一版。"""
+    return notes_between(dict(pend or {}, notes=pending_said(pend)["points"]), latest)
+
+
+def pending_line(pend, latest=None):
+    """這版多了什麼，一句話；一次好幾版的前面寫幾版（latest：現在發佈到哪一版）。沒有說明 → ""。"""
     said = pending_said(pend)
-    return said["title"] or (said["points"] or [""])[0]
+    line = said["title"] or (said["points"] or [""])[0]
+    n = len(pending_versions(pend, latest)) if latest else 1
+    return f"{n} 版一起收：{line}" if n > 1 and line else line
 
 
-def _notes_in(text):
-    """release.json 的文字 → 更新說明；讀不懂、沒有 → []。"""
+OLDER_VERSIONS, OLDER_NOTES = 14, 2
+
+
+def _release_in(text):
+    """release.json 的文字 → (這一版的更新說明, 前面幾版 [[版本, 日期, [說明]]])；讀不懂、沒有 → 空的。前面的每版只留兩句（存在這台電腦的檔不要變大）。"""
     try:
-        got = json.loads(text).get("notes")
+        rel = json.loads(text)
+        notes = rel.get("notes")
     except (TypeError, ValueError, AttributeError):
-        return []
-    return _clean_notes(got, 8) if isinstance(got, list) else []
+        return [], []
+    try:
+        old = [[str(v), str(d or ""), [_plain(x) for x in _clean_notes(n, OLDER_NOTES)]] for v, d, n in UB.all_notes(rel)[1:OLDER_VERSIONS + 1] if isinstance(n, list)]
+    except (TypeError, AttributeError):                    # history 寫壞了：這一版的說明照樣有
+        old = []
+    return (_clean_notes(notes, 8) if isinstance(notes, list) else []), old
 
 
 def _plain(s, n=140):
@@ -301,9 +317,10 @@ def pending(app, net, worklogs=None):
         state, text_ci, secs = summarize_runs(net.check_runs(repo, sha))
         version = read_version_from(text, src)
         rel = main_relation(net, repo, refs.get("main"), sha)
+        notes, older = _release_in(text) if src.get("json") else ([], [])
         return {"version": version, "sha": sha, "ci_state": state, "ci_text": text_ci,
                 "ci_seconds": secs, "same_as_main": rel in ("behind", "identical"), "main_relation": rel,
-                "notes": _notes_in(text) if src.get("json") else [], "worklog": _worklog(net, repo, sha, version, worklogs)}
+                "notes": notes, "history": older, "worklog": _worklog(net, repo, sha, version, worklogs)}
     if spec["kind"] == "tallomi_update_json":
         repo = app["repo"]
         refs = net.refs(repo)

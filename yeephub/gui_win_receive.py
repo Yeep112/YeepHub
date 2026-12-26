@@ -463,6 +463,8 @@ class ReceiveMixin:
 
     def _run_receive(self, card, batch=False, by_ai=False):
         pend = card.v.get("pending") or {}
+        gained = [notes[0] for _v, _d, notes in sources.pending_versions(pend, (card.v.get("published") or {}).get("version")) if notes]      # 總結要寫這次多了什麼
+        gained = [sources.pending_line(pend)] + gained[1:] if gained else []
 
         def done(card, res, err):
             card.bg_receiving = False
@@ -499,7 +501,7 @@ class ReceiveMixin:
                 why = ((self.hub.last_receive(card.app["id"]) or {}).get("why") or {}) if not ok else {}
                 self._batch_results.append({
                     "app": card.app["id"], "name": card.app["name"], "state": "ok" if ok else "fail",
-                    "version": pend.get("version"), "secs": (res[1] if res else None),
+                    "version": pend.get("version"), "secs": (res[1] if res else None), "gained": gained if ok else [],
                     "text": (f"沒有完成：{err}" if err else why.get("title") or "沒有發佈"),
                     "next": why.get("next", "")})
                 self._batch_done(card, ok)

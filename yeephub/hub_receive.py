@@ -452,6 +452,7 @@ class ReceiveOps:
             if mark.get("result") == "published":
                 self.tell_updated(aid, mark.get("version"))
                 self.note_published(aid, mark.get("version"), now=fin)
+                self.note_jump(aid, (self.store.get_cache(aid, "published")[0] or {}).get("version"), mark.get("version"))
         if changed:
             self.store.save()
         return out
@@ -489,6 +490,7 @@ class ReceiveOps:
         if busy:
             raise HubError(str(RM.Busy(busy)))
         before, _ = self.store.get_cache(app_id, "pending")
+        was = (self.store.get_cache(app_id, "published")[0] or {}).get("version")
         # 收更新視窗最後幾行（v0.10.0）：先刪掉上一次的，跑完再讀（沒發佈時看得到原因）
         RL.clear(app_id)
         log = RL.tail_path(app_id)
@@ -532,5 +534,6 @@ class ReceiveOps:
         if done:                               # 開著的那個軟體下次回到前面時會說「關掉再打開就是新版」（v0.17.0）
             self.tell_updated(app_id, (before or {}).get("version"))
             self.note_published(app_id, (before or {}).get("version"))   # 網站幾分鐘後才跟上（v0.20.0）
+            self.note_jump(app_id, was, (before or {}).get("version"))   # 一次收了哪幾版（v0.77.0）
             self.store.save()
         return done, secs

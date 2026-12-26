@@ -53,6 +53,9 @@ class LayoutMixin:
         if has_pending(v) and self.hub.show_owner:
             said = sources.pending_said(v.get("pending"))
             n = len(said["points"]) or (1 if said["title"] else 0)
+            many = len(sources.pending_versions(v["pending"], (v.get("published") or {}).get("version")))
+            if many > 1:
+                return f"{many} 版一起"
         elif card_status(v) == "update":
             n = len((v.get("published") or {}).get("notes") or [])
         return f"{n} 條說明" if n else ""

@@ -6,6 +6,7 @@ from __future__ import annotations
 import time
 import tkinter as tk
 from . import hotkey as HK
+from . import sources
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 from .gui_cards import *  # noqa: F401,F403
@@ -287,6 +288,7 @@ class KeysMixin:
             if pend and self.hub.show_owner:
                 pts = (pend.get("worklog") or {}).get("points") or []
                 rows.append((pend.get("version"), "待收", pts))
+                rows += [(ver, "待收", notes) for ver, _d, notes in sources.pending_versions(pend, (pub or {}).get("version"))[1:]]
             if pub:
                 rows.append((pub.get("version"), "", pub.get("notes") or []))
                 rows += [(h[0], "", h[2] if len(h) > 2 else []) for h in (pub.get("history") or []) if h]

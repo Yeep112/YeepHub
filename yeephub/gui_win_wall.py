@@ -28,6 +28,7 @@ class WallMixin:
     side_open = False            # 視窗很窄、右邊那一塊放不下時：現在是不是打開著（蓋過封面）
     side_mode = "off"            # beside（在旁邊）／over（蓋過封面）／off
     _side_was = False            # 看某個軟體的詳細之前，那一塊是不是打開著：回去時回到原來的樣子
+    _side_y = 0.0                # 那時候捲到哪裡
     _picked_was = ("", "all")    # 上一次排版時的（搜尋的字, 分類）
     _wall_job = None
     _wall_ids = ()               # 封面現在的順序（開著的時候不會自己換位置）
@@ -432,6 +433,7 @@ class WallMixin:
             return None
         if self.side_aid is None:
             self._side_was = self.side_open
+            self._side_y = self.scroll.canvas.yview()[0]            # 回總覽時回到剛剛看的地方（v0.77.0）
         self.side_aid, self.side_open = aid, True
         self.wall_notes.pop(aid, None)
         if card.unfilled:
@@ -459,8 +461,12 @@ class WallMixin:
             if i != aid and card.winfo_manager():
                 card.grid_remove()
         if aid is None:
+            back = bool(side.host.winfo_manager())
             side.host.grid_remove()
             side.home.grid(row=0, column=0, sticky="ew")
+            if back:
+                self.root.update_idletasks()                         # 先知道總覽多高，才捲得到對的地方
+                self.scroll.canvas.yview_moveto(self._side_y)
             return
         if not self.cards[aid].winfo_manager():
             side.home.grid_remove()
@@ -528,6 +534,9 @@ class WallMixin:
             if card_status(v) == "update" and not v["dev_folder"] and not (c.busy and c.stage) and not self.focus_active():
                 pub = v.get("published") or {}
                 note = (pub.get("notes") or [""])[0]
+                n = len(sources.notes_between(pub, v["installed"]))
+                if n > 1 and note:
+                    note = f"{n} 版一起換：{note}"
                 update.append(dict(row, kind="update", lines=2, text=note or f"v{v['installed'] or '?'} → v{pub.get('version')}",
                                    btns=[("update", "更新", "solid" if not self.hub.show_owner else "soft", c.on_update),
                                          ("what", "改了什麼", "ghost", lambda a=aid: self.show_what(a))]))
@@ -586,7 +595,7 @@ class WallMixin:
     def _pending_row(self, c, v, pend, row, receiving, ready, testing, fix, later):
         aid, state = c.app["id"], pend.get("ci_state")
         fail = v.get("receive_fail") or {}
-        text = sources.pending_line(pend) or f"v{pend.get('version')}"
+        text = sources.pending_line(pend, (v.get("published") or {}).get("version")) or f"v{pend.get('version')}"
         if v.get("receive_busy"):
             testing.append(dict(row, kind="folder", lines=2, text=v["receive_busy"], btns=[]))
         elif v.get("can_receive") and v.get("rules_only"):
@@ -629,7 +638,10 @@ class WallMixin:
             if card is None or not card.v or aid in already:
                 continue
             pub = card.v.get("published") or {}
-            said = (pub.get("notes") or [""])[0]
+            vers = self.hub.whats_new(aid, card.v.get("installed"))
+            said = vers[0][2][0] if vers else (pub.get("notes") or [""])[0]
+            if len(vers) > 1:
+                said = f"{len(vers)} 版一起：{said}"
             rows.append({"kind": "fresh", "aid": aid, "app": card.app, "title": card.app["name"], "lines": 2, "btns": [],
                          "text": said or f"v{pub.get('version') or card.v.get('installed')}，{_ago(at)}", "open": lambda a=aid: self.show_what(a)})
         return [{"kind": "section", "title": "剛換好的"}] + rows if rows else []
@@ -641,6 +653,19 @@ class WallMixin:
             card.owner_notes_open = card.notes_open = True
             card.unfilled = True
             self.show_detail(aid)
+            self._later(30, lambda: self._see_what(aid))
+
+    def _see_what(self, aid):
+        """「改了什麼」在卡片下面、一打開看不到的話捲過去（v0.77.0；按鈕照樣留在畫面上，放得下就不動）。"""
+        card, canvas = self.cards.get(aid), self.scroll.canvas
+        spot = card.what_at if card is not None and self.side_aid == aid else None
+        if spot is None or not spot.winfo_exists():
+            return
+        self.root.update_idletasks()
+        top, end = spot.winfo_rooty() - self.inner.winfo_rooty(), spot.winfo_rooty() + spot.winfo_height() - self.inner.winfo_rooty()
+        room, total = canvas.winfo_height(), max(1, self.inner.winfo_height())
+        if end > room:
+            canvas.yview_moveto(max(0.0, min(top - px(self, 12), end - room + px(self, 12))) / total)
 
     def _sync_side(self):
         if self.side_mode == "off":

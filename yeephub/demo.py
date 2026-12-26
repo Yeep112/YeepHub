@@ -97,6 +97,9 @@ def make(owner_mode=True, root=None, extra=0, home="cards"):
                                              "ci_state": ["success", "failure", "running"][i % 3],
                                              "ci_text": ["全部通過", "Windows 沒過", "還在跑（2/3）"][i % 3],
                                              "ci_seconds": 300, "same_as_main": False,
+                                             # 兩個軟體疊了三版（v0.77.0）：一次收，每一版多了什麼都列得出來
+                                             "history": [["1.1.%d" % (i - 1), "2026-12-12", ["停在小圖上就看得到大圖，不用一張一張打開", "按空白鍵也可以"]],
+                                                         ["1.1.%d" % (i - 2), "2026-12-11", ["搜尋打想做的事就找得到"]]] if aid in ("magictool", "notebook") else [],
                                              "worklog": {"title": "示範：卡片換新樣子、修好一個問題",
                                                          "points": ["卡片加上漸層和進度條",
                                                                     "修好窄視窗時按鈕被切掉",
@@ -151,6 +154,11 @@ def calm(hub, now=None):
         have = (hub.view(app) or {}).get("installed") or "0.9.0"
         hub.store.put_cache(app["id"], "published", dict(pub or {}, version=have, notes=[said[i % len(said)], "修好幾個小問題"]))
         hub.store.put_cache(app["id"], "pending", None)
+    pub, _at = hub.store.get_cache("magictool", "published")            # 這個一次換了三版（v0.77.0）
+    if pub:
+        hub.store.put_cache("magictool", "published", dict(pub, history=[["0.8.0", "2026-12-12", ["停在小圖上就看得到大圖", "按空白鍵也可以"]],
+                                                                         ["0.7.0", "2026-12-11", ["樣品可以加照片"]], ["0.6.0", "2026-12-10", ["第一版"]]]))
+        hub.note_jump("magictool", "0.6.0", pub["version"])
     apps = [a["id"] for a in hub.apps(include_hub=False)]
     items = hub.store.section("events").setdefault("items", [])
     items += [{"t": now - 86400 * d - 1800 * k, "kind": "open", "app": apps[(d + k) % len(apps)], "text": "打開"}
