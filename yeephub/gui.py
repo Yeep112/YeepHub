@@ -509,13 +509,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def still(self):
         """這一段的重排、重畫做完才一次出現（stillpaint.Hold）；出來之前把排著的換行、對齊、標題列也一起做完，
         不要畫好了又跳一下。可以一層包一層，只有最外面那層做。"""
-        if self._whole is not None and self._whole.depth:        # 整個視窗都還沒畫（換外觀的中間）：不用再蓋一張
-            yield
-            return
-        canvas = self.scroll.canvas
-        if self._hold is None or self._hold.widget is not canvas:
-            self._hold = stillpaint.Hold(canvas, self.root)
-        hold = self._hold
+        hold, canvas = self._whole, self.scroll.canvas
+        if hold is None or not (hold.depth or hold.top is not None):      # 換外觀的那張還蓋著：接著用同一張，不要再拍（底下還沒畫好，拍到的是舊的）
+            if self._hold is None or self._hold.widget is not canvas:
+                self._hold = stillpaint.Hold(canvas, self.root)
+            hold = self._hold
         with hold:
             yield
             if hold.depth == 1:
