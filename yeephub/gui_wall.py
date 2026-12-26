@@ -264,9 +264,9 @@ class Wall(tk.Frame):
         u = (time.monotonic() % self.SWEEP_S) / self.SWEEP_S * 1.35 - 0.35
         for tile in going:
             x, y, w, h = self._sweep_box(tile)
-            a, b = max(0.0, u), min(1.0, u + 0.35)
-            if b > a:
-                c.create_rectangle(x + int(a * w), y, x + int(b * w), y + h, fill=tile.ink, outline="", tags=("sweep",))
+            a, b = int(max(0.0, u) * w), int(min(1.0, u + 0.35) * w)
+            if b > a:                                     # 剛要進來、快要出去的那一瞬間不到一個像素寬：不畫
+                c.create_rectangle(x + a, y, x + b, y + h, fill=tile.ink, outline="", tags=("sweep",))
         self._sweep_job = True
         self.win._later(self.SWEEP_MS, self._sweep)
 

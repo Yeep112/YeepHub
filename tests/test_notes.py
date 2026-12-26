@@ -158,10 +158,34 @@ class NotesTest(unittest.TestCase):
         dlg.share_btn.invoke()
         self.assertIn("https://yeep112.github.io/tallomi/", self.root.clipboard_get())          # 有自己的網站就給那一個
         self.assertNotIn("09:10", self.root.clipboard_get())                                    # 卡片上的數字不會跟著出去
+        w.open_notes("yeephub").share_btn.invoke()
+        self.assertTrue(self.root.clipboard_get().endswith("https://yeep112.github.io/YeepHub/"))
         app = dict(self.hub.app("magpie"))
         many = [("2.0.0", "", [f"第 {i} 件事" for i in range(9)])]
         self.assertIn("（還有 3 項）", self.gui.share_text(self.hub, app, many))
         w.notes_dlg.close()
+
+    def test_twenty_versions_at_once(self):
+        """很久沒收、或一個晚上疊了二十版（v0.85.0）：先列新的六版，前面的收成一行，點了才展開；字一樣不能被切掉。"""
+        from yeephub.yeep_core import layoutcheck
+        w = self.open()
+        pend, _ = self.hub.store.get_cache("notebook", "pending")
+        old = [[f"1.1.{i}", "2026-12-12", [f"第 {i} 版的重點：" + LONG]] for i in range(5, -1, -1)] + [[f"1.0.{i}", "2026-12-11", [f"更早的第 {i} 版"]] for i in range(15, 6, -1)]
+        self.hub.store.put_cache("notebook", "pending", dict(pend, history=old))
+        w.refresh_cards()
+        dlg = w.open_notes("notebook")
+        self.gui._pump(self.root, 5)
+        self.assertEqual(len(dlg.vers), 16)
+        head = next(x for x in dlg.inner.winfo_children() if "前面還有 10 版（v1.0.7 開始）" in " ".join(self.gui._all_text(x)))
+        body = dlg._fold_bodies[0]
+        self.assertFalse(body.winfo_ismapped())
+        self.assertTrue(head.winfo_ismapped())
+        body.flip()
+        self.gui._pump(self.root, 6)
+        self.assertTrue(body.winfo_ismapped())
+        self.assertIn("更早的第 7 版", self.text(dlg))
+        self.assertEqual(layoutcheck.audit(dlg.top, "二十版")[0], [])
+        dlg.close()
 
     def test_keyboard_scrolls_long_notes(self):
         w = self.open()

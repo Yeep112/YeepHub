@@ -37,7 +37,7 @@ def share_text(hub, app, vers, most=6):
     lines = [sources.brief(n, 48) for _v, _d, notes in vers for n in notes][:most]
     left = sum(len(notes) for _v, _d, notes in vers) - len(lines)
     site = str(hub.cfg.get("hub", {}).get("site_url") or hub.cfg.get("site_url") or "")
-    url = (app.get("published") or {}).get("website") or (f"{site}#app/{app['id']}" if site and not app.get("added") == "user" else "")
+    url = (app.get("published") or {}).get("website") or (site if app.get("role") == "hub" else f"{site}#app/{app['id']}" if site else "")
     return "\n".join([f"{app['name']} 更新到 v{vers[0][0]}"] + ["・" + x for x in lines] + ([f"（還有 {left} 項）"] if left > 0 else [])
                      + ([f"完整說明和下載：{url}"] if url else []))
 
@@ -46,6 +46,7 @@ class NotesDialog(_Dialog):
     """上面是那個軟體的封面，下面一版一段：左邊版本和日期，右邊每一條先講重點、再講細節。"""
 
     ART = 104
+    OPEN = 6                     # 一次換很多版（八版以上）：先列新的這幾版，前面的收起來
 
     def __init__(self, win, aid, ver=None):
         self.aid = aid
@@ -56,7 +57,7 @@ class NotesDialog(_Dialog):
         self.app, self.vers = app, vers
         n, ver = len(vers), vers[0][0] if vers else ""
         self.hero(n if n > 1 else "", {"receive": "版一起收", "update": "版一起換", "now": "版一起換過來的"}[self.kind] if n > 1 else f"v{ver} 多了什麼")
-        self.sub.configure(text=app["name"] + (f"　v{old} → v{ver}" if old and n > 1 else f"　{vers[0][1]}" if vers and vers[0][1] else ""))
+        self.sub.configure(text=app["name"] + (f"　v{old} → v{ver}" if old and n > 1 else f"　v{vers[-1][0]}～v{ver}" if n > 1 else f"　{vers[0][1]}" if vers and vers[0][1] else ""))
         # 封面放最上面，其他的往下移一列
         self.art = CoverArt(self.top, win, t["surface"])
         self.art.grid(row=0, column=0, sticky="ew")
@@ -69,25 +70,35 @@ class NotesDialog(_Dialog):
         self._art_w = 0
         self.top.bind("<Configure>", self._on_size, add="+")
         self.art.show(app, px(win, 660), px(win, self.ART))
-        for i, (ver, date, notes) in enumerate(vers):
-            fr = self.row_frame(2 * i)
-            tag = tk.Frame(fr, bg=t["surface"])
-            tag.grid(row=0, column=0, rowspan=2 * len(notes), sticky="n", padx=(0, px(win, 16)))
-            tag.columnconfigure(0, minsize=px(win, 74))
-            Para(tag, text=f"v{ver}", font=f.bold, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=0, sticky="w")
-            if date:
-                Para(tag, text=str(date)[5:].replace("-", "/"), font=f.small, fg=t["muted"], bg=t["surface"], anchor="w").grid(row=1, column=0, sticky="w")
-            for k, note in enumerate(notes):
-                first, rest = sources.lead(note)
-                Para(fr, text=first, font=f.bold, fg=t["text"], bg=t["surface"], anchor="w", justify="left", wraplength=420).grid(
-                    row=2 * k, column=1, sticky="w", pady=(px(win, 10) if k else 0, 0))
-                if rest:
-                    Para(fr, text=rest, font=f.body, fg=t["sub"], bg=t["surface"], anchor="w", justify="left", wraplength=420).grid(
-                        row=2 * k + 1, column=1, sticky="w", pady=(px(win, 2), 0))
-            if i < n - 1:
-                tk.Frame(self.inner, bg=t["border"], height=1).grid(row=2 * i + 1, column=0, sticky="ew", padx=14)
+        shown = vers if n <= self.OPEN + 1 else vers[:self.OPEN]
+        for i, row in enumerate(shown):
+            self._version(i, row, last=i == len(shown) - 1)
+        if len(shown) < n:
+            rest = self.fold(2 * n, f"前面還有 {n - len(shown)} 版（v{vers[-1][0]} 開始）", "older")
+            for i, row in enumerate(vers[len(shown):]):
+                self._version(i, row, last=i == n - len(shown) - 1, host=rest)
         self._buttons(v)
         self._fit_height()
+
+    def _version(self, i, row, last=False, host=None):
+        """一版一段：左邊版本和日期，右邊每一條先粗的重點、再細節。"""
+        win, t, f, (ver, date, notes) = self.win, self.t, self.f, row
+        fr = self.row_frame(2 * i, host=host)
+        tag = tk.Frame(fr, bg=t["surface"])
+        tag.grid(row=0, column=0, rowspan=2 * len(notes), sticky="n", padx=(0, px(win, 16)))
+        tag.columnconfigure(0, minsize=px(win, 74))
+        Para(tag, text=f"v{ver}", font=f.bold, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=0, sticky="w")
+        if date:
+            Para(tag, text=str(date)[5:].replace("-", "/"), font=f.small, fg=t["muted"], bg=t["surface"], anchor="w").grid(row=1, column=0, sticky="w")
+        for k, note in enumerate(notes):
+            first, rest = sources.lead(note)
+            Para(fr, text=first, font=f.bold, fg=t["text"], bg=t["surface"], anchor="w", justify="left", wraplength=420).grid(
+                row=2 * k, column=1, sticky="w", pady=(px(win, 10) if k else 0, 0))
+            if rest:
+                Para(fr, text=rest, font=f.body, fg=t["sub"], bg=t["surface"], anchor="w", justify="left", wraplength=420).grid(
+                    row=2 * k + 1, column=1, sticky="w", pady=(px(win, 2), 0))
+        if not last:
+            tk.Frame(host or self.inner, bg=t["border"], height=1).grid(row=2 * i + 1, column=0, sticky="ew", padx=14)
 
     def _fit_height(self):
         """說明不多的時候視窗矮一點，下面不要空一大塊；多的照原本的高度，裡面捲。"""
@@ -142,7 +153,7 @@ class NotesDialog(_Dialog):
     def shareable(self):
         """大家拿得到的那一版才有「複製給同事」：清單裡的軟體、已經發佈的。自己加的軟體沒有。"""
         pub = (self.win.hub.view(self.app).get("published") or {}).get("version")
-        return bool(self.vers and pub and not self.app.get("local") and self.app.get("role") != "hub" and not sources.newer(self.vers[0][0], pub))
+        return bool(self.vers and pub and not self.app.get("local") and not sources.newer(self.vers[0][0], pub))
 
     def share(self):
         """放進剪貼簿，貼到 LINE、信裡。"""

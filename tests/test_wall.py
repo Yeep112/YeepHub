@@ -130,6 +130,11 @@ class WallTest(_WallCase):
                 seen.add(int(x0))
             return len(seen) > 3
         self.assertTrue(until(self.root, moving, 8))
+        wide = w.wall.SWEEP_S                                 # 剛要進來、快要出去的那一瞬間不到一個像素寬（v0.85.0；雲端剛好碰到過一次）
+        for at in (0.0, 1e-4, 0.999999, 0.5):
+            with mock.patch("yeephub.gui_wall.time.monotonic", return_value=at * wide):
+                w.wall._sweep()
+            moving()
         w.cards["magictool"].opening = False
         w.wall_sync()
         self.assertTrue(until(self.root, lambda: w.wall._sweep_job is None and not c.find_withtag("sweep"), 5))
