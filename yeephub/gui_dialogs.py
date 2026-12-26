@@ -10,7 +10,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
-from . import ROOT, __version__, bundled, config, estimate, localapps, procs, sources, textfix
+from . import ROOT, __version__, bundled, config, estimate, localapps, moving, procs, sources, textfix
 from .gui_base import *  # noqa: F401,F403
 
 __all__ = [
@@ -33,6 +33,8 @@ __all__ = [
     "ActivityDialog",
     "HealthDialog",
     "StallShareDialog",
+    "MoveDialog",
+    "RestoreDialog",
     "PluginsDialog",
     "MiniBar",
 ]
@@ -1700,6 +1702,206 @@ class StallShareDialog(_Dialog):
             except tk.TclError:
                 pass
             self._tick_job = None
+        super().close()
+
+
+class _MoveBase(_Dialog):
+    """準備換電腦、從搬家檔還原共用的：標題、一條一條的說明、輸入密語的框。密語只在這個視窗的變數裡，關掉就沒了。"""
+
+    def head(self, row, text):
+        Para(self.inner, text=text, font=self.f.bold, fg=self.t["text"], bg=self.t["surface"], anchor="w").grid(
+            row=row, column=0, sticky="w", padx=8, pady=(12, 2))
+
+    def fixed(self, like):
+        """等寬字：0 和 1、8 和 B 比較不會看錯。大小照 like。"""
+        font = tkfont.Font(root=self.top, name="TkFixedFont", exists=True).copy()
+        font.configure(size=tkfont.Font(root=self.top, font=like).cget("size"))
+        self._fonts = getattr(self, "_fonts", []) + [font]           # 留著：沒人用的 Font 會被 tk 收走
+        return font
+
+    def points(self, row, lines, marks=None):
+        t, f = self.t, self.f
+        fr = self.row_frame(row, t["surface2"])
+        for i, text in enumerate(lines):
+            mark = marks[i] if marks else "・"
+            Para(fr, text=mark, font=f.body, fg=t["good"] if mark == "✓" else t["muted"], bg=fr.cget("bg"), width=2).grid(
+                row=i, column=0, sticky="n", pady=2)
+            Para(fr, text=text, font=f.body, fg=t["text"], bg=fr.cget("bg"), anchor="w", justify="left").grid(
+                row=i, column=1, sticky="w", pady=2)
+        return fr
+
+    def entry_row(self, row, label, var, width=36):
+        t, f = self.t, self.f
+        fr = self.row_frame(row, t["surface2"])
+        Para(fr, text=label, font=f.body, fg=t["text"], bg=fr.cget("bg"), anchor="w", justify="left").grid(row=0, column=1, sticky="w")
+        box = tk.Frame(fr, bg=t["surface"], highlightthickness=1, highlightbackground=t["border"], highlightcolor=t["accent"])
+        box.grid(row=1, column=1, sticky="ew", pady=(6, 0))
+        box.columnconfigure(0, weight=1)
+        e = tk.Entry(box, textvariable=var, font=self.fixed(f.body), bd=0, relief="flat", bg=t["surface"], fg=t["text"],
+                     insertbackground=t["text"], highlightthickness=0, width=width)
+        e.grid(row=0, column=0, sticky="ew", ipady=6, padx=10)
+        self.note = Para(fr, text="", font=f.small, fg=t["bad"], bg=fr.cget("bg"), anchor="w", justify="left")
+        self.note.grid(row=2, column=1, sticky="w")
+        return e
+
+    def buttons(self, *btns):
+        self.foot.clear()
+        for text, fn, kind in btns:
+            self.foot.add(Btn(self.foot, self.win, text, command=fn, kind=kind))
+
+
+class MoveDialog(_MoveBase):
+    """準備換電腦（v0.65.0）：先產生救援密語、確定使用者抄好了，才選位置存檔。只有擁有者的電腦有。"""
+
+    WHAT = "放進去的：Tallomi 的私人設定檔（發佈私鑰、試算表 ID、初始金額、持股），LowTempAnalysis 的發佈私鑰。"
+    NOT = "不放的：帳本、日誌、量測資料，要另外搬。Tallomi 的帳本在 %APPDATA%\\Pennyworth，不在 D:\\pennyworth。"
+    WHERE = "只存到你選的位置，存之前就加密。不上傳，不寫紀錄，AI 連線讀不到。"
+    BOTH = "要打開，檔案和密語缺一個都不行。兩個都不見就救不回來；兩個放在一起被拿走，對方就能冒充你發佈。請分開放。"
+
+    def __init__(self, win):
+        super().__init__(win, "準備換電腦", "620x620", attr="move_dlg")
+        self.phrase = None
+        self.typed = tk.StringVar(self.top)
+        self.intro()
+
+    def intro(self):
+        self.clear()
+        last = self.win.hub.ui_get("move_made", None)
+        self.sub.configure(text="做一份加密的搬家檔。電腦壞掉、換新的，都能用它把擁有者的身分救回來。"
+                                + (f"上次做：{last}。" if last else ""))
+        self.head(0, "開始之前先知道")
+        self.points(1, (self.WHAT, self.NOT, self.WHERE, self.BOTH))
+        self.head(2, "會怎麼做")
+        self.points(3, ("畫面顯示一組 28 個字的救援密語，你存進手機的密碼 App，再抄一份在紙上",
+                        "輸入最後兩組，確定你抄好了", "選隨身碟存搬家檔"), ("1", "2", "3"))
+        self.buttons(("產生救援密語", self.ask_phrase, "primary"), ("關閉", self.close, "ghost"))
+
+    def ask_phrase(self):
+        """每按一次都是新的一組；舊的搬家檔要用它自己那一組。"""
+        win, t, f = self.win, self.t, self.f
+        self.phrase = moving.new_phrase()
+        self.typed.set("")
+        self.clear()
+        hide_from_capture(self.top)
+        self.sub.configure(text="只會顯示這一次，關掉就看不到了。不要截圖，不要貼到聊天軟體或 AI 對話。")
+        groups = self.phrase.split("-")
+        self.head(0, "你的救援密語")
+        fr = self.row_frame(1, t["warn_bg"])
+        self.shown = Para(fr, text="-".join(groups[:4]) + "-\n" + "-".join(groups[4:]), font=self.fixed(f.h2), fg=t["text"], bg=fr.cget("bg"),
+                          anchor="w", justify="left")
+        self.shown.grid(row=0, column=1, sticky="w")
+        Para(fr, text="沒有英文字母 O、I、L、U：看起來像的都是數字 0 和 1。大小寫沒關係。", font=f.small, fg=t["sub"], bg=fr.cget("bg"),
+             anchor="w", justify="left").grid(row=1, column=1, sticky="w", pady=(6, 0))
+        self.head(2, "放在哪裡")
+        self.points(3, ("手機：密碼 App 新增一筆，名稱寫「Yeep Hub 救援密語」，密語打在密碼那一格",
+                        "紙本：抄一份，收在跟隨身碟不同的地方"))
+        self.entry = self.entry_row(4, "抄好之後，看著手機或紙上的，輸入最後兩組（8 個字）", self.typed, 14)
+        self.entry.bind("<Return>", lambda e: self.save())
+        self.buttons(("選位置，存搬家檔…", self.save, "primary"), ("取消", self.close, "ghost"))
+
+    def typed_ok(self):
+        want = "".join(self.phrase.split("-")[-2:])
+        got = "".join(c for c in self.typed.get().upper() if c.isalnum()).translate(str.maketrans("OIL", "011"))
+        return got == want
+
+    def save(self, path=None):
+        win = self.win
+        if not self.typed_ok():
+            self.note.configure(text="最後兩組不一樣：跟手機或紙上的再對一次")
+            self.entry.focus_set()
+            return None
+        path = path or filedialog.asksaveasfilename(parent=self.top, title="搬家檔存在哪裡（建議隨身碟）", defaultextension=moving.SUFFIX,
+                                                    initialfile=moving.file_name(), filetypes=[("Yeep Hub 搬家檔", "*" + moving.SUFFIX)])
+        if not path:
+            return None
+        bad = moving.place_problem(path)
+        if bad and (bad[0] or not messagebox.askyesno(win.hub.name, bad[1] + "。\n\n還是要存在這裡嗎？", parent=self.top)):
+            self.note.configure(text=bad[1] if bad[0] else "還沒存：換一個位置再試")
+            return None
+        try:
+            res = win.hub.move_make(path, self.phrase)
+        except moving.MoveError as e:
+            self.note.configure(text=str(e))
+            return None
+        self.phrase = None                                  # 存好了就不留
+        self.typed.set("")
+        self.clear()
+        self.sub.configure(text="存好了，也讀回來打開過一次，確定救得回來。")
+        self.head(0, "放進去的")
+        self.points(1, res["apps"], ["✓"] * len(res["apps"]))
+        self.head(2, "接下來")
+        self.points(3, ("把隨身碟拔下來收好，跟抄密語的紙分開放",
+                        "換電腦時：新電腦裝好 Yeep Hub，按「⋯」→「搬家、備份、整理空間」→「從搬家檔還原」",
+                        "換了發佈金鑰，或改了 Tallomi 的私人設定檔，要重做一份。其他時候不用管"))
+        self.buttons(("關閉", self.close, "primary"))
+        return res
+
+    def close(self):
+        self.phrase = None
+        super().close()
+
+
+class RestoreDialog(_MoveBase):
+    """從搬家檔還原（v0.65.0）。每台電腦都有這一項：沒有檔案和密語，按了也沒有東西。"""
+
+    MARK = {moving.PUT: "✓", moving.HAVE: "✓", moving.KEPT: "!", moving.WAIT: "…", moving.WRONG: "✕"}
+
+    def __init__(self, win, path=None):
+        super().__init__(win, "從搬家檔還原", "620x600", attr="restore_dlg")
+        self.path, self.typed = path, tk.StringVar(self.top)
+        self.show()
+
+    def show(self):
+        t, f = self.t, self.f
+        self.clear()
+        self.sub.configure(text="換了電腦，用以前存的搬家檔和救援密語，把發佈私鑰放回來。也可以拿來檢查搬家檔還打不打得開。")
+        self.head(0, "搬家檔")
+        fr = self.row_frame(1, t["surface2"])
+        self.file_text = Para(fr, text=os.path.basename(self.path) if self.path else "還沒選", font=f.body, fg=t["text"], bg=fr.cget("bg"),
+                              anchor="w", justify="left")
+        self.file_text.grid(row=0, column=1, sticky="w")
+        Btn(fr, self.win, "選檔案…", command=self.pick).grid(row=0, column=2, sticky="e", padx=(8, 0))
+        self.head(2, "救援密語")
+        self.entry = self.entry_row(3, "看著手機或紙上的輸入，28 個字。大小寫、有沒有短線都可以", self.typed)
+        self.entry.bind("<Return>", lambda e: self.go())
+        self.head(4, "不會做的事")
+        self.points(5, ("已經在這台電腦的檔不會被蓋掉", "私鑰對不上的不會放", "帳本不在搬家檔裡，要另外搬"))
+        self.buttons(("還原", self.go, "primary"), ("關閉", self.close, "ghost"))
+
+    def pick(self, path=None):
+        path = path or filedialog.askopenfilename(parent=self.top, title="選搬家檔", filetypes=[("Yeep Hub 搬家檔", "*" + moving.SUFFIX), ("全部檔案", "*.*")])
+        if path:
+            self.path = path
+            self.file_text.configure(text=os.path.basename(path))
+            self.note.configure(text="")
+            self.entry.focus_set()
+        return path
+
+    def go(self):
+        if not self.path:
+            self.note.configure(text="先選搬家檔")
+            return None
+        try:
+            res = self.win.hub.move_restore(self.path, self.typed.get())
+        except moving.MoveError as e:
+            self.note.configure(text=str(e))
+            return None
+        self.typed.set("")
+        self.clear()
+        self.sub.configure(text=f"檔案和密語都對。這份是 {res['made']} 做的。")
+        self.head(0, "結果")
+        self.points(1, [f"{name}：{text}" for name, _k, text in res["rows"]], [self.MARK[k] for _n, k, _t in res["rows"]])
+        if res["put"]:
+            self.head(2, "接下來")
+            self.points(3, ("結束 Yeep Hub 再打開，就會是擁有者的畫面", "舊電腦還在的話，確定新的都正常之後，把舊電腦上的私鑰和帳本清掉"))
+        self.buttons(("關閉", self.close, "primary"))
+        return res
+
+    def close(self):
+        try:
+            self.typed.set("")
+        except tk.TclError:
+            pass
         super().close()
 
 

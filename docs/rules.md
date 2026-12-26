@@ -40,7 +40,7 @@
    更新：下載 → 驗證（版本號對、有啟動檔、有簽章的要過簽章）→ 逐檔覆蓋（使用者的設定、資料在 `install.preserve` 裡不動）→ 保留上一版可一鍵還原。任何一步失敗就恢復原狀。
 4. **開發資料夾（有 `.git`）不用 Yeep Hub 更新**，只用收更新或 GitHub Desktop。
 5. **簽章**：LowTempAnalysis 的公鑰以電腦上已經裝的那一份為準，第一次才用 apps.json 寫的；下載的 zip 自己帶的公鑰不算。
-   Yeep Hub 只驗證、不簽章；**私鑰永遠不離開使用者電腦**，不要索取、不要上傳。
+   Yeep Hub 只驗證、不簽章；**私鑰不離開使用者電腦**，不要索取、不要上傳（唯一的例外：第 104 條的搬家檔）。
 21. **暫停更新**：「先不要這一版」（skip，只略過這一版）和「暫停更新 1 週」（pause，存到期時間，過期自動恢復）分開存；都只影響提醒，不影響收更新。
 23. **定期清理更新用完的暫存**（使用者 2026-12-14）：`yeephub/housekeep.py`。打開 Yeep Hub 時離上次超過一天才清一次（背景執行緒、一次就結束，不常駐、不排程），
     「⋯」→「整理空間」馬上清。只清 Yeep Hub 自己的東西：`downloads/` 沒被用到的暫存、過期的 staged、30 天以上的紀錄、沒在用的 `media/`、
@@ -330,7 +330,7 @@
 14. **工作列身分**：Yeep Hub 用自己的 AppUserModelID（`yeephub.APP_ID` = `Yeep112.YeepHub`）。`gui.main()` 開 Tk 視窗**之前**呼叫 `taskbar.set_app_id()`，
     捷徑（`tools/shortcut.py` → `tools/set_app_id.ps1`）也寫同一個 ID，釘選的捷徑和開著的視窗才是同一格。不要改這個 ID（改了大家的釘選會變兩格）。
     `set_app_id.ps1` 只放 ASCII（Windows PowerShell 5 讀沒有 BOM 的檔案用系統編碼）。
-27. **設定備份**（`prefs.py`）：匯出不放安裝資料夾、AI 權限、擁有者的東西、快取、私鑰；匯入只收認得的欄位、圖片照 `media.import_picture` 的規則檢查。
+27. **設定備份**（`prefs.py`）：匯出不放安裝資料夾、AI 權限、擁有者的東西、快取、私鑰（搬私鑰用第 104 條的搬家檔）；匯入只收認得的欄位、圖片照 `media.import_picture` 的規則檢查。
     加新的畫面設定時，要不要放進備份要想清楚（加進 `UI_KEYS` 或特別說明不放）。
 31. **整包搬家**（`portable.py`、`config.data_dir`）：程式資料夾有 `YeepHubData\` 就用它；開發資料夾（有 .git）不能用，`.gitignore` 也擋 `/YeepHubData*/`。
 36. **體檢的 Python、捷徑檢查**只讀檔（bat 前 20 KB、.lnk），只在 Windows；捷徑只看「指到不存在的地方」才報（`Hub._bad_shortcuts`），不改捷徑。
@@ -388,6 +388,12 @@
     以前只看 `D:\\MagicTool` 這種資料夾有沒有 `.git` 和 bat：公開 repo 誰都能下載，放到一樣的位置就看得到擁有者畫面（收不成，因為沒有 GitHub 登入和私鑰）。
     通用的規則在 `CLAUDE.md` 隱私那一節「擁有者和使用者分開」，用 `tools/privacy_rule.py` 放到每個 repo。
     - 換發佈金鑰時三個地方要一起換：LowTempAnalysis `lta/release_key.pub`、這裡的 `docs/apps.json`、Magic Tool `magic/ai/ownerkey.py`。雲端測試跑 `tools/check_keys.py --github`，不一樣就不通過。
+104. **搬家檔**（v0.65.0，`moving.py`；使用者 2026-12-26 21:09 兩次同意「準備換電腦」「從搬家檔還原」）：換電腦、電腦壞掉時把擁有者的身分救回來。
+    - 同意的只有：Tallomi 的私人設定檔（發佈私鑰、試算表 ID、初始金額、持股）、LowTempAnalysis 的發佈私鑰，加密後存到使用者選的位置。**多放一種資料、多一個去處，要重新問兩次。**帳本不讀、不放。
+    - 只有使用者在畫面上按。**不能做成 AI 工具、命令列、排程、自動備份**，不連網、不寫紀錄；state 只記哪一天做過。密語不存、不印，視窗關掉就沒了；顯示密語的視窗在 Windows 上不進截圖和錄影。
+    - 做的時候 `moving.make` 自己再看一次是不是擁有者。還原是每台電腦都有的一項（新電腦還不是擁有者），但沒有檔案和密語就沒有東西：認的還是真的私鑰，不是按過這個按鈕。
+    - 要放哪裡只看自己的 `apps.json`，不看檔案裡寫的；已經有的不蓋掉；公鑰對不上的不放。加了要簽章私鑰的軟體，`gui_dialogs.MoveDialog.WHAT` 的說明要跟著改（而且要先問）。
+    - 加密只用標準函式庫的 PBKDF2、HMAC-SHA256，先驗證才解開。格式要改就加 `VERSION`，舊的要一直打得開。測試只用編的金鑰。
 
 ### AI 連線
 

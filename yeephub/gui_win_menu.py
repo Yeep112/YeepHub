@@ -165,7 +165,10 @@ class MenuMixin:
                                    lambda k=k: self.set_close_mode(k)) for k, text in self.CLOSE_MODES
                                   if k != "tray" or self.tray_ok()])]
         care = [("整理空間（清掉更新用完的暫存）", self.do_housekeep), None,
-                ("匯出設定…（換電腦用）", self.on_export), ("匯入設定…", self.on_import)] + move
+                ("匯出設定…（換電腦用）", self.on_export), ("匯入設定…", self.on_import)] + move + [None]
+        if hub.show_owner:
+            care.append(("準備換電腦（做加密的搬家檔）…", self.open_move))
+        care.append(("從搬家檔還原…", self.open_restore))
         adv = [("AI 連線（讓 Claude 看這裡的軟體狀態）…", self.on_ai),
                (tick(hub.ui_get("ai_auto", False), "AI 連線跟著 Yeep Hub 一起開"), self.toggle_ai_auto),
                (tick(bool(hub.stall_share_until()), "讓 Claude 讀畫面停頓（怎麼開、給什麼）…"), self.open_stall_share), None,
@@ -310,6 +313,21 @@ class MenuMixin:
         for card in self.cards.values():
             card.refresh(self.hub.view(card.app))
         return freed
+
+    # ---- 搬家檔（v0.65.0）----
+    def open_move(self):
+        if not self.hub.show_owner:
+            return None
+        if self.move_dlg is not None:
+            self.move_dlg.close()
+        self.move_dlg = MoveDialog(self)
+        return self.move_dlg
+
+    def open_restore(self):
+        if self.restore_dlg is not None:
+            self.restore_dlg.close()
+        self.restore_dlg = RestoreDialog(self)
+        return self.restore_dlg
 
     # ---- 設定備份（v0.6.0）----
     def on_export(self):

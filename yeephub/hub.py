@@ -684,6 +684,26 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         """畫面上要不要出現擁有者的東西（收更新按鈕、待收的版本、擁有者模式標籤）：擁有者、而且不在展示模式。"""
         return self.owner_mode and not self.present
 
+    move_apps = None            # 只給測試用：換成指到暫存資料夾的清單
+
+    def _move_list(self):
+        if self.move_apps is None and getattr(self, "demo_root", None):
+            return []                                       # 示範資料：不要去碰這台電腦真的私鑰
+        return self.apps() if self.move_apps is None else self.move_apps
+
+    def move_make(self, path, phrase):
+        """準備換電腦：做加密的搬家檔（v0.65.0，moving.py）。只有畫面上那顆按鈕會叫；AI 工具不能接這個。"""
+        from . import moving
+        if not self.owner_mode:
+            raise moving.MoveError("這台電腦沒有可以搬的東西")
+        res = moving.make(self._move_list(), path, phrase)
+        self.ui_set("move_made", time.strftime("%Y-%m-%d"))
+        return res
+
+    def move_restore(self, path, phrase):
+        from . import moving
+        return moving.restore(self._move_list(), path, phrase)
+
     @property
     def ai_owner(self):
         """AI 連線用的「擁有者的電腦」：有開發資料夾，而且有一個軟體的發佈私鑰是真的（見 owner.key_verified）。

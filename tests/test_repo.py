@@ -86,7 +86,7 @@ class RepoTest(unittest.TestCase):
             "pathlib", "queue", "re", "shutil", "signal", "subprocess", "sys", "tempfile", "threading", "time",
             "tkinter", "typing", "unittest", "urllib", "webbrowser", "zipfile", "collections", "functools",
             "itertools", "math", "string", "struct", "datetime", "platform", "socket", "ssl", "errno", "stat", "fnmatch", "warnings",
-            "base64", "secrets", "http", "traceback", "winreg", "msvcrt", "_winapi"}  # 只在 Windows 上 import（Linux 產生的清單裡沒有）
+            "base64", "hmac", "secrets", "http", "traceback", "winreg", "msvcrt", "_winapi"}  # 只在 Windows 上 import（Linux 產生的清單裡沒有）
         for p in files((".py", ".pyw")):
             if os.sep + "tests" + os.sep in p:
                 continue

@@ -118,6 +118,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._receive_chain = False
         self.sleeping = False
         self.minibar = self.plugins_dlg = self.activity_dlg = self.health_dlg = self.stall_dlg = None
+        self.move_dlg = self.restore_dlg = None
         self.check_dlg = None                      # 收更新前檢查（v0.9.1）
         self.summary_dlg = None                    # 一個一個收的總結（v0.10.0）
         self.on_quit = None                        # 真的結束時（main 停掉「只開一個」的伺服器）
@@ -157,7 +158,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     # ---- 建畫面（換主題時整個重建） ----
     DIALOGS = ("palette", "versions_dlg", "settings_dlg", "looks_dlg", "welcome_dlg", "rollback_dlg", "plugins_dlg", "activity_dlg",
-               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg", "stall_dlg")
+               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg", "stall_dlg", "move_dlg", "restore_dlg")
 
     def build(self, first_screen=False):
         """整個畫面重建。first_screen（v0.53.0，換外觀、換排法用）：先畫看得到的卡片，其他的一次幾張接著畫，不用等全部好。"""
@@ -1753,7 +1754,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 card._anim.stop()
         self.hide_tip()
         for dlg in list(self.log_dlgs) + [self.settings_dlg, self.looks_dlg, self.rollback_dlg, self.plugins_dlg, self.activity_dlg, self.health_dlg, self.minibar,
-                                           self.receive_dlg, self.check_dlg, self.summary_dlg, self.stall_dlg]:
+                                           self.receive_dlg, self.check_dlg, self.summary_dlg, self.stall_dlg, self.move_dlg, self.restore_dlg]:
             if dlg is not None:
                 dlg.close()
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None

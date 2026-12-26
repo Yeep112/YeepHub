@@ -5,7 +5,8 @@
   "tools/receive.py",
   "收更新.bat",
   "yeephub/yeep_core/updategate.py",
-  "yeephub/signing.py"
+  "yeephub/signing.py",
+  "yeephub/moving.py"
  ],
  "keep": [],
  "look": [

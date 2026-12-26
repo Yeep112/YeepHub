@@ -76,6 +76,7 @@ __all__ = [
     "RoundFrame",
     "Check",
     "center_on",
+    "hide_from_capture",
     "painter",
     "forget_widths",
     "px",
@@ -1463,6 +1464,23 @@ def mouse_down():
         import ctypes
         return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
     except Exception:  # noqa: BLE001
+        return False
+
+
+def hide_from_capture(top):
+    """這個小視窗不要出現在截圖、螢幕錄影、遠端畫面裡（Windows 10 2004 起；其他系統沒有作用）。給顯示救援密語的視窗用（v0.65.0）。"""
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32")
+        user32.GetAncestor.restype = wintypes.HWND
+        user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+        top.update_idletasks()
+        return bool(user32.SetWindowDisplayAffinity(user32.GetAncestor(top.winfo_id(), 2), 0x11))        # GA_ROOT、WDA_EXCLUDEFROMCAPTURE
+    except Exception:  # noqa: BLE001 — 藏不了就算了，畫面上已經寫「不要截圖」
         return False
 
 
