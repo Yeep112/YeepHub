@@ -26,7 +26,7 @@ wall_ink = covers.ink            # 這個底色上面放白字還是深色字（
 
 
 class Tile:
-    __slots__ = ("aid", "tag", "x", "y", "w", "h", "big", "sig", "art", "drawn", "rough", "img", "label", "strip", "ink")
+    __slots__ = ("aid", "tag", "x", "y", "w", "h", "big", "sig", "art", "drawn", "rough", "img", "label", "strip", "ink", "stage", "lines")
 
     def __init__(self, aid):
         self.aid, self.tag = aid, "t:" + aid
@@ -35,6 +35,7 @@ class Tile:
         self.rough = False               # 現在是先畫的那張（解析度比較低），等一下換成清楚的
         self.img = None                  # 正在用的圖：留著參照，不然 Python 收掉圖就不見了
         self.label = 0
+        self.stage, self.lines = "", 2   # 冰箱（gui_fridge）用的：掛在哪一層、名字幾行
 
     def has(self, x, y):
         return self.x <= x < self.x + self.w and self.y <= y < self.y + self.h
@@ -42,6 +43,7 @@ class Tile:
 
 class Wall(tk.Frame):
     GUTTER = 15              # 右邊留給捲軸的地方（不用捲就空著，也是和右邊那一塊的距離）
+    MOVES = True             # 可以拖著換位置嗎
 
     def __init__(self, master, win):
         t = win.t

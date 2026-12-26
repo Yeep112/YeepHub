@@ -21,24 +21,29 @@ class MenuMixin:
     HubWindow 會繼承這個類別；這裡的方法照舊用 self.hub、self.cards…（v0.36.0 從 gui.py 搬出來，內容沒改）。"""
 
     def view_mode(self):
-        return "wall" if self.home == "wall" else "list" if self.list_mode else "compact" if self.compact else "normal"
+        if self.home == "wall":
+            return "fridge" if self.wall_style == "fridge" else "wall"
+        return "list" if self.list_mode else "compact" if self.compact else "normal"
 
     def set_view_mode(self, mode):
-        """首頁的樣子：封面牆，或三種卡片排法（卡片、精簡、列表＝一行一個）。"""
+        """首頁的樣子：封面牆、冰箱，或三種卡片排法（卡片、精簡、列表＝一行一個）。"""
         if mode not in dict(self.VIEW_MODES):
             return
-        was = self.home
-        self.home = "wall" if mode == "wall" else "cards"
+        was, walls = (self.home, self.wall_style), ("wall", "fridge")
+        self.home = "wall" if mode in walls else "cards"
         self.hub.ui_set("home", self.home)
-        if mode != "wall":                       # 封面牆不動卡片的排法：換回來還是原本那種
+        if mode in walls:
+            self.wall_style = "fridge" if mode == "fridge" else "covers"
+            self.hub.ui_set("wall_style", self.wall_style)
+        else:                                    # 封面牆、冰箱不動卡片的排法：換回來還是原本那種
             self.hub.ui_set("compact", mode != "normal")
             self.hub.ui_set("list", mode == "list")
         self.list_mode, self.compact = mode == "list", mode in ("compact", "list")
-        if self.home != was:                     # 整個骨架不一樣：重建（開著的小視窗會先關掉）
+        if (self.home, self.wall_style if self.home == "wall" else was[1]) != was:       # 整個骨架不一樣：重建（開著的小視窗會先關掉）
             self.side_aid = None
             self.build(first_screen=True)
             return
-        if mode == "wall":
+        if mode in walls:
             return
         with self.still(), self.hub.same_moment():      # 整頁換好才畫（v0.62.0）
             self._switch_view()

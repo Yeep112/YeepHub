@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
-from . import covers, wallplan
+from . import covers, fridgeplan, wallplan
 from .gui_base import *  # noqa: F401,F403
 
 __all__ = ["press_all", "look_tile", "home_tile", "draw_home", "draw_preview"]
@@ -67,6 +67,7 @@ def _tile_name(fr, win, c, name, on, press, note="", wide=0):
 
 HOME_CARD = (272, 158)
 HOME_NOTES = {"wall": "一張封面一個軟體，要處理的事在右邊",
+              "fridge": "越新的越冷：收好、更新好就降到最底下",
               "normal": "一個軟體一張卡片，版本和按鈕都寫在上面",
               "compact": "一格一格，名字和按鈕而已",
               "list": "一行一個，最不佔地方"}
@@ -102,7 +103,7 @@ def draw_home(c, win, key, w, h):
     t, s = win.t, w / 272.0
     box = _boxer(c, s)
     apps = [a for a in win.hub.apps() if a.get("role") != "hub"]
-    if key == "wall":
+    if key in ("wall", "fridge"):
         by = {a["id"]: a for a in apps}
         apps = [by[i] for i in win.wall_order() if i in by][:9]
         c.create_rectangle(0, 0, w, h, fill=t["wall"], outline="")
@@ -118,6 +119,9 @@ def draw_home(c, win, key, w, h):
             box(217, y + 6, 244, y + 10, t["item_fg"], 1)
             box(217, y + 16, 240, y + 24, t["accent"], 3)
         c.pics, tone = [], win._tone()[0]
+        if key == "fridge":
+            _small_fridge(c, win, apps, tone, int(8 * s), int(22 * s), int(192 * s), int(130 * s))
+            return
         gap = max(2, int(5 * s))
         rects, _total = wallplan.plan(len(apps), int(192 * s), int(130 * s), gap, w / 1500.0)
         for a, (x, y, tw, th) in zip(apps, rects):
@@ -164,6 +168,31 @@ def draw_home(c, win, key, w, h):
             box(30, y + 4, 84, y + 8, t["text"], 1)
             box(96, y + 4, 180, y + 8, t["border"], 1)
             box(236, y + 2, 256, y + 10, t["accent"], 3)
+
+
+def _small_fridge(c, win, apps, tone, x, y, w, h):
+    """縮小的冰箱：每一層一條顏色、銅板、照現在狀態掛著的樣品（真的封面）。"""
+    order = fridgeplan.OWNER if win.hub.show_owner else fridgeplan.USER
+    at = {k: [] for k in order}
+    for a in apps:
+        k = win.fridge_stage(win.hub.view(a), win.cards.get(a["id"]))
+        at[k if k in at else "cool"].append(a)
+    rows, side = [0.8 + (0.9 if at[k] else 0) for k in order], max(8, int(h * 0.13))
+    top = 0.0
+    for i, k in enumerate(order):
+        y0, y1 = y + h * top / sum(rows), y + h * (top + rows[i]) / sum(rows)
+        top += rows[i]
+        c.create_rectangle(x, y0, x + w, y1 + 1, fill=tone(fridgeplan.STAGES[k][1]), outline="")
+        half = w * (0.36 - 0.03 * i)
+        c.create_rectangle(x + w * 0.56 - half, y0, x + w * 0.56 + half, y0 + max(2, h * 0.022), fill=tone((fridgeplan.STEEL if i == 0 else fridgeplan.GOLD)[0]), outline="")
+        c.create_text(x + w * 0.03, y0 + h * 0.03, text=fridgeplan.STAGES[k][0], anchor="nw", fill=covers.ink(tone(fridgeplan.STAGES[k][1])),
+                      font=(win.f.family, -max(7, int(h * 0.062)), "bold"))
+        for j, a in enumerate(at[k][:7]):
+            n = min(7, len(at[k]))
+            img, _texts = covers.raster(covers.cover_for(a, win.t["accent"]), side, side, radius=max(2, side // 5), page=tone(fridgeplan.STAGES[k][1]), tone=tone)
+            pic = tk.PhotoImage(master=c, data=img.ppm(), format="PPM")
+            c.pics.append(pic)
+            c.create_image(x + w * 0.56 + (j - (n - 1) / 2) * side * 1.35, y0 + h * 0.045, image=pic, anchor="n")
 
 
 def draw_preview(c, k, w, h, x0=0, wall=False):

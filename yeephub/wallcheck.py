@@ -1,4 +1,4 @@
-"""封面牆的排版自我測試（v0.67.0）：`python YeepHub.pyw --selftest` 會跑，tests/test_gui.py 也會。
+"""封面牆、冰箱的排版自我測試（v0.67.0、v0.69.0）：`python YeepHub.pyw --selftest` 會跑，tests/test_gui.py 也會。
 
 封面牆是畫在一個 Canvas 上的，yeep-core 的 layoutcheck 只看得到元件，看不到畫上去的字；這裡另外檢查：
 每個軟體都有一張封面、不重疊、不超出、不會太小；名字、按鈕、左上角那一塊都在自己的封面裡，名字沒有被截短；右邊那一塊沒有跑出視窗。
@@ -44,13 +44,14 @@ def check_wall(root, win, where, problems, expect=None):
         problems.append(f"{where}：封面不對：{sorted(wall.tiles)}，應該 {sorted(want)}")
         return
     k, width, edge = win.ui_scale(), c.winfo_width(), px(win, EDGE)
+    least = (wallplan.MIN_W * k * 0.82, wallplan.MIN_H * k * 0.9) if wall.MOVES else (100 * k, 80 * k)       # 冰箱：一顆樣品加名字
     tiles = list(wall.tiles.values())
     names = {a["id"]: a["name"] for a in win.hub.apps()}
     for i, t in enumerate(tiles):
         name = names[t.aid]
         if t.x < edge - 1 or t.x + t.w > width - edge + 1:
             problems.append(f"{where}：{name} 的封面超出左右（{t.x}～{t.x + t.w}，整塊寬 {width}）")
-        if t.w < wallplan.MIN_W * k * 0.82 or t.h < wallplan.MIN_H * k * 0.9:
+        if t.w < least[0] or t.h < least[1]:
             problems.append(f"{where}：{name} 的封面太小（{t.w}×{t.h}）")
         for o in tiles[i + 1:]:
             if t.x < o.x + o.w and o.x < t.x + t.w and t.y < o.y + o.h and o.y < t.y + t.h:
@@ -58,7 +59,7 @@ def check_wall(root, win, where, problems, expect=None):
         if not words:
             continue
         shown = "".join(str(c.itemcget(i, "text")) for i in c.find_withtag(t.tag + ":name"))
-        if "…" in shown and len(name) <= 24:
+        if "…" in shown and len(name) <= (24 if wall.MOVES else 16):             # 冰箱的名字最多兩行，特別長的可以截短（滑過去看得到全名）
             problems.append(f"{where}：{name} 的名字被截短了：{shown}")
         for item in c.find_withtag(t.tag):
             if c.type(item) != "text" or not c.itemcget(item, "text") or float(c.itemcget(item, "angle") or 0):
@@ -66,6 +67,15 @@ def check_wall(root, win, where, problems, expect=None):
             x0, y0, x1, y1 = c.bbox(item)
             if x0 < t.x - 2 or x1 > t.x + t.w + 2 or y0 < t.y - 3 or y1 > t.y + t.h + 3:
                 problems.append(f"{where}：{name} 封面上的「{c.itemcget(item, 'text')}」超出封面")
+    for item in c.find_withtag("back") if words else ():                       # 冰箱左邊的溫度：在畫面裡、不壓到樣品
+        if c.type(item) != "text":
+            continue
+        x0, y0, x1, y1 = c.bbox(item)
+        said = c.itemcget(item, "text")
+        if x0 < 0 or x1 > width or y1 > max(c.winfo_height(), wall._planned[3]):
+            problems.append(f"{where}：「{said}」超出冰箱")
+        if any(x0 < t.x + t.w and t.x < x1 and y0 < t.y + t.h and t.y < y1 for t in tiles):
+            problems.append(f"{where}：「{said}」和樣品疊在一起")
     if win.side_mode == "beside":
         right = win.side.winfo_rootx() + win.side.winfo_width()
         if right > root.winfo_rootx() + root.winfo_width() + 1 or win.side.winfo_rootx() < wall.winfo_rootx() + wall.winfo_width() - 1:
@@ -100,26 +110,28 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
     """window(root, hub) → HubWindow。light：使用者電腦收更新時用的，只測這台螢幕的縮放、一種大小。"""
     from . import demo
     problems = []
-    plans = [(True, 1.0, "light", 0), (False, 1.0, "dark", 0), (False, 1.0, "anime", 0), (True, 1.5, "korean", 0), (True, 1.25, "dark", 0),
-             (True, 1.0, "light", many), (False, 1.5, "light", many)]
+    plans = [("wall", True, 1.0, "light", 0), ("wall", False, 1.0, "dark", 0), ("wall", False, 1.0, "anime", 0), ("wall", True, 1.5, "korean", 0),
+             ("wall", True, 1.25, "dark", 0), ("wall", True, 1.0, "light", many), ("wall", False, 1.5, "light", many),
+             ("fridge", True, 1.0, "light", 0), ("fridge", False, 1.5, "dark", 0), ("fridge", True, 1.25, "korean", many)]
     sizes = SIZES
     if light:
-        plans, sizes = [(True, scale_now, "light", 0)], SIZES[2:3]
-    for owner, scale, theme, extra in plans:
-        hub, folder = demo.make(owner_mode=owner, extra=extra, home="wall")
+        plans, sizes = [("wall", True, scale_now, "light", 0)], SIZES[2:3]
+    for home, owner, scale, theme, extra in plans:
+        hub, folder = demo.make(owner_mode=owner, extra=extra, home=home)
         root, win = tk.Tk(), None
         try:
             root.tk.call("tk", "scaling", scale * 96 / 72)
             hub.ui_set("theme", theme)
+            hub.ui_set("reduce_motion", home == "fridge")                  # 冰箱換一層會慢慢降：量排版時不要動到一半
             win = window(root, hub)
             win.dpi_finder = lambda root: None                             # 測的是假裝的縮放：不要發現「螢幕其實是 100%」又排回去
-            who = f"封面牆 {'擁有者' if owner else '使用者'} {theme}{f' {extra} 個假軟體' if extra else ''} {int(scale * 100)}%"
+            who = f"{'封面牆' if home == 'wall' else '冰箱'} {'擁有者' if owner else '使用者'} {theme}{f' {extra} 個假軟體' if extra else ''} {int(scale * 100)}%"
             for w, h in sizes:
                 _sized(root, win, w, h)
                 where = f"{who} {w}x{h}"
                 check_wall(root, win, where, problems)
                 if shot_dir:
-                    _shot(root, os.path.join(shot_dir, f"wall-{'owner' if owner else 'user'}-{theme}{'-many' if extra else ''}-{int(scale * 100)}-{w}x{h}.png"))
+                    _shot(root, os.path.join(shot_dir, f"{home}-{'owner' if owner else 'user'}-{theme}{'-many' if extra else ''}-{int(scale * 100)}-{w}x{h}.png"))
                 if win.side_wanted() and win.side_mode != "beside":        # 窄的視窗：「N 個更新」按下去蓋過封面，再按回來
                     win.toggle_side()
                     _pump(root, 4)
@@ -148,7 +160,7 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
             _pump(root, 5)
             check_wall(root, win, f"{who} 下載、收更新、開不起來", problems)
             if shot_dir:
-                _shot(root, os.path.join(shot_dir, f"wall-{'owner' if owner else 'user'}-{theme}-states.png"))
+                _shot(root, os.path.join(shot_dir, f"{home}-{'owner' if owner else 'user'}-{theme}-states.png"))
             win.search.set("magpie")
             _pump(root, 4)
             check_wall(root, win, f"{who} 搜尋", problems, ["magpie"])
@@ -170,7 +182,7 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
             problems += layoutcheck.audit(dlg.top, f"{who} 換樣子")[0] if has_chinese(win) else []
             if shot_dir:
                 time.sleep(0.1)
-                _shot(root, os.path.join(shot_dir, f"wall-{'owner' if owner else 'user'}-{theme}-looks.png"), dlg.top)
+                _shot(root, os.path.join(shot_dir, f"{home}-{'owner' if owner else 'user'}-{theme}-looks.png"), dlg.top)
             dlg.close()
         finally:
             if win:

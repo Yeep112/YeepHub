@@ -41,13 +41,14 @@ from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
 # ---- 拆檔（v0.33.0）：小元件在 gui_base、小視窗在 gui_dialogs、卡片在 gui_cards；名字全部帶進來，對外照舊用 yeephub.gui ----
-from . import gui_base, gui_cards, gui_dialogs, gui_preview, gui_progress, gui_wall  # noqa: E402
+from . import gui_base, gui_cards, gui_dialogs, gui_fridge, gui_preview, gui_progress, gui_wall  # noqa: E402
 from .gui_base import *  # noqa: E402,F401,F403
 from .gui_preview import *  # noqa: E402,F401,F403
 from .gui_dialogs import *  # noqa: E402,F401,F403
 from .gui_progress import *  # noqa: E402,F401,F403
 from .gui_cards import *  # noqa: E402,F401,F403
 from .gui_wall import *  # noqa: E402,F401,F403
+from .gui_fridge import *  # noqa: E402,F401,F403
 from . import gui_win_background, gui_win_menu, gui_win_receive  # noqa: E402
 from .gui_win_receive import ReceiveMixin  # noqa: E402
 from .gui_win_background import BackgroundMixin  # noqa: E402
@@ -57,7 +58,7 @@ from .gui_win_layout import LayoutMixin  # noqa: E402
 from .gui_win_keys import KeysMixin, Palette  # noqa: E402
 from .gui_win_wall import WallMixin  # noqa: E402
 
-_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_cards, gui_wall, gui_win_receive, gui_win_background, gui_win_menu,
+_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_cards, gui_wall, gui_fridge, gui_win_receive, gui_win_background, gui_win_menu,
           gui_win_layout, gui_win_keys, gui_win_wall)
 
 
@@ -575,7 +576,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.show_flash(f"換到另一個螢幕：用 {round(dpi / 96 * 100)}% 重新排版", secs=4)
         return True
 
-    VIEW_MODES = (("wall", "◧ 封面牆"), ("normal", "▦ 卡片"), ("compact", "☰ 精簡"), ("list", "≡ 列表"))
+    VIEW_MODES = (("wall", "◧ 封面牆"), ("fridge", "❄ 冰箱"), ("normal", "▦ 卡片"), ("compact", "☰ 精簡"), ("list", "≡ 列表"))
 
     def _load_view_prefs(self):
         """外觀（auto＝跟著系統深淺色）和排法（卡片／精簡／列表）從設定讀出來。"""

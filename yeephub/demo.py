@@ -61,7 +61,7 @@ def extra_apps(cfg, n):
 
 def make(owner_mode=True, root=None, extra=0, home="cards"):
     """回傳 (hub, 暫存資料夾)。每個軟體都「裝好了舊版」、GitHub 上有新版；擁有者模式時也有 pending。
-    extra=N：多加 N 個假軟體（看軟體很多時的排版）。home：首頁的樣子（"cards" 卡片、"wall" 封面牆；v0.67.0 起真的預設是封面牆）。"""
+    extra=N：多加 N 個假軟體（看軟體很多時的排版）。home：首頁的樣子（"cards" 卡片、"wall" 封面牆、"fridge" 冰箱；v0.67.0 起真的預設是封面牆）。"""
     root = root or tempfile.mkdtemp(prefix="yeephub-demo-")
     cfg = config.load()
     for a in cfg["apps"]:
@@ -122,7 +122,9 @@ def make(owner_mode=True, root=None, extra=0, home="cards"):
               exists=exists, offline_mode=True, proc_runner=lambda *a, **k: None, status_dir=sdir,
               owner_check=lambda apps, exists: owner_mode)          # 示範資料沒有真的私鑰
     hub.demo_root = root
-    hub.ui_set("home", os.environ.get("YEEPHUB_DEMO_HOME") or home)
+    home = os.environ.get("YEEPHUB_DEMO_HOME") or home
+    hub.ui_set("home", "wall" if home == "fridge" else home)
+    hub.ui_set("wall_style", "fridge" if home == "fridge" else "covers")
     hub.marks = False          # 示範的開發資料夾是真的路徑（D:\\YeepHub…）：不讀寫那裡的收更新紀錄（使用者電腦上收更新時跑測試，v0.9.1）
     hub.ui_set("receive_bg", False)   # 示範資料：收更新照舊「開視窗」那條路（背景的另外測，v0.12.0）
     return hub, root

@@ -1,7 +1,7 @@
 """主視窗的首頁「封面牆」（v0.67.0，使用者 2026-12-26 選的方向 A）：要畫哪些封面、每張上面寫什麼、右邊那一塊列什麼、標題列怎麼排。
 
 畫的部分在 gui_wall（Wall、Side）。每個軟體照舊有一張 Card（收更新、更新、AI 連線都還是走它），平常藏著，點「詳細」才放到右邊。
-HubWindow 的 mixin；只 import gui_base、gui_dialogs、gui_cards、gui_wall，不能 import gui。"""
+HubWindow 的 mixin；只 import gui_base、gui_dialogs、gui_cards、gui_wall、gui_fridge，不能 import gui。"""
 from __future__ import annotations
 
 import time
@@ -12,6 +12,7 @@ from .gui_dialogs import *  # noqa: F401,F403
 from .gui_cards import *  # noqa: F401,F403
 from .gui_wall import *  # noqa: F401,F403
 from .gui_wall import today
+from .gui_fridge import *  # noqa: F401,F403
 
 __all__ = ["WallMixin"]
 
@@ -20,7 +21,8 @@ class WallMixin:
     """首頁是封面牆時的方法。self.wall 是 None ＝ 現在是卡片、精簡或列表排法，這裡的都不會被叫到。"""
 
     wall = side = None
-    home = "cards"               # 首頁的樣子："wall"（封面牆）或 "cards"（卡片、精簡、列表）
+    home = "cards"               # 首頁的樣子："wall"（封面牆、冰箱）或 "cards"（卡片、精簡、列表）
+    wall_style = "covers"        # 首頁是 "wall" 時："covers"（封面牆）或 "fridge"（冰箱，v0.69.0）；其他的都一樣
     side_aid = None              # 右邊正在看哪個軟體的完整卡片；None ＝ 總覽
     side_open = False            # 視窗很窄、右邊那一塊放不下時：現在是不是打開著（蓋過封面）
     side_mode = "off"            # beside（在旁邊）／over（蓋過封面）／off
@@ -38,6 +40,7 @@ class WallMixin:
         if home not in ("wall", "cards"):
             home = "cards" if self.compact else "wall"
         self.home = home
+        self.wall_style = "fridge" if self.hub.ui_get("wall_style") == "fridge" else "covers"
 
     # ---- 建畫面 ----
     def _wall_shell(self):
@@ -49,7 +52,7 @@ class WallMixin:
         self.body.grid(row=2, column=0, sticky="nsew", padx=(pad - px(self, 5), 0), pady=(0, px(self, 15)))
         self.body.columnconfigure(0, weight=1)
         self.body.rowconfigure(1, weight=1)
-        self.wall = Wall(self.body, self)
+        self.wall = (Fridge if self.wall_style == "fridge" else Wall)(self.body, self)
         self.wall.grid(row=1, column=0, sticky="nsew")
         self.side = Side(self.body, self)
         self.scroll = self.side.scroll
@@ -221,19 +224,37 @@ class WallMixin:
             action, icon = "看怎麼開", None
         elif last or what:
             action = "接著用"
-        first = bool(self._wall_ids) and aid == self._wall_ids[0]
+        fridge = self.wall_style == "fridge"
+        first = bool(self._wall_ids) and aid == self._wall_ids[0] and not fridge
+        stage = self.fridge_stage(v, card) if fridge else ""
         if badge is None and first and (last or what):        # 只有最大的那張寫；其他的乾乾淨淨
             badge = (f"上次做到 {what}" if what else f"{_ago(last)}用過", "quiet")
         desc = localapps.one_line(app)
         tip = desc + ("。" if desc and desc[-1] not in "。！？.!?" else "")
         tip += (f"還沒裝：點一下看怎麼裝" if dim else f"點一下接著上次的 {what}" if what and not closed else "")
+        if fridge:                                             # 一顆很小、名字可能截短：滑過去寫全名
+            tip = app["name"] + ("：" + tip if tip else "")
         live = today()
         return {"name": app["name"], "desc": desc if first else "", "badge": badge, "pct": pct, "action": action, "icon": icon,
-                "go": None if busy else "receive" if dim else None if closed else "play", "tip": (tip + "\n" if tip else "") + "右鍵或「⋯」：詳細、換位置、更多",
-                "cover": cover, "tone": tone, "picture": pic, "live": live,
+                "go": None if busy else "receive" if dim else None if closed else "play", "tip": (tip + "\n" if tip else "") + ("右鍵或「⋯」：詳細、更多" if fridge else "右鍵或「⋯」：詳細、換位置、更多"),
+                "cover": cover, "tone": tone, "picture": pic, "live": live, "stage": stage, "page_tone": self._tone()[0],
                 "art": (cover.key, tone_key, getattr(pic, "path", None)),
                 "sig": (app["name"], desc if first else "", badge, None if pct is None else int(pct), action, icon, cover.key, tone_key,
                         getattr(pic, "path", None), live["day"])}
+
+    def fridge_stage(self, v, card):
+        """冰箱首頁掛在哪一層（fridgeplan.STAGES）：和右邊那一塊、封面左上角說的是同一件事，只是換成溫度。"""
+        if not v["is_installed"] and not v["website_only"] or card is not None and card.fail:
+            return "hot"
+        owner, pend = self.hub.show_owner and v.get("owner"), v.get("pending") or {}
+        if owner and has_pending(v):
+            state = pend.get("ci_state")
+            if v.get("can_receive") and v.get("rules_only"):
+                return "cool" if card_status(v) == "update" else "cold"
+            if state in ("running", "none") or v.get("receive_busy"):
+                return "warm" if not (card is not None and card.busy) else "cool"
+            return "cool" if v.get("can_receive") else "hot"
+        return "cool" if card_status(v) == "update" or card is not None and card.busy and card.stage else "base"
 
     def _wall_badge(self, app, v, card):
         """封面左上角那一小塊寫什麼（最多一件，最要緊的先）：→ ((字, 語氣) 或 None, 進度 0～100 或 None)。"""
@@ -292,7 +313,7 @@ class WallMixin:
             out.append(("安裝", card.on_install_default))
         out.append(("詳細（版本、更新、還原）", lambda: self.show_detail(aid)))
         out.append(None)
-        if not self.wall.uniform:
+        if not self.wall.uniform and self.wall.MOVES:
             order = self.wall_order()
             if order and order[0] != aid:
                 out.append(("放到最大的那一格", lambda: self.wall_step(aid, None)))

@@ -76,7 +76,7 @@
 
 ## Yeep Hub 自己的規則：30 條原則
 
-**完整的 109 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
+**完整的 110 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
 括號裡是那邊的編號。這裡只留「違反了會出事」的；新規則寫進 `docs/rules.md`（接著編號），夠重要才加到這裡，**這裡不超過 30 條**（v0.40.0 起，測試會數）。
 
 ### 更新、還原、連網
@@ -143,8 +143,8 @@
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
-- **畫面拆成七個檔**（v0.33.0、v0.67.0、v0.68.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）← `gui_preview.py`（換樣子的預覽圖）←
-  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_progress.py`（收更新進度）← `gui_cards.py`（Card）← `gui_wall.py`（封面牆 Wall、右邊那一塊 Side）← `gui.py`（HubWindow、Palette、selftest、main）。
+- **畫面拆成八個檔**（v0.33.0、v0.67.0～v0.69.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）← `gui_preview.py`（換樣子的預覽圖）←
+  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_progress.py`（收更新進度）← `gui_cards.py`（Card）← `gui_wall.py`（封面牆 Wall、右邊那一塊 Side）← `gui_fridge.py`（冰箱）← `gui.py`（HubWindow、Palette、selftest、main）。
   **只能往左 import**（`tests/test_gui_split.py` 檢查）；小視窗、卡片要用主視窗的東西一律走 `win`／`self.win`。
   對外照舊 `from yeephub import gui`：gui.py 用 `import *` 把名字全部帶進來（每個檔的 `__all__` 要列出新加的最上層名字，底線開頭的也要），
   `patch.object(gui, "名字")` 會同步到各個檔（gui.py 最下面的 `_Facade`）。新的小視窗放 gui_dialogs、新的小元件放 gui_base；
@@ -164,7 +164,7 @@
 - `moving.py` 搬家檔（v0.65.0）：發佈私鑰加密後存到使用者選的位置、還原；只有畫面上的按鈕能叫。
 - `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
 - **首頁「封面牆」**（v0.67.0，`docs/rules.md` 第 105～107 條）：`covers.py` 把 `docs/covers/<id>.svg` 畫成圖（純計算）、`wallplan.py` 排法（純計算）、`gui_wall.py` 畫、
-  `gui_win_wall.py`（WallMixin）決定寫什麼、`wallcheck.py` 排版自我測試。首頁樣子存在 `ui["home"]`（"wall"／"cards"）；每個軟體照舊有一張 `Card`，平常藏著，更新、收更新、AI 連線都還是走它。
+  `gui_win_wall.py`（WallMixin）決定寫什麼、`wallcheck.py` 排版自我測試。首頁樣子存在 `ui["home"]`（"wall"／"cards"）和 `ui["wall_style"]`（"covers"／"fridge"，冰箱在 `fridgeplan.py`、`gui_fridge.py`，第 110 條）；每個軟體照舊有一張 `Card`，平常藏著，更新、收更新、AI 連線都還是走它。
 - `localapps.py` yeep.json；`plugins.py` 外掛；`status.py` 即時數據；`portable.py` 整包搬家；`docs/integration.md` 給軟體作者看的格式說明。
 - `paint.py` 圓角、圖示、按鈕底圖、中文換行、對比（v0.50.0）；`looks.py` 動態島、圖片、漸層、裝飾；`media.py` 使用者自己的圖片；`jumplist.py` 工作列最近用過；`shortcuts.py` 舊捷徑檢查；
   `ai/` AI 連線（bridge、tools、mcp_server；`python -m yeephub mcp`）；`hotkey.py` 全域快捷鍵（Windows）。
