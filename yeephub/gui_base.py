@@ -1053,7 +1053,7 @@ class Check(tk.Label):
         self.win, self.var, self.value, self.command = win, variable, value, command
         self._under = bg or str(master.cget("bg"))
         self._off = self._hover = False
-        super().__init__(master, text=(" " + text) if text else "", font=font or win.f.body, fg=win.t["text"], bg=self._under,
+        super().__init__(master, text=("  " + text) if text else "", font=font or win.f.body, fg=win.t["text"], bg=self._under,
                          bd=0, padx=0, pady=px(win, 3), highlightthickness=0, compound="left", cursor="hand2", takefocus=1)
         self.wrap = False
         for ev in ("<ButtonRelease-1>", "<space>", "<Return>"):

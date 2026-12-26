@@ -67,11 +67,17 @@ class HealthOps:
         name = lambda aid: self._name(aid)
         out = []
         if w["receive_list"]:
-            parts = []
+            # 一個軟體一項（v0.71.0）：一週收幾十版時，一版一項排起來有十幾行。後來收成了，前面沒收成的就不用再提
+            by = {}
             for r in w["receive_list"]:
-                mark = "✓" if r["published"] else "✗"
-                extra = f"（{r['reason']}）" if r["reason"] and not r["published"] else ""
-                parts.append(f"{name(r['app'])} v{r['version']} {mark}{extra}")
+                by.setdefault(r["app"], []).append(r)
+            parts = []
+            for aid, rs in by.items():
+                done, last = [r for r in rs if r["published"]], rs[-1]
+                if done:
+                    parts.append(f"{name(aid)} " + (f"{len(done)} 版，到 " if len(done) > 1 else "") + f"v{done[-1]['version']} ✓")
+                if not last["published"]:
+                    parts.append(f"{name(aid)} v{last['version']} ✗" + (f"（{last['reason']}）" if last["reason"] else ""))
             out.append(("收更新", "、 ".join(parts)))
         if w["opens"]:
             top = sorted(w["opens"].items(), key=lambda kv: -kv[1])

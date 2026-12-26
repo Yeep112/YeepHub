@@ -435,8 +435,17 @@ def index(folder=None):
     return out
 
 
+def good_pick(pick):
+    """使用者自己選的封面 (圖樣, 顏色) 能不能用（設定檔可能是別台電腦來的，一律先看過）。"""
+    return isinstance(pick, (list, tuple)) and len(pick) == 2 and pick[0] in PATTERNS and \
+        isinstance(pick[1], str) and bool(re.fullmatch(r"#[0-9a-fA-F]{6}", pick[1]))
+
+
 def cover_for(app, default="#4f6bed"):
-    """→ Cover。自己的封面檔讀不懂就用自動的（一定有東西可以畫）。"""
+    """→ Cover。使用者自己選的 → 那個軟體的封面檔 → 自動的（一定有東西可以畫）。"""
+    pick = app.get("cover_pick")
+    if good_pick(pick):
+        return _parsed(auto_svg(*pick))
     path = file_of(app)
     if path:
         try:

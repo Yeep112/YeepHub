@@ -124,7 +124,7 @@ class WallTest(_WallCase):
     def test_menu_has_the_same_things_as_the_card(self):
         w = self.win
         texts = [i[0] for i in w.wall_menu_items("magictool") if i]
-        for want in ("打開", "詳細", "放到最大的那一格", "釘選", "換封面圖片"):
+        for want in ("打開", "詳細", "放到最大的那一格", "釘選", "換封面"):
             self.assertTrue(any(want in t for t in texts), (want, texts))
         run = {i[0]: i[1] for i in w.wall_menu_items("magictool") if i}
         run["放到最大的那一格"]()

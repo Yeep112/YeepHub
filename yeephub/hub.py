@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
+from . import config, covers, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
 from .net import Net, NetError
 from .store import Store
 from .yeep_core import netstate
@@ -72,7 +72,8 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         known = {a["id"] for a in out}
         out = out + [a for aid, a in self._local.items() if aid not in known]
         cus = self.store.section("custom")
-        return [self._overlay(a, cus.get(a["id"])) for a in out] if cus else out
+        picks = self.ui_get("cover_picks") or {}
+        return [self._overlay(a, cus.get(a["id"]), picks.get(a["id"])) for a in out] if cus or picks else out
 
     def app(self, app_id):
         try:
@@ -81,7 +82,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             if app_id not in self._local:
                 raise
             base = self._local[app_id]
-        return self._overlay(base, self.store.section("custom").get(app_id))
+        return self._overlay(base, self.store.section("custom").get(app_id), (self.ui_get("cover_picks") or {}).get(app_id))
 
     def _base_app(self, app_id):
         """沒有疊上自己取的名字的原始資料（apps.json 或 yeep.json）。"""
@@ -575,7 +576,9 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
 
     # ---- 自己取的名字、自己的圖示（v0.6.0；只存在這台電腦，apps.json 不動） ----
     @staticmethod
-    def _overlay(app, cus):
+    def _overlay(app, cus, pick=None):
+        if covers.good_pick(pick):                      # 自己選的封面（圖樣＋顏色，v0.71.0）
+            app = dict(app, cover_pick=tuple(pick))
         if not cus or not isinstance(cus, dict):
             return app
         a = dict(app)
@@ -610,6 +613,18 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         else:
             rec.pop("icon", None)
         self._put_custom(app_id, rec)
+
+    def set_cover(self, app_id, pattern=None, color=None):
+        """自己選的封面：圖樣（covers.PATTERNS）＋顏色（#rrggbb）；不給就是用回原本的。→ 有沒有存。"""
+        picks = dict(self.ui_get("cover_picks") or {})
+        if pattern is None:
+            picks.pop(app_id, None)
+        elif covers.good_pick((pattern, color)):
+            picks[app_id] = [pattern, color.lower()]
+        else:
+            return False
+        self.ui_set("cover_picks", picks)
+        return True
 
     def _put_custom(self, app_id, rec):
         cus = self.store.section("custom")

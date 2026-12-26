@@ -9,6 +9,7 @@ import tkinter as tk
 from . import covers, estimate, localapps, looks, paint, sources
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
+from .gui_coverpick import CoverDialog
 from .gui_cards import *  # noqa: F401,F403
 from .gui_wall import *  # noqa: F401,F403
 from .gui_wall import today
@@ -321,10 +322,37 @@ class WallMixin:
             if order and order[-1] != aid:
                 out.append(("往後移", lambda: self.wall_step(aid, 1)))
         out.append(("取消釘選" if aid in self.pins else "釘選（排在前面）", lambda: self.unpin(aid) if aid in self.pins else self.pin(aid)))
-        out.append(("換封面圖片…", card.on_choose_picture))
-        if (self.hub.ui_get("card_pics") or {}).get(aid):
-            out.append(("用回原本的封面", card.on_clear_picture))
+        return out + self.cover_items(aid)
+
+    # ---- 換封面（v0.71.0）----
+    def cover_items(self, aid):
+        """選單裡換封面的那幾項（封面的右鍵選單、詳細的「更多」同一份）。"""
+        out = [("換封面…", lambda: self.open_cover(aid))]
+        if (self.hub.ui_get("card_pics") or {}).get(aid) or (self.hub.ui_get("cover_picks") or {}).get(aid):
+            out.append(("用回原本的封面", lambda: self.reset_cover(aid)))
         return out
+
+    cover_dlg = None
+
+    def open_cover(self, aid):
+        if self.cover_dlg is not None:
+            self.cover_dlg.close()
+        self.cover_dlg = CoverDialog(self, self.cards[aid])
+        return self.cover_dlg
+
+    def reset_cover(self, aid):
+        self.hub.set_cover(aid)
+        if (self.hub.ui_get("card_pics") or {}).get(aid):
+            self.set_card_picture(aid, None)
+        self.cover_changed(aid)
+
+    def cover_changed(self, aid):
+        """換了封面：首頁那一張、右邊的小圖示、打開著的詳細跟著換，其他的不動。"""
+        card = self.cards.get(aid)
+        if card is not None:
+            card.app, card._top_key = self.hub.app(aid), None
+            card.queue_fit()
+        self.wall_sync()
 
     def wall_menu(self, aid, e=None):
         m = tk.Menu(self.root, tearoff=0)

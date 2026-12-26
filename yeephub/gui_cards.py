@@ -1734,9 +1734,12 @@ class Card(RoundFrame):
         look.append(("換圖示…（PNG、GIF）", self.on_choose_icon))
         if app.get("icon_file"):
             look.append(("用回原本的圖示", self.on_clear_icon))
-        look.append(("換卡片圖片…（PNG、GIF）", self.on_choose_picture))
-        if hub.ui_get("card_pics", {}).get(aid):
-            look.append(("用回軟體截圖", self.on_clear_picture))
+        if self.beside:                                    # 首頁是封面牆、冰箱：換的是封面（v0.71.0）
+            look += self.win.cover_items(aid)
+        else:
+            look.append(("換卡片圖片…（PNG、GIF）", self.on_choose_picture))
+            if hub.ui_get("card_pics", {}).get(aid):
+                look.append(("用回軟體截圖", self.on_clear_picture))
         look += [("往前移一格（也可以直接拖卡片的名字）", lambda: self.win.nudge_card(aid, -1)),
                  ("往後移一格", lambda: self.win.nudge_card(aid, 1))]
         items += [None, ("sub", "名字、圖示、順序", look)]

@@ -41,11 +41,13 @@ from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
 # ---- 拆檔（v0.33.0）：小元件在 gui_base、小視窗在 gui_dialogs、卡片在 gui_cards；名字全部帶進來，對外照舊用 yeephub.gui ----
-from . import gui_base, gui_cards, gui_dialogs, gui_fridge, gui_preview, gui_progress, gui_wall  # noqa: E402
+from . import gui_ai, gui_base, gui_cards, gui_coverpick, gui_dialogs, gui_fridge, gui_preview, gui_progress, gui_wall  # noqa: E402
 from .gui_base import *  # noqa: E402,F401,F403
 from .gui_preview import *  # noqa: E402,F401,F403
 from .gui_dialogs import *  # noqa: E402,F401,F403
 from .gui_progress import *  # noqa: E402,F401,F403
+from .gui_ai import *  # noqa: E402,F401,F403
+from .gui_coverpick import *  # noqa: E402,F401,F403
 from .gui_cards import *  # noqa: E402,F401,F403
 from .gui_wall import *  # noqa: E402,F401,F403
 from .gui_fridge import *  # noqa: E402,F401,F403
@@ -58,7 +60,7 @@ from .gui_win_layout import LayoutMixin  # noqa: E402
 from .gui_win_keys import KeysMixin, Palette  # noqa: E402
 from .gui_win_wall import WallMixin  # noqa: E402
 
-_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_cards, gui_wall, gui_fridge, gui_win_receive, gui_win_background, gui_win_menu,
+_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_ai, gui_coverpick, gui_cards, gui_wall, gui_fridge, gui_win_receive, gui_win_background, gui_win_menu,
           gui_win_layout, gui_win_keys, gui_win_wall)
 
 

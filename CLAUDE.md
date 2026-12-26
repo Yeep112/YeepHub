@@ -143,8 +143,8 @@
 
 - `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
 - `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
-- **畫面拆成八個檔**（v0.33.0、v0.67.0～v0.69.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）← `gui_preview.py`（換樣子的預覽圖）←
-  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_progress.py`（收更新進度）← `gui_cards.py`（Card）← `gui_wall.py`（封面牆 Wall、右邊那一塊 Side）← `gui_fridge.py`（冰箱）← `gui.py`（HubWindow、Palette、selftest、main）。
+- **畫面拆成十個檔**（v0.33.0、v0.67.0～v0.71.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）← `gui_preview.py`（換樣子的預覽圖）←
+  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_progress.py`（收更新進度）← `gui_ai.py`（AI 連線）← `gui_coverpick.py`（換封面）← `gui_cards.py`（Card）← `gui_wall.py`（封面牆 Wall、右邊那一塊 Side）← `gui_fridge.py`（冰箱）← `gui.py`（HubWindow、Palette、selftest、main）。
   **只能往左 import**（`tests/test_gui_split.py` 檢查）；小視窗、卡片要用主視窗的東西一律走 `win`／`self.win`。
   對外照舊 `from yeephub import gui`：gui.py 用 `import *` 把名字全部帶進來（每個檔的 `__all__` 要列出新加的最上層名字，底線開頭的也要），
   `patch.object(gui, "名字")` 會同步到各個檔（gui.py 最下面的 `_Facade`）。新的小視窗放 gui_dialogs、新的小元件放 gui_base；

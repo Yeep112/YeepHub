@@ -69,6 +69,36 @@ class WindowsTest(unittest.TestCase):
     def buttons(self, top):
         return {str(b.cget("text")): b for b in self.gui._descendants(top) if isinstance(b, self.gui.Btn)}
 
+    # ---- AI 連線（v0.71.0）----
+    def test_ai_window_says_first_whether_claude_can_see(self):
+        w = self.win
+        w.on_ai()
+        dlg = w.ai_dlg
+        self.gui._pump(self.root, 4)
+        self.assertEqual(dlg.words.cget("text"), "Claude 看不到 Yeep Hub")
+        self.assertIn("只有你能打開", dlg.state.cget("text"))
+        self.assertFalse(dlg.toggle.on)
+        self.assertTrue(dlg.folds["how"])                                      # 還沒連過：怎麼連是打開的
+        self.assertFalse(dlg.folds.get("sees") or dlg.folds.get("log"))
+        self.assertEqual(len(dlg.radios), 3 if self.hub.ai_owner else 1)       # 不是擁有者的電腦：不列不能選的
+        self.fits(dlg, "600x620", "430x400", "820x700")
+        dlg.toggle.toggle()                                                    # 開關就是「開啟／中斷」
+        self.assertIsNotNone(w.ai)
+        self.assertTrue(dlg.toggle.on and self.hub.ui_get("ai_auto"))
+        self.assertEqual(dlg.words.cget("text"), "Claude 看得到 Yeep Hub")
+        for body in dlg._fold_bodies:
+            if not body.winfo_ismapped():
+                body.flip()
+        self.gui._pump(self.root, 4)
+        self.fits(dlg, "600x620", "430x400")
+        for word in ("卡片上的數字", "什麼時候打開過", "127.0.0.1", "24 小時"):
+            self.assertIn(word, dlg.SEES)                                      # 給什麼、不給什麼，和 docs/隱私.md 說的一樣
+        dlg.toggle.toggle()
+        self.assertIsNone(w.ai)
+        self.assertFalse(dlg.toggle.on or self.hub.ui_get("ai_auto"))
+        dlg.close()
+        self.assertIsNone(w.ai_dlg)
+
     # ---- 體檢 ----
     def test_health_says_how_many_first_and_folds_the_rest(self):
         dlg = self.win.open_health()

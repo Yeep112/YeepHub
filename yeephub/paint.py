@@ -363,6 +363,24 @@ class Painter:
         img.put(" ".join(data), to=(x0, y0))
         return self._keep(key, img)
 
+    def outline(self, w, h, r, th, color):
+        """只有外框的圓角方形（r 是一半就是圓圈），其他地方透明：選中的那一格外面一圈（v0.71.0）。"""
+        key = ("frame", w, h, r, th, color)
+        hit = self.cache.get(key)
+        if hit is not None:
+            return hit
+        c, rows = bytes(rgb(color)), []
+        for y in range(h):
+            qy, row = abs(y + 0.5 - h / 2) - (h / 2 - r), bytearray(4 * w)
+            for x in range(w):
+                qx = abs(x + 0.5 - w / 2) - (w / 2 - r)
+                d = (math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0)) - r
+                a = max(0.0, min(1.0, 0.5 - d)) - max(0.0, min(1.0, 0.5 - d - th))
+                if a > 0:
+                    row[4 * x:4 * x + 4] = c + bytes((int(255 * a + 0.5),))
+            rows.append(bytes(row))
+        return self._keep(key, tk.PhotoImage(master=self.master, data=alpha_png(w, h, rows), format="png"))
+
     def icon(self, name, size, color, bg):
         """單獨一個圖示（放在 Label 上）。"""
         key = ("i", name, size, color, bg)

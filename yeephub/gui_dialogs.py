@@ -17,7 +17,6 @@ from .gui_preview import *  # noqa: F401,F403
 __all__ = [
     "WelcomeDialog",
     "_all_text",
-    "AiDialog",
     "VersionsDialog",
     "LogDialog",
     "_Dialog",
@@ -38,182 +37,6 @@ __all__ = [
 ]
 
 
-class AiDialog:
-    """標題列「AI 連線」：開／關、權限、怎麼讓 Claude 連上、最近 AI 做了什麼。"""
-
-    def __init__(self, win):
-        self.win = win
-        root, t, f = win.root, win.t, win.f
-        self.top = top = tk.Toplevel(root, bg=t["surface"])
-        top.title(f"{win.hub.name}：AI 連線")
-        top.transient(root)
-        top.resizable(False, False)
-        top.columnconfigure(0, weight=1)
-        top.protocol("WM_DELETE_WINDOW", self.close)
-        lab = lambda text, fg="sub", font=f.body: Para(top, text=text, font=font, fg=t[fg], bg=t["surface"],
-                                                           wraplength=460, justify="left", anchor="w")
-        lab("AI 連線", "text", f.h2).grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 4))
-        lab("讓 Claude Desktop 或 Claude Code 看得到 Yeep Hub：每個軟體的版本、有沒有更新、"
-            "Claude 準備好的版本、收更新和開啟的紀錄。只連這台電腦，關掉 Yeep Hub 就斷。").grid(
-            row=1, column=0, sticky="ew", padx=20)
-        if win.hub.ai_owner:
-            who = ("這台是擁有者的電腦：可以讓 AI 打開軟體、收更新。AI 按的都是同一個按鈕，"
-                   "收更新一樣先跳確認視窗，發佈前還要你在收更新視窗按 Y。")
-        else:
-            who = "這台不是擁有者的電腦：AI 只能看，不能打開軟體、不能收更新。更新只有擁有者本人能收。"
-        lab(who, "owner" if win.hub.ai_owner else "muted").grid(row=2, column=0, sticky="ew", padx=20, pady=(8, 0))
-        self.perm = tk.StringVar(value=win.hub.ui_get("ai_perm", "read") if win.hub.ai_owner else "read")
-        box = tk.Frame(top, bg=t["surface"])
-        box.grid(row=3, column=0, sticky="w", padx=16, pady=(8, 0))
-        self.radios = []
-        for i, key in enumerate(("read", "ask", "write")):   # 一行一個：字大、視窗窄也放得下
-            rb = Check(box, win, PERM_TEXT[key], self.perm, value=key, command=lambda: win.ai_set_perm(self.perm.get()))
-            rb.grid(row=i, column=0, sticky="w")
-            if key != "read" and not win.hub.ai_owner:
-                rb.configure(state="disabled")
-            self.radios.append(rb)
-        self.state = lab("")
-        self.state.grid(row=4, column=0, sticky="ew", padx=20, pady=(10, 0))
-        # Claude 最後一次連進來、Claude Desktop 的設定裡有沒有 Yeep Hub（v0.10.0）
-        self.seen = lab("", "muted", f.small)
-        self.seen.grid(row=9, column=0, sticky="ew", padx=20, pady=(0, 2))
-        fl = tk.Frame(top, bg=t["surface"])
-        fl.grid(row=5, column=0, sticky="w", padx=20, pady=(8, 0))
-        self.toggle = Btn(fl, win, "開啟", command=self.on_toggle, kind="primary")
-        self.toggle.grid(row=0, column=0, sticky="w")
-        Para(fl, text="第一次用：讓 Claude 知道怎麼連到 Yeep Hub（擇一，做一次就好）", font=f.small, fg=t["muted"],
-                 bg=t["surface"], wraplength=460, justify="left").grid(row=1, column=0, sticky="w", pady=(8, 2))
-        fl2 = tk.Frame(fl, bg=t["surface"])
-        fl2.grid(row=2, column=0, sticky="w")
-        Btn(fl2, win, "加進 Claude Desktop", command=self.on_desktop).grid(row=0, column=0, padx=(0, 6))
-        Btn(fl2, win, "複製 Claude Code 指令", command=self.on_code).grid(row=0, column=1)
-        self.note = lab("", "muted", f.small)
-        self.note.grid(row=6, column=0, sticky="ew", padx=20, pady=(6, 0))
-        lab("最近 AI 做了什麼", "text", f.bold).grid(row=7, column=0, sticky="ew", padx=20, pady=(12, 2))
-        self.log = lab("", "muted", f.small)
-        self.log.grid(row=8, column=0, sticky="ew", padx=20, pady=(0, 6))
-        self.desk = lab("", "muted", f.small)
-        self.desk.grid(row=10, column=0, sticky="ew", padx=20, pady=(0, 18))
-        self._seen_job = None
-        self.refresh()
-        center_on(win, top)
-
-    def refresh(self):
-        win = self.win
-        try:
-            if not self.top.winfo_exists():
-                return
-            if win.ai is not None:
-                self.state.configure(text=f"已開啟（{PERM_TEXT.get(win.ai.perm, '只能看')}）。在 Claude 裡問 Yeep Hub "
-                                          "的事就會用到；按「中斷」或關掉 Yeep Hub 就斷。")
-                self.toggle.configure(text="中斷")
-            else:
-                self.state.configure(text="關閉中：Claude 現在看不到 Yeep Hub。")
-                self.toggle.configure(text="開啟")
-            rows = [f"{time.strftime('%H:%M', time.localtime(ts))}　{text}" for ts, text in win.ai_events[-8:]]
-            self.log.configure(text="\n".join(rows) or "還沒有")
-            self.seen.configure(text=self.seen_text())
-            self.desk.configure(text=self.desk_text())
-            # 「幾秒前」跟著走：視窗開著時每 15 秒更新一次這一行（關掉就停）
-            if self._seen_job is None:
-                self._seen_job = self.top.after(15000, self._seen_tick)
-        except tk.TclError:
-            pass
-
-    def _seen_tick(self):
-        self._seen_job = None
-        self.refresh()
-
-    def seen_text(self):
-        """「Claude 最後一次連進來：3 分鐘前（get_state）」；沒開或還沒人來問也說清楚。"""
-        ai = self.win.ai
-        if ai is None:
-            return ""
-        ts = getattr(ai, "last_seen", None)
-        if not ts:
-            return ("還沒有 Claude 連進來。Claude Desktop：完全結束再打開，然後開一個新對話問 Yeep Hub 的事；"
-                    "Claude Code：重開一次。")
-        return f"Claude 最後一次連進來：{_ago(ts) or '剛剛'}" + (f"（{ai.last_what}）" if ai.last_what else "")
-
-    def desk_text(self):
-        from .ai import mcp_server as MS
-        try:
-            if MS.desktop_has_us():
-                return "Claude Desktop 的設定：有 Yeep Hub ✓"
-            if self.win.hub.ui_get("ai_desktop_added", False):
-                return "Claude Desktop 的設定：沒有 Yeep Hub 了（可能被 Claude Desktop 蓋掉）——按「加進 Claude Desktop」再加一次"
-            return "Claude Desktop 的設定：還沒有 Yeep Hub（要用 Claude Desktop 的話按「加進 Claude Desktop」）"
-        except Exception:  # noqa: BLE001 — 讀不到設定不影響這個視窗
-            return ""
-
-    def on_toggle(self):
-        # 記住你上次是開著還是關著（v0.11.0）：開著的話，下次打開 Yeep Hub 自動開
-        if self.win.ai is not None:
-            self.win.ai_stop()
-            self.win.hub.ui_set("ai_auto", False)
-        else:
-            self.win.ai_start()
-            self.win.hub.ui_set("ai_auto", True)
-
-    def on_desktop(self, running=None):
-        """加進 Claude Desktop（v0.10.0）：Claude Desktop 開著的時候會把設定存回去、蓋掉剛加的，
-        所以先看它是不是開著；開著就請你先完全結束它。寫完再讀一次確認。"""
-        from .yeep_core import mcpconfig as MC
-        self.note.configure(text="先看看 Claude Desktop 是不是開著…")
-        if running is not None:          # 測試直接給答案
-            self._desktop_checked(None, running, None)
-            return
-        self.win.run_bg(None, MC.claude_running, self._desktop_checked)
-
-    def _desktop_checked(self, _card, running, _err, ask=None):
-        from .yeep_core import mcpconfig as MC
-        ask = ask or (lambda text: messagebox.askokcancel(self.win.hub.name, text, parent=self.top))
-        if running:
-            if not ask("Claude Desktop 現在開著。\n\n它開著的時候會把設定存回去，剛加進去的 Yeep Hub 會被蓋掉"
-                       "（2026-12-14 就是這樣）。\n\n請先完全結束 Claude Desktop：\n" + MC.quit_hint() +
-                       "\n\n結束之後按「確定」就加進去；開著的其實是 Claude Code（終端機）的話，也可以直接按「確定」。"):
-                self.note.configure(text="沒有加：先完全結束 Claude Desktop，再按一次「加進 Claude Desktop」。")
-                return False
-        return self._desktop_add()
-
-    def _desktop_add(self):
-        from .ai import mcp_server as MS
-        try:
-            path = MS.add_to_desktop_config()
-        except Exception as e:  # noqa: BLE001
-            self.note.configure(text=f"沒有加進去：{e}")
-            return False
-        self.win.hub.ui_set("ai_desktop_added", True)
-        self.note.configure(text=f"已加進 {path}，也再讀了一次確認在裡面 ✓（原本的設定備份成 .bak）。\n"
-                                 "現在打開 Claude Desktop：設定 → 桌面應用程式 會看到 yeep-hub「執行中」，"
-                                 "開一個新對話問 Yeep Hub 的事就好。")
-        self.refresh()
-        return True
-
-    def on_code(self):
-        from .ai import mcp_server as MS
-        try:
-            self.win.root.clipboard_clear()
-            self.win.root.clipboard_append(MS.claude_code_command())
-            self.note.configure(text="已複製：貼到終端機執行一次，Claude Code 就會看到 Yeep Hub。")
-        except tk.TclError as e:
-            self.note.configure(text=f"沒有複製：{e}")
-
-    def close(self):
-        self.win.ai_dlg = None
-        if getattr(self, "_seen_job", None) is not None:
-            try:
-                self.top.after_cancel(self._seen_job)
-            except tk.TclError:
-                pass
-            self._seen_job = None
-        try:
-            self.top.destroy()
-        except tk.TclError:
-            pass
-        self.perm = None        # 在畫面執行緒放掉（Tk 的變數不能在別的執行緒被回收）
-
-
 class VersionsDialog:
     """版本紀錄：「已發佈」和「待收」兩個分頁；每個軟體這一版的重點（已發佈看 release notes，待收看 worklog 那一段）。"""
 
@@ -223,16 +46,17 @@ class VersionsDialog:
         self.top = top = tk.Toplevel(root, bg=t["surface"])
         top.title(f"{win.hub.name}：版本紀錄")
         top.transient(root)
-        center_on(win, top, "680x560")
+        center_on(win, top, "680x620")
         top.minsize(420, 300)
         top.columnconfigure(0, weight=1)
-        top.rowconfigure(1, weight=1)
+        top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
+        Para(top, text="版本紀錄", font=f.h1, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 2))
         self.tabs = tk.Frame(top, bg=t["surface"])
-        self.tabs.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 8))
+        self.tabs.grid(row=1, column=0, sticky="ew", padx=16, pady=(6, 8))
         body = tk.Frame(top, bg=t["surface"])
-        body.grid(row=1, column=0, sticky="nsew", padx=(16, 6), pady=(0, 14))
+        body.grid(row=2, column=0, sticky="nsew", padx=(16, 6), pady=(0, 14))
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
         self.txt = tk.Text(body, wrap="word", bd=0, highlightthickness=0, bg=t["surface"], fg=t["text"],
@@ -245,6 +69,8 @@ class VersionsDialog:
         self.txt.tag_configure("app", font=f.h3, foreground=t["text"], spacing1=px(win, 14), spacing3=px(win, 4))
         self.txt.tag_configure("title", font=f.bold, foreground=t["sub"], lmargin1=pad, lmargin2=pad)
         self.txt.tag_configure("muted", font=f.small, foreground=t["muted"], lmargin1=pad, lmargin2=pad)
+        for name in ("good", "bad", "accent"):                  # 雲端的結果用顏色分得出來（v0.71.0）
+            self.txt.tag_configure(name, font=f.small, foreground=t[name], lmargin1=pad, lmargin2=pad)
         self.txt.tag_configure("point", lmargin1=pad, lmargin2=pad + px(win, 14))
         self.txt.tag_configure("line", font=("TkDefaultFont", 2), spacing1=px(win, 10), background=t["surface"])
         self.show(tab if tab == "released" or win.hub.show_owner else "released")
@@ -289,7 +115,7 @@ class VersionsDialog:
             for p in r.get("points", []):
                 tx.insert("end", "・" + p + "\n", ("point",))
             if r.get("extra"):
-                tx.insert("end", r["extra"] + "\n", ("muted",))
+                tx.insert("end", r["extra"] + "\n", (r.get("tone") or "muted",))
         tx.configure(state="disabled")
 
     def rows(self):
@@ -308,7 +134,8 @@ class VersionsDialog:
                 wl = p.get("worklog") or {}
                 pend.append({"id": a["id"], "name": a["name"], "version": "v" + p["version"],
                              "title": wl.get("title", ""), "points": list(wl.get("points") or []),
-                             "extra": "　".join(x for x in (p.get("ci_text"), "" if wl else
+                             "tone": {"success": "good", "failure": "bad", "running": "accent"}.get(p.get("ci_state")),
+                             "extra": "　".join(x for x in ("雲端：" + p["ci_text"] if p.get("ci_text") else "", "" if wl else
                                                             "（worklog 裡沒有找到這一版的說明）") if x)})
         return rel, pend
 
@@ -930,7 +757,7 @@ class LooksDialog(_Dialog):
             self.tiles[key] = fl.add(look_tile(fl, win, key, name, self.pick))
         fr = self.row_frame(4, t["surface2"])
         if wall:
-            self._text(fr, "想放自己的圖片", "在封面上按右鍵（或封面右上角的「⋯」）→「換封面圖片」。PNG、GIF 都可以，圖只存在這台電腦。")
+            self._text(fr, "想換某一張封面", "在封面上按右鍵（或封面右上角的「⋯」）→「換封面」：十種圖樣配你選的顏色，也可以放自己的圖片（GIF 滑過去會動）。只存在這台電腦。")
         else:
             self._text(fr, "標題列的圖片", "可以放自己的圖（PNG、GIF，會動的也可以）。卡片的圖在卡片的「更多」裡換。")
             b = Flow(fr, t["surface2"])
@@ -1437,10 +1264,11 @@ class ActivityDialog(_Dialog):
                  "remove": "－", "folder": "▤", "openfail": "!", "portable": "⇄", "set": "▶", "msg": "✉"}
 
     def __init__(self, win, aid=None):
-        super().__init__(win, "動態", "620x560", attr="activity_dlg")
+        super().__init__(win, "動態", "620x640", attr="activity_dlg")
         self.aid = aid
+        self.hero(*self.week_hero())
         self.chips = Flow(self.top, self.t["surface"])
-        self.chips.grid(row=1, column=0, sticky="ew", padx=18, pady=(4, 0))
+        self.chips.grid(row=1, column=0, sticky="ew", padx=18, pady=(6, 0))
         self.sub.grid_remove()
         # 匯出（v0.16.0）：動態、收更新紀錄、體檢一起存成文字檔，或直接複製（貼給 Claude 看）
         self.foot.add(Btn(self.foot, win, "複製全部（貼給 Claude）", command=self.copy, kind="primary"))
@@ -1572,36 +1400,36 @@ class ActivityDialog(_Dialog):
         evs = self.pick(win.hub.events(aid))
         r0 = 0
         if not aid and not getattr(self, "only", None):
-            # 每週回顧（v0.8.0）
-            box = tk.Frame(self.inner, bg=t["info_bg"], padx=12, pady=10)
-            box.grid(row=0, column=0, sticky="ew", padx=8, pady=(4, 6))
+            # 每週回顧（v0.8.0；v0.71.0 多一張「這七天」的長條）
+            bg = t["surface2"]
+            box = RoundFrame(self.inner, win, r=14, fill=bg, padx=px(win, 16), pady=px(win, 12))
+            box.grid(row=0, column=0, sticky="ew", padx=4, pady=(4, 6))
             box.columnconfigure(0, weight=1)
-            Para(box, text="這週小結", font=f.h3, fg=t["accent"], bg=t["info_bg"], anchor="w").grid(
-                row=0, column=0, sticky="w")
+            self.week_bars = self._bars(box, bg)
             this, last = win.hub.weekly_text(), win.hub.weekly_text(weeks_ago=1)
             self.week_lbl = Para(box, text=this or "這週還沒有用過任何軟體", font=f.body, fg=t["text"],
-                                     bg=t["info_bg"], anchor="w", justify="left", wraplength=520)
+                                     bg=bg, anchor="w", justify="left", wraplength=520)
             self.week_lbl.grid(row=1, column=0, sticky="w", pady=(2, 0))
             # 收了哪些版本、打開了哪些軟體（v0.10.0）
-            det = tk.Frame(box, bg=t["info_bg"])
+            det = tk.Frame(box, bg=bg)
             det.grid(row=2, column=0, sticky="ew", pady=(4, 0))
             det.columnconfigure(1, weight=1)
             self.week_rows = win.hub.weekly_lines()
             for i, (title, text) in enumerate(self.week_rows):
-                Para(det, text=title, font=f.bold, fg=t["sub"], bg=t["info_bg"], anchor="nw").grid(
+                Para(det, text=title, font=f.bold, fg=t["sub"], bg=bg, anchor="nw").grid(
                     row=i, column=0, sticky="nw", padx=(0, 10), pady=(2, 0))
-                Para(det, text=text, font=f.small, fg=t["text"], bg=t["info_bg"], anchor="w", justify="left",
+                Para(det, text=text, font=f.small, fg=t["text"], bg=bg, anchor="w", justify="left",
                          wraplength=int(440 * win.ui_scale())).grid(row=i, column=1, sticky="w", pady=(2, 0))
             if last:
-                Para(box, text="上週：" + last, font=f.small, fg=t["muted"], bg=t["info_bg"], anchor="w",
+                Para(box, text="上週：" + last, font=f.small, fg=t["muted"], bg=bg, anchor="w",
                          justify="left", wraplength=520).grid(row=2 + 1, column=0, sticky="w", pady=(4, 0))
             waiting = win.receive_text()
             self.receive_lbl = None
             if waiting:
-                self.receive_lbl = Para(box, text=waiting, font=f.body, fg=t["owner"], bg=t["info_bg"], anchor="w",
+                self.receive_lbl = Para(box, text=waiting, font=f.body, fg=t["owner"], bg=bg, anchor="w",
                                             justify="left", wraplength=520)
                 self.receive_lbl.grid(row=4, column=0, sticky="w", pady=(6, 0))
-                Btn(box, win, "✦ 一個一個收…", kind="owner",
+                Btn(box, win, "✦ 一個一個收…", kind="soft", color=t["owner"],
                     command=lambda: (self.close(), win.open_receive_batch())).grid(row=5, column=0, sticky="w", pady=(6, 0))
             r0 = 1
         if not evs:
@@ -1619,25 +1447,80 @@ class ActivityDialog(_Dialog):
                          anchor="w").grid(row=r, column=0, sticky="ew", padx=8, pady=(10 if r > r0 else 2, 2))
                 r += 1
             fr = tk.Frame(self.inner, bg=t["surface"])
-            fr.grid(row=r, column=0, sticky="ew", padx=8)
-            fr.columnconfigure(2, weight=1)
-            Para(fr, text=time.strftime("%H:%M", time.localtime(float(e.get("t", 0)))), font=f.small,
-                     fg=t["muted"], bg=t["surface"], width=6, anchor="w").grid(row=0, column=0, sticky="nw")
-            kind = e.get("kind", "")
-            col = {"openfail": t["bad"], "update": t["good"], "receive": t["owner"], "rollback": t["warn"]}.get(
-                kind, t["accent"])
-            Para(fr, text=self.KIND_ICON.get(kind, "•"), font=f.bold, fg=col, bg=t["surface"], width=2).grid(
-                row=0, column=1, sticky="nw")
-            name = ""
+            fr.grid(row=r, column=0, sticky="ew", padx=8, pady=px(win, 3))
+            fr.columnconfigure(1, weight=1)
+            kind, app = e.get("kind", ""), None
             if e.get("app"):
                 try:
-                    name = win.hub.app(e["app"])["name"] + "　"
+                    app = win.hub.app(e["app"])
                 except KeyError:
-                    name = e["app"] + "　"
-            Para(fr, text=name + e.get("text", ""), font=f.body, fg=t["text"], bg=t["surface"], anchor="w",
-                     justify="left", wraplength=470).grid(row=0, column=2, sticky="ew", pady=2)
+                    pass
+            name = app["name"] if app else e.get("app") or ""
+            if app is not None:                          # 看圖就知道是哪一個（v0.71.0）；不是哪個軟體的（整理空間…）用小符號
+                pic = app_badge(fr, win, app, 26)
+            else:
+                pic = Para(fr, text=self.KIND_ICON.get(kind, "•"), font=f.bold, fg=t["accent"], bg=t["surface"], width=2)
+            pic.grid(row=0, column=0, sticky="n", padx=(0, px(win, 10)), pady=(1, 0))
+            bad = kind == "openfail" or any(w in e.get("text", "") for w in self.FAILED_WORDS)
+            Para(fr, text=(name + "　" if name else "") + e.get("text", ""), font=f.body, fg=t["bad"] if bad else t["text"], bg=t["surface"],
+                 anchor="w", justify="left", wraplength=430).grid(row=0, column=1, sticky="ew", pady=(px(win, 3), 0))
+            Para(fr, text=time.strftime("%H:%M", time.localtime(float(e.get("t", 0)))), font=f.small,
+                 fg=t["muted"], bg=t["surface"], anchor="e").grid(row=0, column=2, sticky="ne", padx=(px(win, 10), 0), pady=(px(win, 4), 0))
             r += 1
         return len(evs)
+
+    # ---- 這七天（v0.71.0）----
+    def week_hero(self):
+        """最上面那一句：這週收好（換好）幾個新版；沒有的話說打開幾次。"""
+        w = self.win.hub.weekly()
+        n = w["published"] if self.win.hub.show_owner else w["updates"]
+        if n:
+            return n, "個新版，這週收好的" if self.win.hub.show_owner else "個新版，這週換好的"
+        n = sum(w["opens"].values())
+        return (n, "次，這週打開過") if n else ("", "這週還沒有動靜")
+
+    def days(self, now=None):
+        """今天往回七天：[(星期幾, 打開幾次, 換了幾個新版)]，舊的在前。"""
+        now = now or time.time()
+        order = [time.strftime("%Y-%m-%d", time.localtime(now - 86400 * i)) for i in range(6, -1, -1)]
+        got = {d: [0, 0] for d in order}
+        for e in self.win.hub.events():
+            d = time.strftime("%Y-%m-%d", time.localtime(float(e.get("t") or 0)))
+            if d in got and e.get("kind") == "open":
+                got[d][0] += 1
+            elif d in got and e.get("kind") in ("update", "receive") and not any(w in e.get("text", "") for w in self.FAILED_WORDS):
+                got[d][1] += 1
+        return [("一二三四五六日"[time.localtime(now - 86400 * (6 - i)).tm_wday], got[d][0], got[d][1]) for i, d in enumerate(order)]
+
+    def _bars(self, box, bg):
+        """七根長條：下面是打開幾次、上面疊換了幾個新版。這週都沒有就不畫。"""
+        win, t, f, days = self.win, self.t, self.f, self.days()
+        if not any(a or b for _d, a, b in days):
+            return None
+        w, tall, line = px(win, 44), px(win, 52), f.small.metrics("linespace") if hasattr(f.small, "metrics") else px(win, 16)
+        c = tk.Canvas(box, bg=bg, highlightthickness=0, bd=0, width=7 * w + px(win, 150), height=tall + 2 * line + px(win, 6))
+        c.wrap = False
+        c.grid(row=0, column=0, sticky="w", pady=(0, px(win, 6)))
+        top, p = max(a + b for _d, a, b in days), painter(win)
+        used, new = _mix(bg, t["accent"], 0.55), t["good"]
+        base, bar, r = line + tall, px(win, 22), px(win, 5)
+        for i, (name, a, b) in enumerate(days):
+            x = i * w + (w - bar) // 2
+            ha, hb = (max(px(win, 5), int(tall * v / top)) if v else 0 for v in (a, b))
+            if ha + hb > tall:                             # 有保底高度時不要超過最上面
+                ha = tall - hb
+            for h, y, color in ((ha, base - ha, used), (hb, base - ha - hb - (px(win, 2) if ha else 0), new)):
+                if h:
+                    c.create_image(x, y, image=p.glass(bar, h, min(r, h // 2), color), anchor="nw")
+            if a + b:
+                c.create_text(x + bar // 2, base - ha - hb - px(win, 3 if ha and hb else 1), text=str(a + b), anchor="s", font=f.small, fill=t["sub"])
+            c.create_text(x + bar // 2, base + px(win, 3), text=name, anchor="n", font=f.bold if i == 6 else f.small, fill=t["text"] if i == 6 else t["muted"])
+        x = 7 * w + px(win, 14)
+        for i, (color, text) in enumerate(((new, "換新版"), (used, "打開"))):
+            y = line + tall // 2 + (i * 2 - 1) * px(win, 10)
+            c.create_image(x, y, image=p.glass(px(win, 11), px(win, 11), px(win, 3), color), anchor="w")
+            c.create_text(x + px(win, 17), y, text=text, anchor="w", font=f.small, fill=t["sub"])
+        return c
 
 
 class StallShareDialog(_Dialog):

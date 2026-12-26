@@ -680,6 +680,8 @@ class Side(RoundFrame):
         words.configure(wraplength=px(self.win, self.WIDTH - (40 if not str(number) else 110)))
 
     # ---- 一格一格 ----
+    BADGE = 30                   # 每一格前面的小封面多大
+
     def fill(self, rows):
         """rows：[{"kind", "aid", "title", "text", "pct", "btns": [(key, 字, 樣式, 函式)]}]。
         一樣的格子留著只改字、換位置，只有多出來的才新做（雲端測完、收完一個時，其他格不用跟著重做）。回傳有沒有新做或拿掉。"""
@@ -715,6 +717,12 @@ class Side(RoundFrame):
                 w.configure(text=text)
         put(p.get("title"), r.get("title") or "")
         put(p.get("text"), self._short(r.get("text") or "", r.get("lines", 3)))
+        badge = p.get("badge")
+        if isinstance(badge, tk.Label):                          # 換了封面、換了圖示、過了半夜（日曆上的日期）
+            img = app_image(self.win, r["app"], px(self.win, self.BADGE), str(badge.cget("bg")))
+            if img is not None and str(badge.cget("image")) != str(img):
+                badge.configure(image=img)
+                badge.image = img
         for b, spec in zip(p.get("btns", ()), r.get("btns", ())):
             put(b, spec[1])
             b.command = spec[3]
@@ -749,9 +757,10 @@ class Side(RoundFrame):
         head.columnconfigure(1, weight=1)
         app = r.get("app")
         if app is not None:
-            app_badge(head, win, app, size=30).grid(row=0, column=0, padx=(0, px(win, 10)))
+            p["badge"] = app_badge(head, win, app, size=self.BADGE)
+            p["badge"].grid(row=0, column=0, padx=(0, px(win, 10)))
         p["title"] = Para(head, text=r.get("title") or "", font=f.h2, fg=fg, bg=bg, anchor="w", justify="left",
-                          wraplength=self.text_width() - (px(win, 35) if app is not None else 0))
+                          wraplength=self.text_width() - (px(win, self.BADGE + 10) if app is not None else 0))
         p["title"].grid(row=0, column=1, sticky="w")
         if r.get("open"):
             for w in (head, p["title"]) + tuple(head.winfo_children()):
@@ -800,7 +809,8 @@ class Side(RoundFrame):
         fr = p["frame"] = tk.Frame(self.home, bg=t["side"])
         fr.grid(row=i, column=0, sticky="ew", pady=(0, px(win, 8)), padx=(px(win, 4), 0))
         fr.columnconfigure(1, weight=1)
-        app_badge(fr, win, r["app"], size=30).grid(row=0, column=0, padx=(0, px(win, 10)))
+        p["badge"] = app_badge(fr, win, r["app"], size=self.BADGE)
+        p["badge"].grid(row=0, column=0, padx=(0, px(win, 10)))
         name = Para(fr, text=r["title"], font=self.f.body, fg=t["side_fg"], bg=t["side"], anchor="w", justify="left", wraplength=px(win, self.WIDTH - 170))
         name.grid(row=0, column=1, sticky="w")
         if r.get("open"):
