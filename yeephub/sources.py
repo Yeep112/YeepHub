@@ -54,7 +54,12 @@ def notes_between(pub, installed):
 
 
 # 這幾個字開頭的說明，冒號前面不是重點（「修正：…」的重點在後面）
-_NOT_A_LEAD = ("修正", "修好", "新功能", "新的", "改進", "其他", "另外", "電腦", "手機", "網站", "注意")
+_NOT_A_LEAD = ("修正", "修好", "新功能", "新的", "新增", "改進", "改善", "改變", "優化", "內部", "其他", "另外", "電腦", "手機", "網站", "注意")
+
+
+def _kind_only(head):
+    """冒號前面只是「修正」「改善（依你 12/13 的想法）」這種種類，重點在後面。"""
+    return re.sub(r"（[^）]*）", "", head).strip() in _NOT_A_LEAD
 
 
 def _marks(s):
@@ -98,7 +103,7 @@ def brief(text, most=30):
     end = next((i for i, ch, _e in _marks(s) if ch in "。；"), len(s))
     s = s[:end]
     for i, ch, e in reversed(_marks(s)):
-        if ch == "（" and i >= 4:
+        if ch == "（" and i >= 2:
             s = s[:i] + s[e:]
     colon = next((i for i, ch, _e in _marks(s) if ch == "："), None)
     if colon is None or colon >= len(s) - 1:
@@ -117,7 +122,7 @@ def lead(text, most=44):
     for i, ch, e in marks:
         if i > end:
             break
-        if ch == "：" and 3 <= i <= most and s[:i] not in _NOT_A_LEAD:
+        if ch == "：" and 3 <= i <= most and not _kind_only(s[:i]):
             return s[:i], s[e:].strip()
         if ch == "（" and 8 <= i <= most:                         # 後面整段都是括號裡的補充：括號拿掉
             return s[:i], (s[i + 1:-1] if e == len(s) else s[i:]).strip()

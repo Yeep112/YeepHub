@@ -438,11 +438,12 @@
     var s4 = spans(apps.length, 4, 2), s3 = spans(apps.length, 3, 1), s2 = spans(apps.length, 2, 0);
     return '<div class="wall' + (picked ? " picked" : "") + '">' + (picked ? "" : renderStart(cfg, opts)) + apps.map(function (a, i) {
       return renderCover(a, infoOf(a), { covers: opts.covers, now: opts.now, span: [s4[i], s3[i], s2[i]] });
-    }).join("") + "</div>" + (picked ? "" : renderHow(cfg, opts));
+    }).join("") + "</div>" + (picked ? "" : renderLately(cfg, infoOf, opts) + renderHow(cfg, opts));
   }
 
   // ---- 更新說明（v0.79.0）：開頭那句用粗的、細節在下面。和桌面版 sources.lead 同一套規則（tests/lead_cases.json 兩邊都測） ----
-  var NOT_A_LEAD = ["修正", "修好", "新功能", "新的", "改進", "其他", "另外", "電腦", "手機", "網站", "注意"];
+  var NOT_A_LEAD = ["修正", "修好", "新功能", "新的", "新增", "改進", "改善", "改變", "優化", "內部", "其他", "另外", "電腦", "手機", "網站", "注意"];
+  function kindOnly(head) { return NOT_A_LEAD.indexOf(head.replace(/（[^）]*）/g, "").trim()) >= 0; }     // 「改善（依你的想法）：…」：重點在冒號後面
 
   function marks(s) {
     var out = [], stack = [];
@@ -465,7 +466,7 @@
     for (i = 0; i < m.length; i++) if (m[i][1] === "。" || m[i][1] === "；") { end = m[i][0]; break; }
     for (i = 0; i < m.length && m[i][0] <= end; i++) {
       var at = m[i][0], ch = m[i][1], e = m[i][2];
-      if (ch === "：" && at >= 3 && at <= most && NOT_A_LEAD.indexOf(s.slice(0, at)) < 0) return [s.slice(0, at), s.slice(e).trim()];
+      if (ch === "：" && at >= 3 && at <= most && !kindOnly(s.slice(0, at))) return [s.slice(0, at), s.slice(e).trim()];
       if (ch === "（" && at >= 8 && at <= most) return [s.slice(0, at), (e === s.length ? s.slice(at + 1, -1) : s.slice(at)).trim()];
     }
     if (end > most) {
@@ -476,6 +477,46 @@
       if (near.length) { var cut = near[near.length - 1]; return [s.slice(0, cut), s.slice(cut + 1).trim()]; }
     }
     return [s.slice(0, end), s.slice(end + 1).trim()];
+  }
+
+  /** 縮成一小段（和桌面版 sources.brief 同一套）：只留第一句、拿掉括號裡的補充；冒號前面自己就說完了的只留前面，不停在半句話。 */
+  function brief(text, most) {
+    var s = String(text == null ? "" : text).trim(), m = marks(s), i;
+    most = most || 30;
+    for (i = 0; i < m.length; i++) if (m[i][1] === "。" || m[i][1] === "；") { s = s.slice(0, m[i][0]); break; }
+    m = marks(s);
+    for (i = m.length - 1; i >= 0; i--) if (m[i][1] === "（" && m[i][0] >= 2) s = s.slice(0, m[i][0]) + s.slice(m[i][2]);
+    m = marks(s).filter(function (x) { return x[1] === "："; });
+    if (!m.length || m[0][0] >= s.length - 1) return s.length <= most ? s : join(s, most);
+    var head = s.slice(0, m[0][0]), tail = s.slice(m[0][0] + 1).trim();
+    if (head.length > 5 && NOT_A_LEAD.indexOf(head) < 0) return head.length <= most ? head : join(head, most);
+    return head + "：" + (tail.length + head.length < most ? tail : join(tail, Math.max(8, most - head.length - 1)));
+  }
+
+  function join(text, room) {
+    var out = "", was = 0, at = marks(text).filter(function (x) { return x[1] === "，"; }).map(function (x) { return x[0]; }).concat([text.length]);
+    for (var i = 0; i < at.length && at[i] <= room; i++) {
+      if (!half(text.slice(was, at[i]).replace(/^，+|，+$/g, "")) || at[i] === text.length) out = text.slice(0, at[i]);
+      was = at[i];
+    }
+    if (out) return out;
+    var cut = text.slice(0, room).lastIndexOf("、");
+    return text.slice(0, cut >= Math.max(8, was + 2) ? cut : room) + "…";
+  }
+
+  /** 最近多了什麼（v0.82.0）：三十天內更新過的，新的在前三個，各寫一句；點了看那一頁。不到兩個就不放。 */
+  function renderLately(cfg, infoOf, opts) {
+    var now = opts.now || Date.now();
+    var rows = (cfg.apps || []).filter(function (a) { return a.role !== "hub"; }).map(function (a) { return { app: a, info: infoOf(a) }; }).filter(function (r) {
+      var at = r.info && (r.info.notes || []).length ? Date.parse(r.info.date) : NaN;
+      return at > now - 30 * 86400000 && at < now + 86400000;
+    }).sort(function (a, b) { return Date.parse(b.info.date) - Date.parse(a.info.date); }).slice(0, 3);
+    if (rows.length < 2) return "";
+    return '<section class="lately"><h2>最近多了什麼</h2><div>' + rows.map(function (r) {
+      var c = coverOf(r.app, opts.covers, now);
+      return '<a href="#app/' + esc(r.app.id) + '" style="' + coverStyle(r.app, c) + '">' + coverArt(r.app, c) + "<span><b>" + esc(r.app.name) + "</b><small>" +
+        esc(String(r.info.date).slice(5).replace("-", "/")) + "</small></span><p>" + phrase(brief(r.info.notes[0], 36)) + "</p></a>";
+    }).join("") + "</div></section>";
   }
 
   function said(items) {
@@ -738,7 +779,7 @@
     });
   }
 
-  var api = { esc: esc, phrase: phrase, lead: lead, safeUrl: safeUrl, assetUrl: assetUrl, groupsOf: groupsOf, renderAll: renderAll, matches: matches, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
+  var api = { esc: esc, phrase: phrase, lead: lead, brief: brief, safeUrl: safeUrl, assetUrl: assetUrl, groupsOf: groupsOf, renderAll: renderAll, matches: matches, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
               normalizeReleaseJson: normalizeReleaseJson, normalizeReleases: normalizeReleases,
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,

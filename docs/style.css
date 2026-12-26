@@ -113,6 +113,19 @@ dd { margin: 0; color: var(--muted); }
 .pending.failure { color: #b91c1c; }
 .pending.running, .pending.none { color: var(--warn); }
 @media (prefers-color-scheme: dark) { .pending { color: #c4b5fd; } .pending.failure { color: #fca5a5; } }
+/* 首頁：最近更新過的三個，各多了什麼 */
+.lately { margin: 44px 0 0; }
+.lately h2 { margin: 0 0 14px; font-size: 1.6rem; font-weight: 800; }
+.lately > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.lately a { display: grid; grid-template-columns: 64px 1fr; column-gap: 16px; align-items: center; padding: 14px; border-radius: 18px; background: var(--pill); color: var(--text); text-decoration: none; }
+.lately a:hover { filter: brightness(.97); }
+.lately .art { position: relative; grid-row: 1 / span 2; width: 64px; height: 64px; border-radius: 14px; overflow: hidden; background: var(--strip); }
+.lately .art img { width: 100%; height: 100%; object-fit: cover; }
+.lately span:not(.art) { align-self: end; }
+.lately small { margin-left: 8px; color: var(--muted); font-size: .85rem; }
+.lately p { margin: 1px 0 0; align-self: start; color: var(--muted); font-size: .95rem; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+@media (max-width: 1040px) { .lately > div { grid-template-columns: 1fr; } }
+
 /* 一個軟體看完，下面接著三張封面 */
 .more { margin: 40px 0 0; }
 .more h2 { margin: 0 0 14px; font-size: 1.4rem; font-weight: 800; }

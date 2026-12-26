@@ -232,7 +232,7 @@ class LostTest(unittest.TestCase):
         self.assertEqual(brief("都收完的時候，右邊不再是一大塊空的：看得到這七天每天用了幾次、換了幾個新版，下面列出剛換好的"), "都收完的時候，右邊不再是一大塊空的")
         self.assertEqual(brief("短的。後面不要"), "短的")
         self.assertEqual(brief("一" * 60), "一" * 30 + "…")
-        self.assertEqual(brief("短的（補充）。後面不要"), "短的（補充）")
+        self.assertEqual(brief("短的（補充）。後面不要"), "短的")
         self.assertEqual(brief(None), "")
 
 

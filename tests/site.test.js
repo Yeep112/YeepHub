@@ -215,12 +215,26 @@ test("「剛更新」 for versions published in the last 24 hours (v0.22.0)", ()
 test("更新說明先看得到重點（v0.79.0）：和桌面版同一套規則", () => {
   const cases = JSON.parse(fs.readFileSync(path.join(__dirname, "lead_cases.json"), "utf8"));
   assert.ok(cases.length >= 8);
-  for (const [text, want] of cases) assert.deepEqual(S.lead(text), want, text);
+  for (const [text, want, short] of cases) { assert.deepEqual(S.lead(text), want, text); assert.equal(S.brief(text, 36), short, text); }
   assert.deepEqual(S.lead(null), ["", ""]);
   const info = { version: "0.4.0", date: "2026-12-20", notes: ["快速預覽：滑鼠停在<b>小圖</b>上，旁邊跳出大圖"], history: [["0.3.0", "", ["開得更快（快三成）"]]], downloads: [] };
   const html = S.renderPage(cfg, "magpie", () => info, {});
   assert.ok(html.includes("<li><b>快速預覽</b><span>滑鼠停在&lt;b&gt;小圖&lt;/b&gt;上，旁邊跳出大圖</span></li>"));                      // 照樣跳脫
   assert.ok(html.includes("<li><b>開得更快（快三成）</b></li>") || html.includes("<li><b>開得更快</b><span>快三成</span></li>"));
+});
+
+test("首頁：最近多了什麼（v0.82.0）", () => {
+  const now = Date.parse("2026-12-27T12:00:00Z");
+  const days = { magictool: "2026-12-26", lowtempanalysis: "2026-12-27", magpie: "2026-12-20", daybook: "2026-12-25", tallomi: "2026-10-01" };
+  const infoOf = (a) => days[a.id] ? { version: "1.0.0", date: days[a.id], notes: [a.name + " 變快了（快三成）：<i>第二句</i>"], history: [], downloads: [] } : null;
+  const html = S.renderAll(cfg, infoOf, { covers, now });
+  const part = html.slice(html.indexOf("最近多了什麼"), html.indexOf("三步就能開始"));
+  const at = ["lowtempanalysis", "magictool", "daybook"].map((id) => part.indexOf('href="#app/' + id + '"'));
+  assert.ok(at.every((x) => x > 0) && at[0] < at[1] && at[1] < at[2], String(at));                 // 新的在前，三個
+  assert.ok(!part.includes("#app/magpie") && !part.includes("#app/tallomi"));                       // 第四個、兩個月前的不放
+  assert.ok(part.includes("變快了") && !part.includes("快三成") && !part.includes("<i>") && part.includes("12/27"));
+  assert.ok(!S.renderAll(cfg, (a) => a.id === "magpie" ? infoOf(a) : null, { covers, now }).includes("最近多了什麼"));     // 只有一個：不放
+  assert.ok(!S.renderAll(cfg, infoOf, { covers, now, query: "記帳" }).includes("最近多了什麼"));                            // 在找東西的時候不放
 });
 
 test("每個軟體一頁：#app/<id>（v0.34.0）", () => {

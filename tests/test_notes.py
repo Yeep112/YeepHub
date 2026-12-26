@@ -33,8 +33,9 @@ class ShortTest(unittest.TestCase):
 
     def test_lead(self):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lead_cases.json"), encoding="utf-8") as f:
-            for text, want in json.load(f):                                                   # 網站的 lead()（docs/app.js）用同一份：tests/site.test.js
+            for text, want, short in json.load(f):                                            # 網站的 lead()、brief()（docs/app.js）用同一份：tests/site.test.js
                 self.assertEqual(sources.lead(text), tuple(want))
+                self.assertEqual(sources.brief(text, 36), short)
         self.assertEqual(sources.lead(None), ("", ""))
         first, rest = sources.lead(LONG)
         self.assertFalse(first.endswith("時"))                                                # 不停在「開著…時」
