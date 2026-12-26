@@ -478,7 +478,7 @@ class MenuMixin:
             self._sync_job = None
             from . import prefs
             if prefs.sync_dir(self.hub):
-                self.sync_now(quiet=True)
+                self._safely(lambda: self.sync_now(quiet=True))
                 self.schedule_sync()
         try:
             self._sync_job = self.root.after(self.SYNC_EVERY_MS, tick)

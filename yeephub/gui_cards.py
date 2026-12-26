@@ -41,6 +41,10 @@ def ci_short(text, full=False):
 
 
 class Card(RoundFrame):
+    # 畫內容的時候才有的：還沒輪到畫的卡片（unfilled）也會被問到，先有空的（v0.86.0）
+    receive_btn = cancel_btn = new_btn = later_btn = None
+    _pend_text = ""
+
     def __init__(self, master, win, app):
         self.win, self.app, self.t, self.f = win, app, win.t, win.f
         self.beside = win.wall is not None          # 首頁是封面牆、冰箱：這張卡片是右邊的「詳細」（v0.70.0：上面放封面、名字大一點、不重複寫）
@@ -150,6 +154,25 @@ class Card(RoundFrame):
             w.bind("<ButtonRelease-1>", self._tile_click, add="+")
         self.bind("<Enter>", lambda e: self.configure(highlightbackground=self.t["accent"]))
         self.bind("<Leave>", lambda e: self.configure(highlightbackground=self.edge()))
+        self.take_over(win.old_card(app["id"]))
+
+    # 換外觀、換首頁、換分組時卡片整張是新的：這些跟著過去
+    CARRY = ("busy", "cancel", "stage", "stage_pct", "stage_text", "activity", "opening", "fail", "fail_ver",
+             "bg_receiving", "recv_line", "recv_note", "recv_t0", "_step", "notes_open", "owner_notes_open")
+
+    def take_over(self, old):
+        """接著寫舊的那張寫到一半的事（v0.86.0）：正在收、正在裝、正在打開、剛剛那句話。
+        以前新的這張不知道自己正在忙：進度不見、按鈕可以再按一次，「一個一個收」收完這個就停在那裡，沒有下一個、也沒有總結。"""
+        if old is None or old is self:
+            return
+        for k in self.CARRY:
+            setattr(self, k, getattr(old, k))
+        text, bad = old.said
+        if text:
+            self.said = (text, bad)
+            self.msg.configure(text=text, fg=self.t["bad"] if bad else self.t["muted"])
+            self.show_msg()
+            self._msg_job = self.after(self.MSG_SETTLE_MS, self.settle_msg)
 
     def extra_text(self, installed):
         """卡片最下面的小字：免責聲明一直都在；「需要先裝什麼」裝好之後就不用再看（v0.52.0）。"""
@@ -705,14 +728,9 @@ class Card(RoundFrame):
         if self.fail:
             p = self.panel(r, "bad")
             r += 1
-            plain = not self.win.hub.owner_mode           # 一般使用者看到一段英文只會嚇到（v0.52.0）：說接下來做什麼，原文在「看紀錄」
-            self.label(p, f"{app['name']} 一打開就關掉了" + ("" if plain else f"（代碼 {self.fail['code']}）"), "bad",
-                       font=self.f.bold).grid(row=0, column=0, sticky="ew")
-            if plain:
-                self.label(p, "再按一次「開啟」試試。還是不行：按「看紀錄」→「複製全部」，傳給作者就知道哪裡壞了。", "sub").grid(
-                    row=1, column=0, sticky="ew", pady=(4, 0))
-            elif self.fail.get("tail"):
-                self.label(p, self.fail["tail"][-400:], "muted").grid(row=1, column=0, sticky="ew", pady=(4, 0))
+            why = self.fail_why()                          # 白話說為什麼、可以怎麼做（v0.86.0；以前擁有者看到的是一段英文），原文在「看紀錄」
+            self.label(p, f"{app['name']} 一打開就關掉了" + (f"：{why['title']}" if why["title"] else ""), "bad", font=self.f.bold).grid(row=0, column=0, sticky="ew")
+            self.label(p, why["next"] + "。", "sub").grid(row=1, column=0, sticky="ew", pady=(4, 0))
             fl = Flow(p, p.cget("bg"))
             fl.grid(row=2, column=0, sticky="ew", pady=(8, 0))
             fl.add(Btn(fl, self.win, "用一般視窗開", command=self.on_open_visible))
@@ -1602,7 +1620,15 @@ class Card(RoundFrame):
         if info is None:
             self.say("還沒有開啟紀錄（從 Yeep Hub 打開過一次之後才有）")
             return None
-        return LogDialog(self.win, self.app, info)
+        name, fail = self.app["name"], self.fail
+        why = self.fail_why() if fail else {}
+        say = {"head": f"{name} 沒有開起來", "tone": "bad", "why": why.get("title") or why.get("error"), "next": why.get("next"), "act": why.get("act")} if fail else {"head": "上次打開的時候"}
+        return LogDialog(self.win, self.app, dict(info, say=say))
+
+    def fail_why(self):
+        """一打開就關掉的原因（白話，v0.86.0）：{title, next, act, error}；認不出來的 title 是空的。"""
+        from . import openwhy
+        return openwhy.explain((self.fail or {}).get("tail"), self.win.hub.owner_mode)
 
     def on_rename(self):
         cur = self.app["name"]
@@ -1712,13 +1738,21 @@ class Card(RoundFrame):
     def on_receive_log(self):
         """收更新視窗最後幾行（v0.10.0）。"""
         hub = self.win.hub
-        tail = hub.receive_tail(self.app["id"])
-        fail = (self.v or {}).get("receive_fail") or hub.receive_fail(self.app["id"]) or {}
+        aid = self.app["id"]
+        fail = (self.v or {}).get("receive_fail") or hub.receive_fail(aid) or {}
+        last = hub.last_receive(aid) or {}
         why = fail.get("why") or {}
-        head = (f"{fail.get('when') or ''}　v{fail.get('version') or '?'}　沒有發佈：{why.get('title', '')}"
-                + (f"\n下一步：{why['next']}" if why.get("next") else "")) if fail else ""
+        secs = last.get("secs") if last and (not fail or str(last.get("version")) == str(fail.get("version"))) else None
+        took = f"花了 {estimate.fmt_seconds(secs)}" if secs else ""
+        if fail:
+            say = {"head": f"v{fail.get('version') or '?'} 沒有收成", "tone": "bad", "why": why.get("title"), "next": why.get("next"), "act": why.get("action")}
+        elif last.get("done"):
+            say = {"head": f"v{last.get('version') or '?'} 收好了", "tone": "good", "next": "已經發佈，大家下次打開就會看到這一版。"}
+        else:
+            say = {"head": "上次收更新的時候"}
         from . import receivelog as RL
-        info = {"path": RL.tail_path(self.app["id"]), "text": "\n".join(tail), "info": head.strip()}
+        when = fail.get("when") or (_when(last["at"]) if last.get("at") else "")
+        info = {"path": RL.tail_path(aid), "text": "\n".join(hub.receive_tail(aid)), "info": "　".join(x for x in (when, took) if x), "say": say}
         return LogDialog(self.win, self.app, info, kind="receive")
 
     def more_items(self):

@@ -378,7 +378,7 @@ class LayoutMixin:
             else:
                 skip.append(self.hub.app(aid)["name"])
         for i, card in enumerate(ok):
-            later(i * self.SET_GAP_MS, lambda c=card: self.open_app(c))
+            later(i * self.SET_GAP_MS, lambda c=card: self.open_app(c))        # open_app 自己找現在的那張卡片
         msg = f"打開「{name}」：" + ("、".join(c.app["name"] for c in ok) if ok else "沒有可以打開的")
         if skip:
             msg += f"（{'、'.join(skip)} 現在打不開，跳過）"
@@ -908,6 +908,12 @@ class LayoutMixin:
                 visible.add(app["id"])
                 if not shut and was_shown is not None and app["id"] not in was_shown:
                     card.fade_in()          # 搜尋、篩選、展開分組後新出現的卡片
+        for app in self.hub.apps() if self._was else ():     # 重建時：正在收、排著隊的剛好被搜尋或篩選藏起來，卡片照樣要有，不然會停在那裡（v0.86.0）
+            old = self._was.get(app["id"])
+            if app["id"] not in self.cards and old is not None and (old.busy or old.opening or app["id"] in self._batch):
+                card = self.cards[app["id"]] = Card(self.inner, self, app)
+                card.v, card.unfilled = self.hub.view(app), True
+        self._was = {}
         for aid, card in self.cards.items():
             if aid not in visible:
                 card.grid_remove()

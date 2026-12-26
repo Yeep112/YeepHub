@@ -91,6 +91,7 @@ class WallMixin:
             if app["id"] not in self.cards:
                 card = self.cards[app["id"]] = Card(self.side.host, self, app)
                 card.v, card.unfilled = self.hub.view(app), True
+        self._was = {}
         for aid in [a for a in self.cards if a not in {x["id"] for x in apps}]:
             self.cards.pop(aid).destroy()
         self._wall_filters()
@@ -520,7 +521,8 @@ class WallMixin:
                                   btns=[("log", "看紀錄", "side", c.on_receive_log) if log else ("detail", "詳細", "side", lambda a=aid: self.show_detail(a)),
                                         ("ok", "知道了", "side_line", lambda a=aid: self._drop_note(a))]))
             elif c.fail:
-                notes.append(dict(row, kind="note", text="一打開就關掉了。再開一次試試；還是不行就看紀錄。",
+                why = c.fail_why()["title"]
+                notes.append(dict(row, kind="note", text=f"一打開就關掉了：{why}。" if why else "一打開就關掉了。再開一次試試；還是不行就看紀錄。",
                                   btns=[("log", "看紀錄", "side", c.on_show_log), ("ok", "知道了", "side_line", c.on_clear_fail)]))
             if c is receiving:
                 going.append(dict(row, kind="going", lines=2, text=self._going_text(c), pct=c.recv_pct() if c.bg_receiving else 3,
@@ -709,7 +711,7 @@ class WallMixin:
 
     def watch_sky(self):
         """算好下一次什麼時候會變，只醒來那一次，不一直看。電腦睡著過的話時間會晚，叫到前面時（on_focus_in）也看一次。"""
-        self.sky_now()
+        self._safely(self.sky_now)
         self._later(int(covers.next_change() * 1000) + 1500, self.watch_sky)
 
     def wall_sync(self):

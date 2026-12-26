@@ -21,6 +21,8 @@ FORMAT = 1
 UI_KEYS = {"pins": list, "big_tiles": list, "home": str, "wall_style": str, "cover_picks": dict, "theme": str, "sort": str, "compact": bool, "shelf_updates": bool, "shelf_recent": bool,
            "hotkey": bool, "list": bool, "groups_closed": list, "reduce_motion": bool, "auto_check_time": str,
            "rollback_keep": int, "share_look": bool, "share_font": float, "quick_check": bool, "quick_every": str, "welcomed": bool, "use_for": str, "auto_offered": bool, "pin_hinted": bool, "auto_update_apps": dict, "palette_recent": list, "auto_update": bool}
+# 不放進備份、但也要是這個樣子的（clean 用）
+UI_SHAPES = dict(UI_KEYS, card_pics=dict, card_data_hidden=list, dlg_geo=dict, focus_until=(int, float))
 # 不放進備份的畫面設定：dlg_geo、win_geo（小視窗、主視窗的位置，換一台電腦螢幕不一樣）、autostart_*（那台電腦自己的開機設定）
 PIC_MAX = 5 * 1024 * 1024          # 一張圖超過這個就不放進備份（說明裡會講）
 FILE_MAX = 60 * 1024 * 1024
@@ -28,6 +30,20 @@ FILE_MAX = 60 * 1024 * 1024
 
 class PrefsError(ValueError):
     pass
+
+
+def clean(ui):
+    """記住的畫面設定裡型別不對的（檔案被改壞、以前的寫法不一樣）→ 當作沒設過（v0.86.0）；以前有一項怪的，整個 Yeep Hub 就打不開。
+    空的（None）：清單、對照表不能是空的，其他的可以（例如沒有在專注）。回傳拿掉了哪幾項。"""
+    gone = []
+    for k, want in UI_SHAPES.items():
+        if k in ui:
+            v = ui[k]
+            ok = want not in (list, dict) if v is None else isinstance(v, (int, float) if want is float else want)
+            if not ok:
+                gone.append(k)
+                del ui[k]
+    return gone
 
 
 def _pic(path):

@@ -14,6 +14,7 @@ import os
 import secrets
 import socket
 import threading
+import time
 
 FILE = "instance.json"
 ACTIONS = ("show", "open", "ping", "ai_ask")   # ping：開機的那一次看到已經開著就什麼都不做
@@ -81,13 +82,19 @@ class Server:
         return self.sock.getsockname()[1] if self.sock else None
 
     def _loop(self):
+        bad = 0
         while not self._stop:
             try:
                 conn, _addr = self.sock.accept()
             except socket.timeout:
                 continue
-            except OSError:
-                break
+            except OSError:                              # 對方連到一半就斷、電腦剛醒來（v0.86.0）：以前從此不再聽，點捷徑就會多開一個
+                bad += 1
+                if self._stop or bad > 200 or self.sock.fileno() < 0:
+                    break
+                time.sleep(0.1)
+                continue
+            bad = 0
             with conn:
                 try:
                     conn.settimeout(TIMEOUT)

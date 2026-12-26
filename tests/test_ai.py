@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 from unittest import mock
@@ -132,6 +133,20 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(oct(os.stat(os.path.join(self.d, "ai_bridge.json")).st_mode & 0o077) if os.name != "nt"
                          else "0o0", "0o0")
         b.stop()
+        self.assertIsNone(read_info(self.d))
+
+    def test_switching_off_never_waits_forever(self):
+        """連線那邊卡住（例如正在等畫面）：關掉照樣關得掉，畫面不會跟著當掉（v0.86.0）。"""
+        b = self.bridge(True)
+        b.STOP_S, real, go = 0.05, b.httpd, threading.Event()
+        stop = real.shutdown
+        with mock.patch.object(real, "shutdown", go.wait):
+            t = time.monotonic()
+            b.stop()
+            self.assertLess(time.monotonic() - t, 3)
+        go.set()
+        stop()
+        self.assertIsNone(b.port)
         self.assertIsNone(read_info(self.d))
 
     def test_unknown_tool_and_bad_request(self):

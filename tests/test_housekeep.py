@@ -89,6 +89,19 @@ class HousekeepTest(unittest.TestCase):
         self.assertTrue(self.hub.housekeep_due(now=time.time() + 2 * 86400))
         os.remove(fresh)                                      # 自己建的也收掉
 
+    def test_half_saved_settings_and_set_aside_pictures(self):
+        """v0.86.0：存到一半的設定檔清掉、備份留著；先收著的設定用到的圖片不能當成沒人用。"""
+        gone = [_old(write_ret(os.path.join(self.data, n), "x")) for n in ("state.json.123-4.tmp", "state.broken.json")]
+        stay = [write_ret(os.path.join(self.data, "state.json.123-5.tmp"), "x"), _old(write_ret(os.path.join(self.data, "state.bak.json"), "{}"))]
+        pic = _old(write_ret(os.path.join(self.data, "media", "card-daybook.png"), b"x"))
+        lost = _old(write_ret(os.path.join(self.data, "media", "card-old.png"), b"x"))
+        self.hub.store.data["ui_aside"] = {"version": "0.1", "ui": {"card_pics": {"daybook": pic}}}
+        housekeep.sweep(self.hub, temp_root=self.d)
+        for p in gone + [lost]:
+            self.assertFalse(os.path.exists(p), p)
+        for p in stay + [pic, self.hub.store.path]:
+            self.assertTrue(os.path.exists(p), p)
+
     def test_nothing_to_clean(self):
         with tempdir() as tmp:
             res = self.hub.housekeep(temp_root=tmp)

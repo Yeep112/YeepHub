@@ -118,12 +118,14 @@ class BackgroundMixin:
         self._bg_job = None
         if self._closed or not self.hidden():
             return
-        if self.maybe_restart_self():               # 收了 Yeep Hub 自己的更新：在背景換成新版（v0.13.0）
+        if self._safely(self.maybe_restart_self):               # 收了 Yeep Hub 自己的更新：在背景換成新版（v0.13.0）
             return
-        try:
-            news = self.hub.receive_news() if self.hub.owner_mode else []
-        except Exception:  # noqa: BLE001
-            news = []
+        self._safely(self._bg_news)
+        self.bg_watch()
+
+    def _bg_news(self):
+        """另一邊收完了什麼：跳通知，再查一次那幾個。"""
+        news = self.hub.receive_news() if self.hub.owner_mode else []
         for aid, text in news:
             self.notify("收更新", text, app=aid, open_log="沒有發佈" in text)
             card = self.cards.get(aid)
@@ -132,7 +134,6 @@ class BackgroundMixin:
         if news:
             ids = {a for a, _t in news}
             self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards(changed_only=True))
-        self.bg_watch()
 
     def update_tray_tip(self):
         """右下角圖示的提示字（v0.14.0）：背景收更新時是「正在收 X 3/4」，沒在收就是名字。回傳現在的字。"""
@@ -335,12 +336,8 @@ class BackgroundMixin:
         self._auto_job = None
         if self._closed:
             return
-        try:
-            offline = self.hub.offline_mode()
-        except Exception:  # noqa: BLE001
-            offline = False
-        if not offline:
-            self.start_refresh(auto=True)
+        if not self._safely(self.hub.offline_mode):
+            self._safely(lambda: self.start_refresh(auto=True))
         self.schedule_auto_check()
 
     def schedule_quick_check(self):
@@ -367,11 +364,7 @@ class BackgroundMixin:
         self._quick_job = None
         if self._closed:
             return
-        try:
-            offline = self.hub.offline_mode()
-        except Exception:  # noqa: BLE001
-            offline = False
-        if offline or self._quick_busy:
+        if self._safely(self.hub.offline_mode) or self._quick_busy:
             self.schedule_quick_check()
             return
         self._quick_busy = True
@@ -387,8 +380,8 @@ class BackgroundMixin:
             self._quick_busy = False
             if not self._closed:
                 if changed:
-                    self.refresh_cards(changed_only=True)
-                    self.tell_news()
+                    self._safely(lambda: self.refresh_cards(changed_only=True))
+                    self._safely(self.tell_news)
                 self.schedule_quick_check()
         self.run_bg(None, work, done)
 

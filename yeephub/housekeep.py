@@ -9,6 +9,7 @@
   staged       「下次開啟時更新」排了 30 天還沒裝、或版本已經不比裝好的新：連 zip 一起刪。
   logs/        開啟紀錄超過 30 天的；被佔用時另開的舊紀錄（<軟體>-<時間>.log）超過 1 天的。
   rollback/    已經不在清單裡的軟體的備份、壞掉的備份（沒有 rollback.json）。**每個軟體的「上一版」一定留著**（還原要用；v0.16.0 起照設定留 1～3 版，多的才丟）。
+  state.*.tmp  存設定存到一半當掉留下的，超過 1 天的；state.broken.json（壞掉時抄一份留著的）超過 30 天的。
   media/       換掉之後沒人用的圖片（標題列、卡片、自訂圖示都沒有指到它），超過 1 天的。
   軟體資料夾   更新當掉時留下的「*.yeephub-new」半成品（只看 Yeep Hub 裝的資料夾，開發資料夾不碰）。
   %TEMP%       Yeep Hub 留下的 yeephub-* 暫存資料夾（自我測試、示範資料），超過 2 天的。
@@ -160,10 +161,11 @@ def sweep(hub, now=None, temp_root=None):
                     res.add("rollback", freed)
     # 圖片
     used = set()
-    ui = store.section("ui")
-    for p in [ui.get("header_pic")] + list((ui.get("card_pics") or {}).values()) + \
-            [c.get("icon") for c in store.section("custom").values() if isinstance(c, dict)]:
-        if p:
+    pics = [c.get("icon") for c in store.section("custom").values() if isinstance(c, dict)]
+    for ui in (store.section("ui"), store.section("ui_aside").get("ui") or {}):          # 先收著的設定（v0.86.0）裡的圖也算有在用
+        pics += [ui.get("header_pic")] + list((ui.get("card_pics") or {}).values())
+    for p in pics:
+        if p and isinstance(p, str):
             used.add(os.path.normcase(os.path.abspath(p)))
     media_dir = os.path.join(data, "media")
     for name in _ls(media_dir):
@@ -171,6 +173,11 @@ def sweep(hub, now=None, temp_root=None):
         if os.path.normcase(os.path.abspath(p)) in used or _age(p, now) < DAY:
             continue
         res.add("media", _rm(p))
+    # 存設定存到一半當掉留下的、壞掉時抄一份留著的（v0.86.0）
+    for name in _ls(data):
+        p = os.path.join(data, name)
+        if name.startswith("state.") and (name.endswith(".tmp") and _age(p, now) > DAY or name == "state.broken.json" and _age(p, now) > LOG_DAYS * DAY):
+            res.add("temp", _rm(p))
     # 軟體資料夾裡更新當掉留下的半成品
     for app in hub.apps(include_hub=False):
         folder = hub.folder(app)

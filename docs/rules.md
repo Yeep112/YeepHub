@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（113 條，照主題分節）
+# Yeep Hub 的規則：完整版（115 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -393,6 +393,8 @@
     - **第一次使用**（`gui_welcome.py`，v0.73.0）：「主要用在哪」三塊各放幾張小封面，下面每個軟體一張封面、一句話、「安裝」（裝的時候那顆自己變進度，寬度不變），裝好了變「開啟」；
       只有網站的（Tallomi）也列，寫「不用裝」；兩個開關；顏色收起來。每一顆都是卡片、設定裡本來就有的動作。
     - 還原到哪一版：每一列寫「回去就沒有什麼」（`Hub.lost_by_rollback`，只讀存下來的更新說明），下面的列只寫比上一列再少掉的。沒有外掛時說外掛能做什麼、第一步按哪裡。
+    - **看紀錄**（`LogDialog`，v0.86.0）：上面是封面、怎麼了（「v1.2.3 沒有收成」「Inspectr 沒有開起來」）、為什麼、可以怎麼做，最該按的那一顆放第一個；程式印出來的字在下面，沒印就不留空的框。
+      呼叫的人給 `info["say"]`：`{head, tone, why, next, act}`。打不開的原因由 `openwhy.explain` 看最後那個錯誤翻成白話，認不出來就老實說，不要亂猜；新的原因加一行進 `openwhy.REASONS`（和 `tests/test_openwhy.py`）。
     - 內容放得下就沒有捲軸；捲軸的位置一直留著，出現、不見時字不會重新換行（v0.72.0）。
     - 新的小視窗照這個做；字有沒有被切掉用 `layoutcheck.audit(dlg.top)` 量（`tests/test_small_windows.py` 的 `fits`），開著、收著、寬的、窄的都要量。
 
@@ -406,6 +408,18 @@
     - 元件自己的方法要晚一點再做，用 `win._later`：元件不在了它不會做；小視窗的 `attr` 要列進 `HubWindow.DIALOGS`（測試會檢查）。
 113. **中文換行**（`paint.break_text`，v0.50.0；v0.73.0 加兩件）：常用的詞（`paint._KEEP`）不拆成兩行，新的常用詞往那裡加；一句短的說明剛好要兩行時用 `paint.balance`（斷在標點、兩行差不多長），
     截成幾行一律用 `looks.clip_lines`，不要自己切。網站的一句話用 `phrase()`（CSS `keep-all`＋詞後面的 `<wbr>`）。
+114. **做到一半換外觀、換首頁，那件事要接著做完**（v0.86.0）：換外觀、換首頁、改名字會整個重建，卡片整張是新的，背景那件事拿著的還是舊的那張。
+    - 背景跑完的結果（`_poll`）、排著的動作、小視窗的按鈕，一律先用 `win.live_card(card)` 換成現在畫面上的那一張；動作的入口（`open_app`、`start_update`、`start_rollback`、`start_receive`）自己會換。
+    - 新的卡片用 `Card.take_over` 接著寫：正在做的事新增一種狀態，就加進 `Card.CARRY`。收到一半被搜尋、篩選藏起來的，重建時也要有卡片（`_layout` 裡 `_was` 那一段）。
+    - 測試在 `tests/test_midway.py`：三種換法，收更新、下載、打開都要接得上。
+115. **一定要打得開**（v0.86.0）：打不開就連收下一版把它修好都沒辦法，而且 pythonw 沒有黑色視窗，使用者看到的是「點了什麼都沒有」。
+    - 記住的東西一律當作可能是舊版寫的、寫壞的：`store.section()` 一定給 dict；畫面設定型別不對的打開時就拿掉（`prefs.clean`、`UI_SHAPES`，新的清單、對照表要加進去）。
+    - `gui._open_window`：開不起來就一步一步拿掉再開（畫面設定 → 查到的版本和紀錄），拿掉的留著（`ui_aside`，換一版再試一次；`state.broken.json`），上面說一聲（`tell_start_trouble`）。
+      使用者自己選的東西（`KEEP_SECTIONS`）不能拿掉；新加的一節如果是使用者選的，要列進去。
+    - 全部拿掉還是開不起來：`YeepHub.pyw` 的 `start` 寫 `logs/error.log`、跳視窗說怎麼辦。`YeepHub.pyw` 最上面不能 import `yeephub`（語法錯也要說得出來）。
+    - `state.json` 每天留一份好的（`state.bak.json`），壞了就用它；一律用 `store.save()`，不要自己寫那個檔。
+    - **畫面等背景，一定要有期限**（鎖用 `acquire(timeout=…)`、執行緒用 `join(秒數)`、關掉 AI 連線也是），鎖裡面只放最少的事：背景拿著鎖時 Python 可能剛好在收垃圾，要等畫面那邊刪一張圖；
+      畫面又在等那個鎖，兩邊就永遠等下去，整個視窗當掉。測試裡開好幾個執行緒的，先 `gc.collect()` 再 `gc.disable()`。
 
 ### Windows、工作列、背景執行、設定
 
@@ -422,6 +436,8 @@
     `autostart` 測試一律用 `YEEPHUB_AUTOSTART_DIR`；`notify` 沒有圖示時改在動態島說。AI 連線的開／關記在 `ui.ai_auto`（使用者按「開啟」「中斷」時記），
     `restore_ai` 打開時照上次的。開機那次（`--background`）看到已經有一個開著 → `instance` 的 ping，什麼都不做。
 53. **長久在背景開著**（v0.13.0，使用者：「像 Tallomi 一樣可以長久在背景執行」）：`root.report_callback_exception = log_error`（一個按鈕出錯寫 `logs/error.log`、動態島說一聲，不整個掉）；
+    **會自己再排下一次的**（`_poll`、自動檢查、背景看收完了沒、關掉時自動更新、設定同步…）裡面的事用 `win._safely(…)` 包著（v0.86.0）：一次出錯只記下來，下一次一定照排。
+    以前 `_poll` 中間出了沒想到的錯就不再排，之後進度、結果、點右下角的圖示、AI 連線全部沒有反應（`tests/test_errors.py`）；
     `tray` 剛登入時工作列還沒出來 → `retry_interval_ms` 重試（2 秒×30、10 秒×30）＋TaskbarCreated；`maybe_restart_self`：藏在背景、沒在忙、這個程式資料夾的 release.json 比正在跑的新
     → 先 `on_quit`（放掉 instance）、`_spawn_background` 開新的、再 `quit_app`（看程式資料夾自己的 release.json，所以不會一直重開）；`autostart.note_background_start` 記開機那次的時間。
 

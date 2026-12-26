@@ -1,6 +1,10 @@
+import gc
+import json
 import os
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 from yeephub import estimate, net, owner, procs
 from yeephub.store import Store
@@ -50,7 +54,104 @@ class StoreTest(unittest.TestCase):
             p = os.path.join(d, "state.json")
             with open(p, "w", encoding="utf-8") as f:
                 f.write("{broken")
-            self.assertEqual(Store(p).data, {})
+            s = Store(p)
+            self.assertEqual((s.data, s.recovered), ({}, "lost"))
+
+    def test_broken_file_uses_the_last_good_one(self):
+        """突然斷電把 state.json 弄壞（v0.86.0）：用備份，壞掉的留著；備份不能被壞掉的蓋過去。"""
+        with tempdir() as d:
+            p = os.path.join(d, "state.json")
+            s = Store(p)
+            self.assertIsNone(s.recovered)                                    # 第一次用：不是壞掉
+            s.section("ui")["pins"] = ["magictool"]
+            s.save()
+            self.assertFalse(os.path.exists(s.beside("bak")))                 # 還沒有上一份
+            s = Store(p)
+            s.section("ui")["pins"] = ["magictool", "daybook"]
+            s.save()                                                            # 存之前先把原本好的那份留下來
+            s.section("ui")["theme"] = "dark"
+            s.save()                                                            # 一天一次，不是每次
+            with open(s.beside("bak"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"ui": {"pins": ["magictool"]}})
+            for junk in ("", "\x00" * 500, '{"ui": {"pins": ["mag', "[1, 2]"):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(junk)
+                for _ in range(2):                                              # AI 連線那邊也會讀一次：讀了不能讓下一個人讀不到
+                    s = Store(p)
+                    self.assertEqual((s.data, s.recovered), ({"ui": {"pins": ["magictool"]}}, "bak"), junk[:20])
+                s.save()
+                with open(s.beside("bak"), encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["ui"]["pins"], ["magictool"])
+                self.assertIsNone(Store(p).recovered)
+                self.assertTrue(os.path.exists(s.beside("broken")))
+
+    def test_saving_from_two_places_at_once(self):
+        """畫面和背景同時存：不會存到一半、不會丟錯；背景正在改也一樣。"""
+        with tempdir() as d:
+            s, bad = Store(os.path.join(d, "state.json")), []
+
+            def work(name):
+                try:
+                    for i in range(60):
+                        s.section(name)[f"k{i}"] = "字" * 50
+                        s.save()
+                except Exception as e:  # noqa: BLE001
+                    bad.append(repr(e))
+            jobs = [threading.Thread(target=work, args=(n,), daemon=True) for n in ("a", "b", "c", "d")]
+            gc.collect()                    # 別的測試留下的 Tk 圖片：在背景收垃圾時會等畫面那邊，這裡沒有畫面在跑
+            gc.disable()
+            try:
+                for j in jobs:
+                    j.start()
+                for j in jobs:
+                    j.join(60)
+            finally:
+                gc.enable()
+            self.assertEqual(bad, [])
+            self.assertEqual({k: len(v) for k, v in Store(s.path).data.items()}, dict.fromkeys("abcd", 60))
+            self.assertEqual(sorted(os.listdir(d)), ["state.bak.json", "state.json"])          # 暫存檔都收掉了
+
+    def test_saving_never_waits_forever(self):
+        """背景拿著鎖卡住（例如正在等畫面）：畫面這邊等一下就不等了，照樣存好。沒有期限的話兩邊會永遠等下去，整個視窗當掉。"""
+        with tempdir() as d:
+            s = Store(os.path.join(d, "state.json"))
+            s.LOCK_S = 0.05
+            s._lock.acquire()
+            s.section("a")["b"] = 1
+            s.save()
+            self.assertEqual(Store(s.path).data, {"a": {"b": 1}})
+
+    def test_a_slow_save_does_not_put_old_things_back(self):
+        with tempdir() as d:
+            s = Store(os.path.join(d, "state.json"))
+            s.section("a")["n"] = 1
+            real = s._text
+
+            def slow():                                                       # 第一次存排好字之後，別人又改了、先存好了
+                text = real()
+                s._text = real
+                s.section("a")["n"] = 2
+                s.save()
+                return text
+            s._text = slow
+            s.save()
+            self.assertEqual(Store(s.path).data, {"a": {"n": 2}})
+
+    def test_someone_else_has_the_file_open(self):
+        """Windows 上防毒軟體剛好在讀 → 等一下再換過去。"""
+        with tempdir() as d:
+            s = Store(os.path.join(d, "state.json"))
+            real, n = os.replace, []
+
+            def busy(a, b):
+                n.append(1)
+                if len(n) < 3:
+                    raise PermissionError("[WinError 32]")
+                return real(a, b)
+            with mock.patch("yeephub.store.os.replace", busy), mock.patch("yeephub.store.time.sleep"):
+                s.section("a")["b"] = 1
+                s.save()
+            self.assertEqual(Store(s.path).data, {"a": {"b": 1}})
 
 
 class ProcsTest(unittest.TestCase):

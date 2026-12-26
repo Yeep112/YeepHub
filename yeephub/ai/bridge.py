@@ -59,6 +59,8 @@ class Bridge:
         return self.perm
 
     # ---- 開 / 關 ----
+    STOP_S = 2.0
+
     def start(self):
         bridge = self
 
@@ -112,12 +114,14 @@ class Bridge:
 
     def stop(self):
         if self.httpd is not None:
-            try:
-                self.httpd.shutdown()
-                self.httpd.server_close()
+            httpd, self.httpd = self.httpd, None
+            try:                                    # 等它停下來最多 STOP_S 秒：那邊剛好在等畫面的話，兩邊會永遠等下去（v0.86.0）
+                t = threading.Thread(target=httpd.shutdown, name="yeephub-ai-bridge-stop", daemon=True)
+                t.start()
+                t.join(self.STOP_S)
+                httpd.server_close()
             except Exception:  # noqa: BLE001
                 pass
-            self.httpd = None
         try:
             from . import read_info
             info = read_info(self.data_dir)

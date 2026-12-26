@@ -14,7 +14,7 @@ import traceback
 from tkinter import filedialog, messagebox, simpledialog
 from unittest import mock
 
-from yeephub import demo
+from yeephub import demo, receivelog
 
 DIALOGS = ("open_settings", "open_activity", "open_plugins", "open_welcome", "on_looks", "on_ai", "open_palette", "open_health", "open_move",
            "open_restore", "open_batch", "open_stall_share")
@@ -37,6 +37,7 @@ class Monkey:
         self.root.report_callback_exception = self.bad
         self.win = gui.HubWindow(self.root, self.hub)
         self.win.log_error = self.bad
+        self._slow_work(random.Random(seed + 1))
         self.root.geometry("1200x800+0+0")
         gui._pump(self.root, 4)
         self.win._go_live()
@@ -52,6 +53,97 @@ class Monkey:
         out += [mock.patch.object(messagebox, n, coin) for n in ("askokcancel", "askyesno", "askyesnocancel", "askretrycancel")]
         out += [mock.patch.object(messagebox, n, lambda *a, **k: None) for n in ("showinfo", "showwarning", "showerror")]
         return out + [mock.patch.object(filedialog, n, lambda *a, **k: "") for n in ("askopenfilename", "asksaveasfilename", "askdirectory")]
+
+    # ---- 要一段時間的事（v0.87.0）----
+    working, quick = (), False
+
+    def _slow_work(self, rnd):
+        """收更新、下載、打開在背景慢慢跑、有進度、有時候沒成：做到一半換首頁、改大小、關小視窗都要沒事，做完也要寫得上去。"""
+        hub, working = self.hub, []
+        self.working = working
+
+        def job(fn):
+            def run(aid, *a, **kw):
+                aid = aid["id"] if isinstance(aid, dict) else aid
+                working.append(aid)
+                try:
+                    return fn(aid, *a, **kw)
+                finally:
+                    working.remove(aid)
+            return run
+
+        def nap(a, b):
+            if not self.quick:
+                time.sleep(rnd.uniform(a, b))
+
+        def receive(aid, on_line=None, **_kw):
+            for i in range(1, 5):
+                if on_line:
+                    on_line(f"{i}/4 " + rnd.choice(("確認雲端測試", "在這台電腦測試", "................", "發佈")))
+                nap(0.05, 0.4)
+            done, (pend, _at) = rnd.random() < 0.7, hub.store.get_cache(aid, "pending")
+            lines = ["✓ 已發佈"] if done else [rnd.choice(("⚠ 測試沒有全部通過，所以沒有發佈", "連不上 GitHub：timed out", "看不懂的一行"))]
+            hub.store.section("receive_log").setdefault("items", []).append({
+                "app": aid, "version": (pend or {}).get("version"), "at": time.time(), "secs": 65, "done": done, "still_pending": not done,
+                "why": receivelog.diagnose(lines, done), "tail": lines})
+            if done:
+                hub.store.put_cache(aid, "pending", None)
+            return done, 65.0
+
+        def load(aid, progress, cancel):
+            for i in range(1, 5):
+                if cancel and cancel():
+                    raise RuntimeError("已取消")
+                if progress:
+                    progress("download", i * 1_000_000, 4_000_000)
+                nap(0.05, 0.3)
+            if rnd.random() < 0.2:
+                raise RuntimeError("下載的檔案和發佈的不一樣")
+
+        def update(aid, _folder=None, progress=None, cancel=None):
+            load(aid, progress, cancel)
+            progress("install", 3, 7)
+            return {"version": "9.9.9", "files": 7}
+
+        def stage(aid, progress=None, cancel=None):
+            load(aid, progress, cancel)
+            return "9.9.9"
+
+        def open_(aid, **_kw):
+            nap(0.05, 0.5)
+            if rnd.random() < 0.15:
+                raise RuntimeError("找不到啟動檔")
+            log = hub.log_path(aid)
+            with open(log, "w", encoding="utf-8") as f:
+                f.write(rnd.choice(("", "開好了\n", "ModuleNotFoundError: No module named 'qcodes'\n", "ValueError: x\n")))
+
+            def wait(timeout=0):
+                nap(0.1, 0.8)
+                return rnd.choice((0, 0, 1))
+            return {"used": "app.pyw", "proc": mock.Mock(wait=wait), "log": log}
+
+        def preflight(_app, _folder=None):
+            return {"ok": rnd.random() < 0.9, "problems": ["磁碟空間不夠"], "running": rnd.choice((False, False, False, True, None))}
+        hub.receive, hub.update, hub.stage, hub.open = job(receive), job(update), job(stage), job(open_)
+        hub.preflight, hub.receive_in_background = preflight, lambda aid, confirmed=True: (True, "")
+        self.win._before_receive = lambda ids, probe=None: (rnd.random() < 0.95, rnd.random() < 0.05)
+
+    def start_work(self):
+        """直接開始一件要一段時間的事（點畫面的機會太小）。"""
+        rnd, win = self.rnd, self.win
+        cards = [c for c in win.cards.values() if c.v and not c.busy]
+        if not cards:
+            return
+        card, what = rnd.choice(cards), rnd.choice(("receive", "batch", "update", "open"))
+        self.log.append(("開始", card.app["id"], what))
+        if what == "receive" and card.v.get("can_receive"):
+            win.start_receive(card)
+        elif what == "batch":
+            win.start_batch([a for a, c in win.cards.items() if (c.v or {}).get("can_receive")][:3])
+        elif what == "update" and card.v.get("update"):
+            win.start_update(card)
+        elif what == "open" and card.v.get("can_open", True):
+            win.open_app(card)
 
     def bad(self, exc, val, tb):
         text = "".join(traceback.format_exception(exc, val, tb))
@@ -131,8 +223,10 @@ class Monkey:
             name = rnd.choice(DIALOGS + ("open_notes",))
             note(("視窗", name))
             win.open_notes(rnd.choice([a["id"] for a in self.hub.apps()])) if name == "open_notes" else getattr(win, name, lambda: None)()
-        elif r < 0.93:
+        elif r < 0.91:
             self.change_state()
+        elif r < 0.94:
+            self.start_work()
         elif r < 0.97 and self.menus:
             self.pick_menu()
         elif top is not root:
@@ -142,9 +236,10 @@ class Monkey:
     def change_state(self):
         """軟體在忙什麼：下載、收更新、打開中、沒開起來、都沒事。"""
         rnd, win = self.rnd, self.win
-        if not win.cards:                                 # 正在換首頁的樣子、卡片還沒做好
+        cards = [c for a, c in win.cards.items() if a not in self.working]          # 真的在跑的不亂改
+        if not cards:                                     # 正在換首頁的樣子、卡片還沒做好
             return
-        card, what = rnd.choice(list(win.cards.values())), rnd.choice(("download", "install", "receive", "opening", "fail", "idle", "calm"))
+        card, what = rnd.choice(cards), rnd.choice(("download", "install", "receive", "opening", "fail", "idle", "calm"))
         self.log.append(("狀態", card.app["id"], what))
         card.busy, card.opening, card.fail, card.stage, card.bg_receiving, card.recv_note = False, False, None, None, False, ""
         if what in ("download", "install"):
@@ -190,7 +285,21 @@ class Monkey:
                 self.bad(type(e), e, e.__traceback__)
         return self.errors
 
+    def finish(self, secs=12):
+        """讓還在跑的跑完：都要寫得回畫面，沒有一張卡片一直忙著。回傳還卡著的。"""
+        self.quick, end = True, time.time() + secs
+        win = self.win
+        stuck = lambda: [a for a, c in win.cards.items() if c.busy and (c.bg_receiving or c.cancel is not None)]
+        while not win._closed and time.time() < end and (self.working or win._batch or not win.q.empty() or stuck()):
+            self.root.update()
+            time.sleep(0.01)
+        return [] if win._closed else self.working + win._batch + stuck()
+
     def close(self):
+        self.quick = True
+        end = time.time() + 5
+        while self.working and time.time() < end:         # 背景那幾件還在用暫存的資料夾：等它們停
+            time.sleep(0.02)
         try:
             if not self.win._closed:
                 self.win.close()
@@ -214,11 +323,14 @@ def main(argv):
     m = Monkey(int(seed), home, who == "owner", int(extra), float(scale) or None)
     try:
         m.run(secs=float(secs))
+        left = m.finish()
+        if left:
+            print(f"種子 {seed}：還卡著 {left}　最後幾個動作：{m.log[-8:]}")
         print(f"種子 {seed}　{home}　{who}　{scale}：{m.n} 個動作，{len(m.errors)} 種例外" + ("（視窗關掉了）" if m.win._closed else ""))
         print(m.report())
     finally:
         m.close()
-    return 1 if m.errors else 0
+    return 1 if m.errors or left else 0
 
 
 if __name__ == "__main__":

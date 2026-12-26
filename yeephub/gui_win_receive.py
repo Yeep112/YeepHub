@@ -274,6 +274,7 @@ class ReceiveMixin:
         self._recv_last = time.monotonic()
         island = False
         for card, text in pending.items():
+            card = self.live_card(card)
             try:
                 if not (card.winfo_exists() and card.busy):
                     continue
@@ -292,6 +293,7 @@ class ReceiveMixin:
             self.island_changed()
 
     def start_receive(self, card, from_queue=False, probe=None, by_ai=False):
+        card = self.live_card(card)
         pend = card.v.get("pending") or {}
         aid = card.app["id"]
         bg, why_not = self.hub.receive_in_background(aid, confirmed=not by_ai)
@@ -462,6 +464,7 @@ class ReceiveMixin:
             card.refresh_if_changed(self.hub.view(card.app))
 
     def _run_receive(self, card, batch=False, by_ai=False):
+        card = self.live_card(card)
         pend = card.v.get("pending") or {}
         gained = [notes[0] for _v, _d, notes in sources.pending_versions(pend, (card.v.get("published") or {}).get("version")) if notes]      # 總結要寫這次多了什麼
         gained = [sources.pending_line(pend)] + gained[1:] if gained else []

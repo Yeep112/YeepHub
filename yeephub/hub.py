@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-from . import config, covers, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
+from . import config, covers, estimate, fsutil, installer, localapps, owner, plugins, prefs, procs, receivecheck, sources, status
 from .net import Net, NetError
 from .store import Store
 from .yeep_core import netstate
@@ -33,6 +33,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
                  offline_mode=None, status_dir=None, owner_check=None):
         self.cfg = cfg or config.load()
         self.store = store or Store()
+        prefs.clean(self.store.section("ui"))
         self.net = net or Net(user_agent="YeepHub", done=self.store.section("net_done"))   # 跑完的雲端測試結果記住（v0.9.0）
         self.inst = inst or installer.Installer(config.data_dir())
         self.data_dir = self.inst.data_dir          # 暫存下載、備份都放這裡（測試時是暫存資料夾）

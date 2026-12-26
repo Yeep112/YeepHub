@@ -31,6 +31,7 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+import traceback
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
@@ -215,7 +216,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self._known_w = 0
         for w in self.root.winfo_children():
             w.destroy()
-        self.cards, self.sections = {}, {}
+        self._was, self.cards, self.sections = self.cards, {}, {}
         self.wall = self.side = None
         self._fill_job = False
         self._hdr_w = 0
@@ -1161,6 +1162,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def run_action(self, card, a, ask=None):
         """卡片上 yeep.json／外掛的按鈕：只打開網址、資料夾、文件（不執行程式，見 plugins.py）。
         有 {sample} 這種：用軟體即時數據的 context（例如 Magic Tool 現在選的樣品），沒有就問你（記住）。"""
+        card = self.live_card(card)
         from . import plugins
         keys = plugins.placeholders(a)
         if keys:
@@ -1276,9 +1278,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.hub.errors_seen()
         self.health_issues(fresh=True)
         self.draw_filters()
-        return LogDialog(self, {"id": "", "name": self.hub.name, "role": "hub"},
-                         {"path": p, "text": text, "info": "Yeep Hub 自己出的錯（照常開著）；最新的在最下面。"
-                                                          "要回報給 Claude 的話按「複製全部」貼上。"}, kind="error")
+        say = {"head": "Yeep Hub 自己出過的錯", "tone": "bad", "next": "Yeep Hub 照常開著，不用做什麼。想修好的話，把這一段貼給 Claude。"} if text.strip() else {"head": "沒有錯誤紀錄", "tone": "good"}
+        hub_app = next((a for a in self.hub.apps(include_hub=True) if a.get("role") == "hub"), {"id": "", "role": "hub"})
+        return LogDialog(self, dict(hub_app, name=self.hub.name), {"path": p, "text": text, "info": "最新的在最下面" if text.strip() else " ", "say": say}, kind="error")            # " "：不寫時間
 
     def dialog_geometry(self, key):
         """小視窗上次的大小和位置（放得進現在的螢幕才用）。自我測試、示範資料不記。"""
@@ -1559,8 +1561,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         more = f"（還有 {len(q) - 1} 個在排隊，收完這個再提醒下一個）" if len(q) > 1 else ""
         text = (f"你離線時排了收更新：{app['name']}" + (f" v{first['version']}" if first.get("version") else "")
                 + f"（{_when(first.get('at'))}）。現在連上網路了。" + more)
-        card = self.cards.get(app["id"])
-        buttons = [(f"收 {app['name']}", lambda c=card: c and self.start_receive(c, from_queue=True), "owner"),
+        buttons = [(f"收 {app['name']}", lambda a=app["id"]: a in self.cards and self.start_receive(self.cards[a], from_queue=True), "owner"),
                    ("取消排隊", lambda a=app["id"]: (self.hub.unqueue_receive(a), self.refresh_cards(),
                                                   self.check_queue()), "secondary"),
                    ("稍後", lambda: self.set_notice(None), "ghost")]
@@ -1745,6 +1746,10 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._close_job = None
         if self._closed:
             return
+        self._safely(self._install_closed)
+        self.start_close_watch()
+
+    def _install_closed(self):
         for aid in self.hub.install_on_close():
             card = self.cards.get(aid)
             if card is not None and card.busy:
@@ -1763,7 +1768,6 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 if card is not None:
                     self.after_change(card)
             self.run_bg(card, lambda aid=aid: self.hub.install_when_closed(aid), done)
-        self.start_close_watch()
 
     # ---- 長久在背景開著（v0.13.0，使用者：「像 Tallomi 一樣可以長久在背景執行」）----
     def log_error(self, exc, val, tb):
@@ -1778,6 +1782,27 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                             secs=8, force=True)
         except Exception:  # noqa: BLE001
             pass
+
+    start_trouble = ""           # 這次打開時，記住的畫面設定讓它開不起來：錯誤的內容（_open_window）
+
+    def tell_start_trouble(self):
+        """打開時碰到的事說一聲（v0.86.0）：設定檔壞了、或有一個設定讓它開不起來。沒事 → 什麼都不說。"""
+        ok = ("知道了", lambda: self.set_notice(None), "ghost")
+        if self.start_trouble:
+            def copy():
+                from . import scrub
+                self.root.clipboard_clear()
+                self.root.clipboard_append(scrub.text(f"Yeep Hub v{__version__} 用我記住的設定開不起來：\n{self.start_trouble}"))
+                self.set_notice(None)
+                self.show_flash("已複製：貼給 Claude 就好" if self.hub.owner_mode else "已複製：傳給作者就好", force=True)
+            self.set_notice("有一個記住的設定讓 Yeep Hub 開不起來，所以先用原本的樣子打開。你的設定還留著，換一版會再試一次。" if self.hub.store.section("ui_aside") else
+                            "存下來的紀錄裡有一筆讓 Yeep Hub 開不起來，所以紀錄重新開始。你的設定和軟體都沒有動。",
+                            [("複製給 Claude" if self.hub.owner_mode else "複製給作者", copy, "primary"), ok])
+            return True
+        how = getattr(self.hub.store, "recovered", None)
+        if how:
+            self.set_notice("記住設定的檔案壞了（多半是突然斷電），" + ("已經換回前一天的那一份。" if how == "bak" else "又沒有備份，所以設定從頭開始；軟體和你的檔案都沒有動。"), [ok])
+        return bool(how)
 
     def self_outdated(self):
         """硬碟上的 Yeep Hub 比正在跑的新（收更新、更新完）→ 新的版本號；不然 None。"""
@@ -1958,7 +1983,19 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.wall_status()
 
     # ---- 背景工作 ----
+    # ---- 換外觀、換首頁之後，卡片整張是新的（v0.86.0）----
+    _was = {}                    # 重建前的那些卡片：新的接著寫（Card.take_over）
+
+    def old_card(self, aid):
+        """同一個軟體、快要被換掉的那張卡片（沒有 → None）。"""
+        return self.cards.get(aid) or self._was.get(aid)
+
+    def live_card(self, card):
+        """拿著舊卡片的（背景跑完的結果、排著的動作、小視窗的按鈕）→ 現在畫面上的那一張。"""
+        return self.cards.get(card.app["id"], card) if card is not None else None
+
     def run_bg(self, card, fn, done, busy_text=""):
+        card = self.live_card(card)
         if card:
             card.set_busy(True, busy_text)
 
@@ -1979,6 +2016,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             if item is None:
                 continue
             _, cd, stage, d, total = item
+            cd = self.live_card(cd)
             try:
                 if cd.winfo_exists():
                     cd.progress(stage, d, total)
@@ -1986,62 +2024,75 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 pass
 
     def _poll(self):
+        """背景跑完的結果、進度、右下角圖示、快捷鍵、AI 連線都從這裡進來，0.1 秒看一次。
+        一件出錯只記下來、接著做下一件，也一定會再排下一次（v0.86.0）：以前排下一次寫在最後面，中間出了沒想到的錯就不再排，
+        之後進度、結果、右下角的圖示全部沒有反應，要整個重開才好。"""
         progs = {}                                       # v0.19.0：這一輪每個軟體最後一筆下載進度
         try:
             while True:
-                item = self.q.get_nowait()
-                if item[0] == "progress":
-                    progs[item[1]] = item
-                    continue
-                if item[0] == "ai":
-                    _, fn, box, ev = item
-                    self.root.after(0, lambda f=fn, b=box, e=ev: self._ai_call(f, b, e))
-                    continue
-                if item[0] == "aievent":
-                    self._ai_show_event(*item[1:])
-                    continue
-                if item[0] == "hotkey":
-                    self.summon()
-                    continue
-                if item[0] == "instance":
-                    self.on_instance(item[1], item[2] if len(item) > 2 else None)
-                    continue
-                if item[0] == "tray":
-                    self.on_tray(item[1])
-                    continue
-                if item[0] == "recvline":            # 背景收更新的進度（v0.12.0）：先記著，v0.19.0 起併在一起更新
-                    _, card, text = item
-                    self._recv_pending[card] = text
-                    if text.lstrip()[:1].isdigit():
-                        card.recv_step(text)               # 「3/4 …」後面緊接著一堆點點：併在一起畫時不要漏掉第幾步
-                    continue
-                if item[0] == "openfail":
-                    _, card, code, log = item
-                    self.hub.mark_open_failed(card.app["id"], code)
-                    if card.winfo_exists():
-                        card.opening = False
-                        card.fail = {"code": code, "log": log, "tail": procs.tail(log) if log else ""}
-                        card.say(f"{card.app['name']} 沒有開起來", error=True)
-                        card.refresh(self.hub.view(card.app))
-                    continue
-                card, done, res, err = item
-                if card is not None:
-                    self._apply_progress(progs, card)     # 它的結果之前的進度先畫（不會在完成之後又跳回進度）
-                    self._recv_pending.pop(card, None)
-                if card is not None and card.winfo_exists():
-                    card.set_busy(False)
-                done(card, res, err)
-        except queue.Empty:
-            pass
-        except tk.TclError:
-            pass
-        self._apply_progress(progs)
-        if self._recv_pending:
-            self._flush_recv()
+                try:
+                    item = self.q.get_nowait()
+                except queue.Empty:
+                    break
+                self._safely(lambda: self._take(item, progs))
+            self._safely(lambda: self._apply_progress(progs))
+            if self._recv_pending:
+                self._safely(self._flush_recv)
+        finally:
+            try:
+                self._after = self.root.after(100, self._poll)
+            except tk.TclError:
+                pass
+
+    def _safely(self, fn):
+        """做一件事，回傳它的結果；元件剛好不見了就算了，其他的錯寫進 logs/error.log，不往外丟（→ None）。
+        會自己再排下一次的（檢查更新、看有沒有收完…）都用這個包：一次出錯不能讓它從此不再跑。"""
         try:
-            self._after = self.root.after(100, self._poll)
+            return fn()
         except tk.TclError:
             pass
+        except Exception:  # noqa: BLE001
+            self.log_error(*sys.exc_info())
+
+    def _take(self, item, progs):
+        """佇列裡的一件：進度先收著（progs），其他的當場做。"""
+        if item[0] == "progress":
+            progs[self.live_card(item[1])] = item
+        elif item[0] == "ai":
+            _, fn, box, ev = item
+            self.root.after(0, lambda: self._ai_call(fn, box, ev))
+        elif item[0] == "aievent":
+            self._ai_show_event(*item[1:])
+        elif item[0] == "hotkey":
+            self.summon()
+        elif item[0] == "instance":
+            self.on_instance(item[1], item[2] if len(item) > 2 else None)
+        elif item[0] == "tray":
+            self.on_tray(item[1])
+        elif item[0] == "recvline":            # 背景收更新的進度（v0.12.0）：先記著，v0.19.0 起併在一起更新
+            _, card, text = item
+            card = self.live_card(card)
+            self._recv_pending[card] = text
+            if text.lstrip()[:1].isdigit():
+                card.recv_step(text)               # 「3/4 …」後面緊接著一堆點點：併在一起畫時不要漏掉第幾步
+        elif item[0] == "openfail":
+            _, card, code, log = item
+            card = self.live_card(card)
+            self.hub.mark_open_failed(card.app["id"], code)
+            if card.winfo_exists():
+                card.opening = False
+                card.fail = {"code": code, "log": log, "tail": procs.tail(log) if log else ""}
+                card.say(f"{card.app['name']} 沒有開起來", error=True)
+                card.refresh(self.hub.view(card.app))
+        else:
+            card, done, res, err = item
+            card = self.live_card(card)
+            if card is not None:
+                self._apply_progress(progs, card)     # 它的結果之前的進度先畫（不會在完成之後又跳回進度）
+                self._recv_pending.pop(card, None)
+            if card is not None and card.winfo_exists():
+                card.set_busy(False)
+            done(card, res, err)
 
     def progress_cb(self, card):
         return lambda stage, d, total: self.q.put(("progress", card, stage, d, total))
@@ -2134,6 +2185,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self.draw_dock()
 
     def open_app(self, card):
+        card = self.live_card(card)
         aid = card.app["id"]
         if card.opening:                       # 連按兩次只開一次（v0.53.0）
             self.show_flash(f"{card.app['name']} 正在打開，視窗幾秒內會出現")
@@ -2180,12 +2232,13 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         threading.Thread(target=work, daemon=True).start()
 
     def start_update(self, card, folder=None, new=False):
+        card = self.live_card(card)
         aid = card.app["id"]
 
         def download(fn, done_cb, text):
             ev = threading.Event()
             self.run_bg(card, lambda: fn(ev.is_set), done_cb, text)
-            card.start_stage("download", ev)
+            self.live_card(card).start_stage("download", ev)
 
         def after_check(card, pf, err):
             if err:
@@ -2262,6 +2315,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def start_rollback(self, card, steps=None, ask=None):
         """還原。留了好幾版 → 先問要回到哪一版（RollbackDialog）；只有一版 → 照舊問一次就還原。"""
+        card = self.live_card(card)
         backs = card.v.get("backups") or ([card.v["rollback"]] if card.v.get("rollback") else [])
         if steps is None and len(backs) > 1:
             return RollbackDialog(self, card, backs)
@@ -2280,6 +2334,55 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         return True
 
 
+
+
+# 開不起來時還是要留著的（使用者自己選的、裝在哪裡）；其他的（查到的版本、紀錄、時間）再查、再記就有
+KEEP_SECTIONS = ("ui", "ui_aside", "dirs", "skip", "custom", "launch_args", "installed", "local_apps", "local_updates", "local_ignored")
+
+
+def _throw_away(root):
+    """開到一半的視窗：排著的取消、整個拿掉（留著的話，之後的圖都會畫到它那裡去）。"""
+    try:
+        for job in root.tk.splitlist(root.tk.call("after", "info")):
+            root.after_cancel(job)
+        root.destroy()
+    except tk.TclError:
+        pass
+
+
+def _open_window(hub, make_root):
+    """開主視窗 → (root, win)。記住的東西裡有一樣讓它開不起來 → 一步一步拿掉再開（v0.86.0）：先不用畫面設定，再不用查到的版本和紀錄。
+    以前一開就出錯的話什麼都看不到（pythonw 沒有黑色視窗），連收下一版把它修好都沒辦法。畫面設定留在 ui_aside，換一版再試一次。"""
+    store = hub.store
+    aside = store.section("ui_aside")
+    if aside.get("ui") and aside.get("version") != __version__:             # 換了一版：你原本的設定再試一次
+        store.data["ui"] = {**aside["ui"], **store.section("ui")}
+        aside.clear()
+    whole, ui = dict(store.data), dict(store.section("ui"))
+    plain = {k: v for k, v in ui.items() if isinstance(v, bool)}             # 開關留著；樣子、排法、圖片先不用
+    trouble = ""
+    for look, records in ((True, True), (False, True), (True, False), (False, False)):
+        store.data = {k: v for k, v in whole.items() if records or k in KEEP_SECTIONS}
+        store.data["ui"] = dict(ui if look else plain)
+        root = make_root()
+        try:
+            win = HubWindow(root, hub)
+            break
+        except Exception:  # noqa: BLE001
+            trouble = trouble or traceback.format_exc()
+            _throw_away(root)
+            if not look and not records:                                     # 都拿掉了還是不行：YeepHub.pyw 會說怎麼辦
+                store.data = whole
+                raise
+    if trouble:
+        hub.write_error(trouble)
+        if not look:
+            store.data["ui_aside"] = {"version": __version__, "ui": ui}
+        if not records:
+            store.set_aside()
+        store.save()
+        win.start_trouble = trouble
+    return root, win
 
 
 def main(argv=None, hub=None):
@@ -2310,14 +2413,17 @@ def main(argv=None, hub=None):
         return 0
     set_app_id()
     set_dpi_aware()                    # 高解析度螢幕：字用真的解析度畫（不然 Windows 會把整個視窗放大，字會糊）
-    root = tk.Tk()
-    ico = icon_path()
-    if ico and sys.platform.startswith("win"):
-        try:
-            root.iconbitmap(default=ico)
-        except tk.TclError:
-            pass
-    win = HubWindow(root, hub)
+
+    def make_root():
+        root = tk.Tk()
+        ico = icon_path()
+        if ico and sys.platform.startswith("win"):
+            try:
+                root.iconbitmap(default=ico)
+            except tk.TclError:
+                pass
+        return root
+    root, win = _open_window(hub, make_root)
     root.report_callback_exception = win.log_error      # 長久開著：一個按鈕出錯不要整個掉（v0.13.0）
     server = None
     if not getattr(hub, "demo_root", None):
@@ -2362,6 +2468,7 @@ def main(argv=None, hub=None):
     root.after(2500, win.discover)          # 旁邊有新的 yeep.json 軟體就自動加進來（v0.7.0；只看一層，很快）
     root.after(4000, win.weekly_hello)      # 新的一週第一次打開：動態島說一句上週回顧（v0.8.0）
     root.after(3000, win.sync_check)        # 設定同步資料夾：另一台存了不一樣的就問（v0.25.0）
+    win._later(1200, win.tell_start_trouble)   # 記住的設定壞了、或讓它開不起來：說一聲（v0.86.0）
     win.watch_sky()                          # 天亮、天黑、換一天：封面跟著變（v0.74.0）
     win._later(1600, win.tell_new_home)     # 換了新首頁的第一次：說一聲怎麼用、怎麼換回去（v0.67.0）
     try:
@@ -2517,7 +2624,7 @@ def selftest_run(shot_dir, scales, many, light):
                             hub.open(card.app["id"], opener=lambda path, folder: None)
                             dlg = card.on_show_log()
                             _pump(root)
-                            if dlg is None or not dlg.txt.get("1.0", "end").strip():
+                            if dlg is None or not dlg.words.cget("text"):
                                 problems.append(f"{theme}：開啟紀錄打不開")
                             elif shot_dir:
                                 _shot(root, os.path.join(shot_dir, f"{'owner' if owner_mode else 'user'}-{theme}"
@@ -2599,6 +2706,7 @@ def selftest_run(shot_dir, scales, many, light):
                                         problems.append(f"{theme}：收更新紀錄沒有內容")
                                     elif shot_dir:
                                         _shot(root, os.path.join(shot_dir, f"owner-{theme}-receive_log.png"), d6.top)
+                                    problems += _LC.audit(d6.top, f"{theme} 收更新的紀錄")[0]
                                     d6.close()
                             mb = win.open_minibar()
                             _pump(root)
@@ -2726,10 +2834,11 @@ def shot_main(argv):
         win.hide_detail()
         for name, fn in (("health", win.open_health), ("receive", win.open_receive_batch), ("settings", win.open_settings), ("looks", win.on_looks),
                          ("welcome", lambda: WelcomeDialog(win)), ("ai", lambda: win.on_ai() or win.ai_dlg), ("activity", win.open_activity),
+                         ("log", lambda: next(c for c in win.cards.values() if (c.v or {}).get("receive_fail")).on_receive_log()),
                          ("cover", lambda: win.open_cover("magpie")), ("versions", lambda: win.open_versions("pending") or win.versions_dlg), ("notes", lambda: win.open_notes("notebook")), ("palette", lambda: win.open_palette() and win.palette)):
             try:
                 take(name, fn())
-            except (tk.TclError, AttributeError) as e:                       # 一張拍不到不影響其他的
+            except (tk.TclError, AttributeError, StopIteration) as e:        # 一張拍不到不影響其他的
                 print(f"{name} 沒拍到：{e}")
         demo.calm(hub)
         win.refresh_cards()

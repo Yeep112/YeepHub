@@ -52,6 +52,57 @@ class ErrorAndRestartTest(unittest.TestCase):
             self.assertIn("測試用的錯", f.read())
         self.assertFalse(win._closed)
 
+    def test_one_error_never_stops_the_queue(self):
+        """v0.86.0：背景結果、右下角的圖示、AI 連線都從同一個地方進來；一件出了沒想到的錯，後面的照樣要做，也要繼續看。
+        以前那一次之後就不再看了：進度、結果、點右下角的圖示全部沒有反應，要整個重開。"""
+        win, done, card = self.win, [], self.win.cards["magictool"]
+
+        def bad(*_a):
+            raise KeyError("沒想到的錯")
+        win.q.put((None, bad, None, None))
+        win.q.put((card, bad, None, None))
+        win.q.put(("tray", "這個動作不存在"))
+        win.q.put((None, lambda *_a: done.append("同一輪後面的"), None, None))
+        self._wait(0.4)
+        win.q.put((None, lambda *_a: done.append("下一輪的"), None, None))
+        self._wait(0.4)
+        self.assertEqual(done, ["同一輪後面的", "下一輪的"])
+        self.assertFalse(card.busy)
+        with mock.patch.object(win, "_flush_recv", side_effect=AttributeError("receive_btn")):
+            win._recv_pending[card] = "3/4 測試"
+            self._wait(0.3)
+        win._recv_pending.clear()
+        win.q.put((None, lambda *_a: done.append("還在看"), None, None))
+        self._wait(0.4)
+        self.assertEqual(done[-1], "還在看")
+        with open(os.path.join(self.hub.data_dir, "logs", "error.log"), encoding="utf-8") as f:
+            self.assertIn("沒想到的錯", f.read())
+
+    def test_repeating_checks_go_on_after_an_error(self):
+        """自動檢查、背景看收完了沒、關掉時自動更新、設定同步：一次出錯只記下來，下一次照排。"""
+        win, hub = self.win, self.hub
+        boom = mock.Mock(side_effect=KeyError("這次出錯"))
+        with mock.patch.object(win, "log_error") as noted, mock.patch.object(hub, "demo_root", None), mock.patch.object(hub, "offline_mode", return_value=False):
+            with mock.patch.object(win, "start_refresh", boom), mock.patch.object(win, "next_check_secs", return_value=3600):
+                win._auto_tick()
+                self.assertIsNotNone(win._auto_job)
+            with mock.patch.object(hub, "receive_news", boom), mock.patch.object(win, "hidden", return_value=True), mock.patch.object(win, "maybe_restart_self", boom):
+                win._bg_tick()
+                self.assertIsNotNone(win._bg_job)
+            with mock.patch.object(hub, "install_on_close", side_effect=[KeyError("這次出錯"), ["magictool"]]):
+                win._close_tick()
+                self.assertIsNotNone(win._close_job)
+            with mock.patch.object(hub, "quick_on", return_value=True), mock.patch.object(hub, "quick_check", return_value=["magictool"]), \
+                    mock.patch.object(hub, "refresh"), mock.patch.object(hub, "quick_after"), mock.patch.object(win, "tell_news", boom):
+                win._quick_tick()
+                self._wait(0.5)
+                self.assertIsNotNone(win._quick_job)
+                self.assertFalse(win._quick_busy)
+            self.assertEqual(noted.call_count, 5)
+        for name in ("_auto_job", "_bg_job", "_close_job", "_quick_job"):
+            self.root.after_cancel(getattr(win, name))
+            setattr(win, name, None)
+
     def test_restart_self_in_background(self):
         win = self.win
         self.hub.demo_root = None

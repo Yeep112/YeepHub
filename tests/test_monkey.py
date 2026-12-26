@@ -21,6 +21,7 @@ class MonkeyTest(unittest.TestCase):
         m = Monkey(seed, **kw)
         try:
             m.run(actions=self.ACTIONS)
+            self.assertEqual(m.finish(), [], f"種子 {seed} {kw}：有做到一半的停在那裡")
             self.assertFalse(m.errors, f"種子 {seed} {kw}\n" + m.report())
             self.assertGreaterEqual(m.n, self.ACTIONS)
         finally:

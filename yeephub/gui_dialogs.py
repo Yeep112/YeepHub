@@ -157,47 +157,52 @@ class VersionsDialog:
 
 
 class LogDialog:
-    """看完整的開啟紀錄（v0.6.0）：怎麼開的（啟動檔、參數、資料夾）＋軟體印出來的全部文字，可以複製、找字。"""
+    """看紀錄：打開（v0.6.0）、收更新（v0.10.0）、Yeep Hub 自己的錯（v0.14.0）。
+    v0.86.0 起先講怎麼了、可以怎麼做（info["say"]：{head, tone, why, next, act}），程式印出來的字放在下面，可以找字、複製。"""
 
     LIVE_MS = 1000
     GEO = None                   # 大小和位置記在哪個名字下面；None＝"log_"＋哪一種紀錄
+    WIDTH, HEIGHT, COVER = 680, 620, 84
+    ROOM = 480                   # 視窗比這個矮就不放封面：紀錄要看得到
+    art = words = why_lbl = next_lbl = copy_btn = None
+    _shrunk = None
 
     def __init__(self, win, app, info, kind="open", live=False):
         self.win, self.app, self.info, self.kind = win, app, info, kind
         self.live, self._live_job, self._live_size = live, None, -1
         root, t, f = win.root, win.t, win.f
-        what = {"receive": "收更新", "error": "錯誤"}.get(kind, "開啟")    # 收更新（v0.10.0）、錯誤紀錄（v0.14.0）也用這個視窗
+        what = {"receive": "收更新", "error": "錯誤"}.get(kind, "打開")
         self.top = top = tk.Toplevel(root, bg=t["surface"])
-        title = f"{app['name']}：錯誤紀錄" if kind == "error" else f"{app['name']}：上次{what}的紀錄"
-        top.title(title)
+        title = "錯誤紀錄" if kind == "error" else f"上次{what}的紀錄"
+        top.title(f"{app['name']}：{title}")
         top.transient(root)
         self.geo_key = self.GEO or "log_" + kind
         geo = win.dialog_geometry(self.geo_key)
-        top.geometry(geo) if geo else center_on(win, top, "760x520")
-        top.minsize(420, 280)
+        top.geometry(geo) if geo else center_on(win, top, f"{self.WIDTH}x{self.HEIGHT}")
+        top.minsize(px(win, 420), px(win, 340 if live or info.get("text") else 230))
         top.columnconfigure(0, weight=1)
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
         top.bind("<Escape>", lambda e: self.close())
-        # v0.52.0：跟其他小視窗一樣——軟體圖示＋名字當標題，下面一行小字；紀錄放在圓角的框裡
         hd = self.hd = tk.Frame(top, bg=t["surface"])
-        hd.grid(row=0, column=0, sticky="ew", padx=18, pady=(16, 2))
-        hd.columnconfigure(1, weight=1)
-        app_badge(hd, win, app, 34).grid(row=0, column=0, rowspan=2, sticky="n", padx=(0, px(win, 12)))
-        Para(hd, text=app["name"], font=f.h2, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=1, sticky="ew")
-        self.what_lbl = Para(hd, text=title.split("：", 1)[-1], font=f.body, fg=t["sub"], bg=t["surface"], anchor="w")
-        self.what_lbl.grid(row=1, column=1, sticky="ew")
-        head = info.get("info") or f"{_when(info.get('at'))}（沒有記到怎麼開的：是 v0.6.0 以前的紀錄）"
-        self.head_lbl = Para(top, text=head, font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left", wraplength=700)
-        self.head_lbl.grid(row=1, column=0, sticky="ew", padx=18, pady=(6, 0))
-        top.bind("<Configure>", lambda e: e.widget is top and self.head_lbl.configure(wraplength=max(200, e.width - 40)), add="+")
+        hd.grid(row=0, column=0, sticky="ew")
+        hd.columnconfigure(0, weight=1)
+        self.what_lbl = Para(hd, text=f"{app['name']}　{title}", font=f.bold, fg=t["sub"], bg=t["surface"], anchor="w", bd=0, padx=0)
+        self.what_lbl.grid(row=1, column=0, sticky="ew", padx=20, pady=(px(win, 14), 0))
+        meta = tk.Frame(top, bg=t["surface"])                     # 紀錄上面的小字：什麼時候、怎麼開的；按了複製、找字之後說一聲也在這裡
+        meta.grid(row=1, column=0, sticky="ew", padx=20, pady=(6, 0))
+        meta.columnconfigure(0, weight=1)
+        self.head_lbl = Para(meta, text=info.get("info") or _when(info.get("at")), font=f.small, fg=t["muted"], bg=t["surface"], anchor="w", justify="left", bd=0, padx=0,
+                             wraplength=620)
+        self.head_lbl.grid(row=0, column=0, sticky="ew")
+        self.note = Para(meta, text="", font=f.small, fg=t["accent"], bg=t["surface"], anchor="w", justify="left", bd=0, padx=0, wraplength=620)
         body = self.box = RoundFrame(top, win, r=10, fill=t["surface2"], border=t["border"], padx=px(win, 6), pady=px(win, 6))
-        body.grid(row=2, column=0, sticky="nsew", padx=18, pady=(10, 0))
+        body.grid(row=2, column=0, sticky="nsew", padx=18, pady=(8, 0))
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
         mono = tkfont.Font(root, family="Consolas" if sys.platform.startswith("win") else "Menlo"
                            if sys.platform == "darwin" else "DejaVu Sans Mono", size=9)
-        self.txt = tk.Text(body, wrap="char", bd=0, highlightthickness=0, bg=t["surface2"], fg=t["text"], font=mono,
+        self.txt = tk.Text(body, wrap="char", bd=0, highlightthickness=0, bg=t["surface2"], fg=t["text"], font=mono, width=20, height=3,
                            padx=8, pady=6, insertbackground=t["text"])
         bar = ttk.Scrollbar(body, orient="vertical", command=self.txt.yview, style="Hub.Vertical.TScrollbar")
         self.txt.configure(yscrollcommand=bar.set)
@@ -206,13 +211,10 @@ class LogDialog:
         body.lift_corners()
         self.txt.tag_configure("err", foreground=t["bad"], background=t["bad_bg"])
         self.txt.tag_configure("hit", background=t["warn_bg"])
-        text = info.get("text") or (f"（這次{what}沒有印出任何文字）" if kind == "open"
-                                    else "（沒有錯誤紀錄）" if kind == "error"
-                                    else "（這次沒有存到收更新視窗的內容：Mac、或收更新視窗被提早關掉時存不到）")
+        self.txt.tag_configure("none", foreground=t["muted"])
+        text = info.get("text") or ""
         for line in text.splitlines(True):
-            low = line.lower()
-            bad = any(k in low for k in ("error", "traceback", "exception", "錯誤", "失敗", "沒過", "沒有發佈", "failed"))
-            self.txt.insert("end", line, ("err",) if bad else ())
+            self.txt.insert("end", line, ("err",) if self.is_bad(line) else ())
         self.txt.configure(state="disabled")
         self.txt.see("end")
         fl = self.tools = Flow(top, t["surface"])
@@ -226,32 +228,103 @@ class LogDialog:
         fe = tk.Entry(find_box, textvariable=self.find, font=f.body, bd=0, bg=t["surface2"], fg=t["text"],
                       insertbackground=t["text"], highlightthickness=0, width=16)
         fe.grid(row=0, column=1, ipady=px(win, 5), padx=(0, 8), pady=1)
-        fl.add(find_box)
         self.find.trace_add("write", lambda *a: self.highlight())
-        fl.add(Btn(fl, win, "複製全部", command=self.copy))
+        if text or live:
+            fl.add(find_box)
+            fl.add(Btn(fl, win, "複製全部", command=self.copy))
+        else:                        # 什麼都沒印：不要留一大塊空的框
+            body.grid_remove()
+            self.tell({"open": "它沒有印出任何文字。", "receive": "這次沒有存到收更新視窗的內容（Mac、或視窗被提早關掉時存不到）。"}.get(kind, ""))
         fl.add(Btn(fl, win, "打開紀錄資料夾", command=lambda: open_path(os.path.dirname(info["path"]))))
-        if kind == "receive" and not live:
-            fl.add(Btn(fl, win, "複製給 Claude", command=self.copy_for_claude))
-        if kind == "receive" and not live:
-            card = win.cards.get(app["id"])
-            if card is not None and card.receive_btn is not None and not card.receive_btn.instate(["disabled"]):
-                fl.add(Btn(fl, win, "再收一次", kind="owner", command=lambda: (self.close(), card.on_receive())))
-            elif card is not None and (card.v or {}).get("receive_blocked") and not card.busy:
-                # 同一版上次沒收成、卡片上的按鈕不給按（v0.31.0）；你覺得是偶發的，這裡還是可以再試一次
-                fl.add(Btn(fl, win, "還是再收一次", command=lambda: (self.close(), card.on_receive())))
-        elif app.get("role") != "hub" and kind == "open":
-            fl.add(Btn(fl, win, "用一般視窗開", command=lambda: win.cards[app["id"]].on_open_visible()
-                       if app["id"] in win.cards else None))
         if not live:                 # 看進度的視窗上面已經有了
             fl.add(Btn(fl, win, "關閉", command=self.close, kind="ghost"))
-        self.note = Para(top, text="", font=f.small, fg=t["muted"], bg=t["surface"], anchor="w")
-        self.note.grid(row=4, column=0, sticky="ew", padx=18, pady=(0, 10))
         win.log_dlgs.append(self)
         if live:                 # 背景收更新的「看進度」（v0.13.0）：每秒讀一次紀錄檔，有新的就接上、捲到最下面
             top.title(f"{app['name']}：收更新進度")
-            self.what_lbl.configure(text="收更新進度")
-            self.note.configure(text="收更新在背景跑，這裡跟著更新（關掉這個視窗不會停下收更新）")
+            self.tell("收更新在背景跑，這裡跟著更新（關掉這個視窗不會停下收更新）")
             self._live_tick()
+        else:
+            self._face(info.get("say") or {"head": title})
+            top.bind("<Configure>", self._fit, add="+")
+            self._shrink(text.count("\n") + 1 if text else 0)
+
+    def tell(self, text):
+        """說一聲：已複製、找到幾處。沒有話要說就不佔一行。"""
+        self.note.configure(text=text)
+        self.note.grid(row=1, column=0, sticky="ew", pady=(2, 0)) if text else self.note.grid_remove()
+
+    @staticmethod
+    def is_bad(line):
+        low = line.lower()
+        return any(k in low for k in ("error", "traceback", "exception", "錯誤", "失敗", "沒過", "沒有發佈", "failed"))
+
+    # ---- 先講怎麼了（v0.86.0）----
+    def _face(self, say):
+        win, t, f, hd = self.win, self.win.t, self.win.f, self.hd
+        self.art = CoverArt(hd, win, t["surface"])
+        self.art.grid(row=0, column=0, sticky="w")
+        self.art.show(self.app, px(win, self.WIDTH), px(win, self.COVER))
+        rows = (("words", say.get("head"), f.h1, t[say.get("tone") or "text"], 2), ("why_lbl", say.get("why"), f.h3, t["text"], 6), ("next_lbl", say.get("next"), f.body, t["sub"], 3))
+        for r, (name, text, font, color, gap) in enumerate(rows):
+            if text:
+                w = Para(hd, text=text, font=font, fg=color, bg=t["surface"], anchor="w", justify="left", bd=0, padx=0, wraplength=620)
+                w.grid(row=2 + r, column=0, sticky="ew", padx=20, pady=(px(win, gap), 0))
+                setattr(self, name, w)
+        fl = self.acts = Flow(hd, t["surface"])
+        for i, (key, text, cmd) in enumerate(self._actions(say)):
+            b = fl.add(Btn(fl, win, text, command=cmd, kind="primary" if i == 0 and say.get("tone") == "bad" else "secondary"))
+            if key == "copy":
+                self.copy_btn = b
+        if fl.items:
+            fl.grid(row=5, column=0, sticky="ew", padx=18, pady=(px(win, 12), px(win, 2)))
+
+    def _actions(self, say):
+        """最該做的那一件放第一顆：[(代號, 字, 動作)]。"""
+        win, aid, kind = self.win, self.app.get("id"), self.kind
+        card = win.cards.get(aid)
+        who = "複製給 Claude" if win.hub.owner_mode else "複製給作者"
+        out = [("copy", who, self.copy_for_claude)] if say.get("tone") == "bad" else []
+        if kind == "receive" and card is not None:
+            again = lambda: (self.close(), win.cards[aid].on_receive())
+            if card.receive_btn is not None and not card.receive_btn.instate(["disabled"]) or card.unfilled and (card.v or {}).get("can_receive"):
+                out.append(("retry", "再收一次", again))
+            elif (card.v or {}).get("receive_blocked") and not card.busy:
+                # 同一版上次沒收成、卡片上的按鈕不給按（v0.31.0）；你覺得是偶發的，這裡還是可以再試一次
+                out.append(("again", "還是再收一次", again))
+            if say.get("tone") == "good" and win.hub.whats_new(aid, (card.v or {}).get("installed")):
+                out.append(("what", "這次多了什麼", lambda: win.open_notes(aid)))
+        elif kind == "open" and card is not None and self.app.get("role") != "hub":
+            if say.get("tone") == "bad":
+                out.append(("retry", "再開一次", lambda: (self.close(), win.cards[aid].on_open())))
+            out.append(("window", "用一般視窗開", lambda: win.cards[aid].on_open_visible() if aid in win.cards else None))
+        return sorted(out, key=lambda b: b[0] != say.get("act"))
+
+    def _fit(self, e):
+        """視窗變寬變窄：字跟著換行、封面跟著變寬；很矮的時候不放封面。"""
+        if e.widget is not self.top or e.width < 80:
+            return
+        for w in (self.head_lbl, self.note, self.words, self.why_lbl, self.next_lbl):
+            if w is not None:
+                w.configure(wraplength=max(200, e.width - 44))
+        if e.height >= min(px(self.win, self.ROOM), self._shrunk[0] if self._shrunk else 9999):
+            self.art.grid()
+            self.art.show(self.app, e.width, px(self.win, self.COVER))
+        else:
+            self.art.grid_remove()
+
+    def _shrink(self, lines):
+        """只有幾行字的時候視窗矮一點，下面不要空一大塊；多的照原本的高度，裡面捲。"""
+        try:
+            self.txt.configure(height=max(4, min(lines, 60)))
+            self.top.update_idletasks()
+            w, h, x, y = parse_geometry(self.top.geometry()) or (0, 0, 0, 0)
+            need = self.top.winfo_reqheight() + px(self.win, 8)
+            self.txt.configure(height=3)
+            if 100 < w and need < h - 8:
+                self._shrunk = (need, h)
+                self.top.geometry(f"{w}x{need}+{x}+{y}")
+        except tk.TclError:
+            pass
 
     def _live_tick(self):
         self._live_job = None
@@ -273,9 +346,7 @@ class LogDialog:
                 self.txt.configure(state="normal")
                 self.txt.delete("1.0", "end")
                 for line in text.splitlines(True):
-                    low = line.lower()
-                    bad = any(k in low for k in ("error", "traceback", "錯誤", "失敗", "沒過", "沒有發佈", "failed"))
-                    self.txt.insert("end", line, ("err",) if bad else ())
+                    self.txt.insert("end", line, ("err",) if self.is_bad(line) else ())
                 self.txt.configure(state="disabled")
                 if at_end:
                     self.txt.see("end")
@@ -289,7 +360,7 @@ class LogDialog:
                 pass
         else:
             try:
-                self.note.configure(text="收更新跑完了（結果寫在卡片上）")
+                self.tell("收更新跑完了（結果寫在卡片上）")
             except tk.TclError:
                 pass
 
@@ -301,7 +372,7 @@ class LogDialog:
         tx = self.txt
         tx.tag_remove("hit", "1.0", "end")
         if not q:
-            self.note.configure(text="")
+            self.tell("")
             return 0
         n, start = 0, "1.0"
         first = None
@@ -315,37 +386,46 @@ class LogDialog:
             start, n = end, n + 1
         if first:
             tx.see(first)
-        self.note.configure(text=f"找到 {n} 處" if n else "找不到")
+        self.tell(f"找到 {n} 處" if n else "找不到")
         return n
 
-    def copy(self):
-        try:
-            self.win.root.clipboard_clear()
-            self.win.root.clipboard_append(((self.info.get("info") or "") + "\n\n" + (self.info.get("text") or "")).strip())
-            self.note.configure(text="已複製：可以貼給 Claude 看是什麼問題")
-        except tk.TclError:
-            pass
-
-    def copy_for_claude(self):
-        """收更新沒過時貼給 Claude 的一段：軟體、版本、原因、最後 40 行（v0.29.0）。"""
-        from . import receivelog as RL
-        hub, aid = self.win.hub, self.app["id"]
-        fail = hub.receive_fail(aid) or {}
-        it = hub.last_receive(aid) or {}
-        text = RL.for_claude(self.app["name"], fail.get("version") or it.get("version") or "?", fail.get("why"),
-                             (self.info.get("text") or "").splitlines())
+    def _clip(self, text, note):
         try:
             self.win.root.clipboard_clear()
             self.win.root.clipboard_append(text)
-            self.note.configure(text=f"已複製 {text.count(chr(10)) - 1} 行：貼給 Claude 就好")
+            self.tell(note)
         except tk.TclError:
             pass
         return text
 
+    def copy(self):
+        say = self.info.get("say") or {}
+        return self._clip("\n".join(x for x in (say.get("head"), say.get("why"), self.info.get("info"), "", self.info.get("text")) if x is not None).strip(), "已複製全部：裡面可能有這台電腦的路徑，貼給別人之前看一下")
+
+    def copy_for_claude(self):
+        """貼給 Claude（或作者）的一段：哪個軟體、哪一版、為什麼、最後 40 行（v0.29.0 收更新，v0.86.0 打開、錯誤紀錄也有）。私人路徑先遮掉。"""
+        from . import openwhy, receivelog as RL, scrub
+        hub, aid, body = self.win.hub, self.app.get("id"), self.info.get("text") or ""
+        if self.kind == "receive":
+            fail = hub.receive_fail(aid) or {}
+            it = hub.last_receive(aid) or {}
+            text = RL.for_claude(self.app["name"], fail.get("version") or it.get("version") or "?", fail.get("why") or it.get("why"), body.splitlines())
+        elif self.kind == "open":
+            text = openwhy.for_claude(self.app["name"], (hub.view(self.app) if aid else {}).get("installed"), self.info.get("info"), body)
+        else:
+            text = scrub.text(f"Yeep Hub v{__version__} 的錯誤紀錄，最後 60 行：\n" + "\n".join(body.splitlines()[-60:]))
+        if self.copy_btn is not None:
+            self.copy_btn.configure(text="已複製 ✓")
+        return self._clip(text, f"已複製 {text.count(chr(10)) - 1} 行：貼上去就好")
+
     def close(self):
         if self in self.win.log_dlgs:
             self.win.log_dlgs.remove(self)
-        self.win.remember_dialog(self.geo_key, self.top)
+        try:
+            now = (parse_geometry(self.top.geometry()) or (0, 0))[1]
+        except tk.TclError:
+            now = 0
+        self.win.remember_dialog(self.geo_key, self.top, self._shrunk[1] if self._shrunk and abs(now - self._shrunk[0]) <= 2 else None)       # 自己縮矮的不記
         if getattr(self, "_live_job", None) is not None:
             try:
                 self.top.after_cancel(self._live_job)
@@ -890,8 +970,7 @@ class RollbackDialog(_Dialog):
 
     def pick(self, steps, ask=None):
         self.close()
-        card = self.win.cards.get(self.card.app["id"], self.card)              # 開著的時候換了排法：卡片是新的
-        return self.win.start_rollback(card, steps=steps, ask=ask)
+        return self.win.start_rollback(self.card, steps=steps, ask=ask)         # 開著的時候換了排法：那裡會找現在的那張卡片
 
 
 class ReceiveBatchDialog(_Dialog):
@@ -975,10 +1054,11 @@ class ReceiveBatchDialog(_Dialog):
     def only(self, card):
         """只收這一個：和卡片上的「收更新」同一個按鈕（一樣先問你）。"""
         self.close()
-        return card.on_receive()
+        return self.win.live_card(card).on_receive()              # 開著的時候換了排法：卡片是新的
 
     def chosen(self):
-        return [aid for aid, var in self.vars.items() if var.get() and self.win.cards[aid].v.get("can_receive")]
+        cards = self.win.cards
+        return [aid for aid, var in self.vars.items() if var.get() and aid in cards and cards[aid].v.get("can_receive")]
 
     def update_total(self):
         ids = self.chosen()

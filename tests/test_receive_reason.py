@@ -219,7 +219,7 @@ class ReceiveReasonGuiTest(unittest.TestCase):
         self.assertIsNotNone(card.receive_log_btn)
         dlg = card.on_receive_log()
         self.assertIn("測試沒有全部通過", dlg.txt.get("1.0", "end"))
-        self.assertIn("下一步", self._labels(dlg.top))
+        self.assertIn(last["why"]["next"], self._labels(dlg.top))                    # 可以怎麼做（v0.86.0 起寫在最上面）
         dlg.close()
         ev = hub.events(aid, kinds=("receive",))[0]
         self.assertIn("沒有發佈（這台電腦上的測試沒過）", ev["text"])
