@@ -14,7 +14,8 @@ import traceback
 from tkinter import filedialog, messagebox, simpledialog
 from unittest import mock
 
-from yeephub import demo, receivelog
+from yeephub import demo, receivelog, stillpaint
+from tests.helpers import FakeWindows, strays
 
 DIALOGS = ("open_settings", "open_activity", "open_plugins", "open_welcome", "on_looks", "on_ai", "open_palette", "open_health", "open_move",
            "open_restore", "open_batch", "open_stall_share")
@@ -29,6 +30,7 @@ class Monkey:
         self.gui, self.rnd = gui, random.Random(seed)
         self.scaling = gui.tk_scaling(scale * 96 / 72) if scale else None                    # 整個行程共用：結束時設回去
         self.errors, self.log, self.menus, self.n = {}, [], [], 0
+        self.windows = FakeWindows()                       # 「先不要畫」只有 Windows 有作用：這裡用假的，那一段才跑得到（v0.87.0）
         self.hub, self.d = demo.make(owner_mode=owner, home=home, extra=extra)
         self.patches = self._patches()
         for p in self.patches:
@@ -44,7 +46,8 @@ class Monkey:
 
     def _patches(self):
         coin = lambda *a, **k: self.rnd.random() < 0.5
-        out = [mock.patch.object(self.gui, "open_path", lambda *a, **k: None), mock.patch("webbrowser.open", lambda *a, **k: True),
+        out = [mock.patch.object(stillpaint, "_api", self.windows),
+               mock.patch.object(self.gui, "open_path", lambda *a, **k: None), mock.patch("webbrowser.open", lambda *a, **k: True),
                mock.patch.object(simpledialog, "askstring", lambda *a, **k: self.rnd.choice([None, "", "測試名字"])),
                mock.patch.object(tk.Menu, "tk_popup", lambda m, *a, **k: self.menus.append(m)),
                mock.patch.object(tk.Misc, "wait_window", lambda w, window=None: (window or w).destroy()),      # 問一句話的小視窗：馬上按取消
@@ -283,7 +286,20 @@ class Monkey:
                     self.bad(type(e), e, e.__traceback__)
             except Exception as e:  # noqa: BLE001
                 self.bad(type(e), e, e.__traceback__)
+            if self.n % self.LOOK == 0:
+                self.leftovers()
         return self.errors
+
+    LOOK = 6                                               # 每幾個動作看一次有沒有留下東西
+
+    def leftovers(self):
+        """拆掉的東西有沒有留下計時、有沒有誰的命令被別人刪掉（tests.helpers.strays）。"""
+        if self.win._closed:
+            return
+        for what, names in zip(("命令被別人刪掉", "沒有人要的計時"), strays(self.root)):
+            if names:
+                name = names[0].split("：")[-1].lstrip("0123456789")
+                self.errors.setdefault((f"{what}：{name}", ""), (f"{what}：{names[:4]}\n", list(self.log[-self.LOOK - 2:])))
 
     def finish(self, secs=12):
         """讓還在跑的跑完：都要寫得回畫面，沒有一張卡片一直忙著。回傳還卡著的。"""
@@ -293,7 +309,12 @@ class Monkey:
         while not win._closed and time.time() < end and (self.working or win._batch or not win.q.empty() or stuck()):
             self.root.update()
             time.sleep(0.01)
-        return [] if win._closed else self.working + win._batch + stuck()
+        end = time.time() + 3
+        while not win._closed and time.time() < end and self.windows.on:
+            self.root.update()
+            time.sleep(0.01)
+        self.leftovers()
+        return [] if win._closed else self.working + win._batch + stuck() + [f"蓋著的畫面沒拿掉 {n}" for n in self.windows.on]
 
     def close(self):
         self.quick = True

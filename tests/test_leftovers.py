@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from yeephub import demo, stillpaint
-from tests.helpers import strays, until
+from tests.helpers import FakeWindows, strays, until
 
 try:
     import tkinter as tk
@@ -18,27 +18,6 @@ try:
     HAVE_TK = True
 except Exception:  # noqa: BLE001
     HAVE_TK = False
-
-
-class FakeWindows:
-    """「先不要畫、蓋一張剛剛的樣子」的系統函式：記得蓋了哪幾張、拿掉了沒。"""
-
-    def __init__(self):
-        self.n, self.on = 0, set()
-
-    def cover(self, _hwnd):
-        self.n += 1
-        self.on.add(self.n)
-        return self.n
-
-    def destroy(self, top):
-        self.on.discard(top)
-        return 1
-
-    def send(self, *_a):
-        return 0
-
-    redraw = send
 
 
 @unittest.skipUnless(HAVE_TK, "沒有 tkinter 或沒有螢幕")

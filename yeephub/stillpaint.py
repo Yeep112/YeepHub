@@ -7,6 +7,7 @@ Hold 做兩件事：
 蓋著的那張只是自己這個視窗的樣子，只在記憶體裡、不到半秒就丟掉；滑鼠點得穿過去。
 只用在自己的視窗裡、一小段純粹排版的程式；中間有沒有出錯，出來一定恢復。不是 Windows、或叫不到系統函式時什麼都不做。"""
 import sys
+import time
 
 WM_SETREDRAW = 0x000B
 RDW = 0x0001 | 0x0080 | 0x0100          # INVALIDATE | ALLCHILDREN | UPDATENOW
@@ -100,10 +101,11 @@ def api():
 class Hold:
     """with Hold(元件): …　可以一層包一層（只有最外面那層真的停、真的畫）。"""
 
-    def __init__(self, widget, clock=None):
+    def __init__(self, widget, clock=None, ready=None, wait=0.6):
         """clock：「拿掉蓋著的那張」的計時掛在誰身上。要用主視窗本身：widget 換外觀時會被拆掉，掛在它身上的計時跟著沒了，
         那張就一直蓋著；而且它的名字可能剛好被新的按鈕用到，取消的時候取消到別人的（v0.87.0，Windows 的雲端測試抓到）。"""
         self.widget, self.clock = widget, clock if clock is not None else widget
+        self.ready, self.wait, self.until = ready, wait, 0.0          # ready()：底下畫好了沒；最多等 wait 秒（v0.88.0）
         self.depth, self.hwnd, self.top, self.job = 0, None, None, None
 
     def __enter__(self):
@@ -136,6 +138,7 @@ class Hold:
             except Exception:  # noqa: BLE001
                 pass
             if self.top is not None:
+                self.until = time.monotonic() + self.wait
                 try:
                     # 計時器排在「畫出來」後面：輪到它的時候底下都畫好了
                     self.job = self.clock.after(LIFT_MS, self._idle)
@@ -145,6 +148,9 @@ class Hold:
 
     def _idle(self):
         try:
+            if self.ready is not None and time.monotonic() < self.until and not self.ready():
+                self.job = self.clock.after(LIFT_MS, self._idle)
+                return
             self.job = self.clock.after_idle(self.lift)
         except Exception:  # noqa: BLE001
             self.lift()

@@ -220,3 +220,24 @@ def strays(root):
         if name not in there:
             late.append(name)
     return lost, late
+
+
+class FakeWindows:
+    """「先不要畫、蓋一張剛剛的樣子」的系統函式：記得蓋了哪幾張、拿掉了沒。"""
+
+    def __init__(self):
+        self.n, self.on = 0, set()
+
+    def cover(self, _hwnd):
+        self.n += 1
+        self.on.add(self.n)
+        return self.n
+
+    def destroy(self, top):
+        self.on.discard(top)
+        return 1
+
+    def send(self, *_a):
+        return 0
+
+    redraw = send

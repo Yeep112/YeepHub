@@ -188,8 +188,24 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def build(self, first_screen=False):
         """整個畫面重建。first_screen（v0.53.0，換外觀、換排法用）：先畫看得到的卡片，其他的一次幾張接著畫，不用等全部好。"""
-        with self.hub.same_moment():
+        with self.hub.same_moment(), self._swap():
             self._build(first_screen)
+
+    _whole = None
+
+    @contextlib.contextmanager
+    def _swap(self):
+        """換外觀、換首頁（v0.88.0）：整個視窗先蓋著原本的樣子，新的排好、看得到的封面都有圖了，才一次換過去。"""
+        if self._whole is None:
+            self._whole = stillpaint.Hold(self.root, self.root, ready=self._painted)
+        with self._whole:
+            yield
+            if self._whole.depth == 1:
+                self._flush_layout()
+
+    def _painted(self):
+        w = self.wall
+        return w is None or not any(not t.drawn and w._on_screen(t) for t in w.tiles.values())
 
     def _build(self, first_screen):
         self.t = t = THEMES[self.theme]
@@ -484,6 +500,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def still(self):
         """這一段的重排、重畫做完才一次出現（stillpaint.Hold）；出來之前把排著的換行、對齊、標題列也一起做完，
         不要畫好了又跳一下。可以一層包一層，只有最外面那層做。"""
+        if self._whole is not None and self._whole.depth:        # 整個視窗都還沒畫（換外觀的中間）：不用再蓋一張
+            yield
+            return
         canvas = self.scroll.canvas
         if self._hold is None or self._hold.widget is not canvas:
             self._hold = stillpaint.Hold(canvas, self.root)
@@ -1911,8 +1930,9 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         if not self._closed:
             self.remember_window()
         self._closed = True
-        if self._hold is not None:
-            self._hold.lift()
+        for hold in (self._hold, self._whole):
+            if hold is not None:
+                hold.lift()
         self.stalls.stop()
         self.ai_stop()
         if self.hotkey is not None:
