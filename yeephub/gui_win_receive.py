@@ -491,8 +491,8 @@ class ReceiveMixin:
                 self.call_me.discard(card.app["id"])
                 if asked or self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
                     self.notify("收更新", f"{card.app['name']} v{pend.get('version')} "
-                                + ("已發佈" if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),
-                                app=card.app["id"], open_log=not ok)
+                                + ("已發佈" + (f"：{gained[0]}" if gained else "") if ok else f"沒有發佈：{why.get('title') or '看卡片'}"),
+                                app=card.app["id"], open_log=not ok, notes=ok)             # 收好了：點了看這次多了什麼（v0.81.0）
                 self.hub.unqueue_receive(card.app["id"])
             self.after_change(card)
             self.check_queue()

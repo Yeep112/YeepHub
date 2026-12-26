@@ -66,6 +66,7 @@ class ReceiveProgress(LogDialog):
         self.btns.grid(row=6, column=0, sticky="ew", padx=24, pady=px(win, 18))
         self.main_btn = self.btns.add(Btn(self.btns, win, "縮到背景，好了再叫我", command=self.to_background, kind="primary"))
         self.copy_btn = Btn(self.btns, win, "複製給 Claude", command=self.copy_for_claude)
+        self.news_btn = Btn(self.btns, win, "這次多了什麼", command=lambda: win.open_notes(self.app["id"]))
         self.more_btn = self.btns.add(Btn(self.btns, win, "看細節", command=self.flip, kind="ghost"))
         top.minsize(px(win, 380), px(win, 300))
         top.bind("<Configure>", self._on_size, add="+")
@@ -130,6 +131,8 @@ class ReceiveProgress(LogDialog):
             secs = (done or last).get("secs")
             self._say(f"{self.app['name']} v{(done or last).get('version') or '?'}", "", "收好了", "good", "已經發佈",
                       (f"花了 {estimate.fmt_seconds(secs)}。" if secs else "") + "大家下次打開就會看到這一版。", 100)
+            if self.news_btn not in self.btns.items and self.win.hub.whats_new(aid, (card.v or {}).get("installed")):
+                self.btns.items.insert(1, self.news_btn)                # 收好了：接著看多了什麼（v0.81.0）
         else:
             why = last.get("why") or {}
             self._say(f"{self.app['name']} v{last.get('version') or pend.get('version') or '?'}", "", "沒有發佈", "bad", why.get("title") or "原因在細節的最後幾行",

@@ -279,6 +279,8 @@ class WallTest(_WallCase):
         w.recv_done["magictool"] = {"version": w.cards["magictool"].v["pending"]["version"], "secs": 240, "h": 0, "window": False, "t": time.time()}
         w.wall_sync()
         self.assertIn("收好了", self.texts("magictool"))
+        row = next(r for r in w.side_rows()[2] if r["kind"] == "done")
+        self.assertEqual([b[1] for b in row["btns"]], ["多了什麼", "知道了"])                      # 收好了接著看多了什麼（v0.81.0）
         w.clear_finished("magictool")
         self.pump()
         self.assertNotIn("收好了", self.texts("magictool"))

@@ -225,6 +225,33 @@ class GuiV0120Test(unittest.TestCase):
         self.assertIn("問你問題", asked[0])
         self.assertEqual(calls, [False])
 
+    def test_one_new_version_says_what_is_new(self):
+        """v0.81.0：通知以前只有「可以收：Magic Tool v0.117.0」，要打開來看才知道多了什麼。點了直接打開「改了什麼」。"""
+        win, hub = self.win, self.hub
+        win.tray = FakeTray()
+        win.hide_to_background("tray")
+        self.gui._pump(self.root, 2)
+        hub.news_to_tell = lambda: [("receive", "notebook", "1.1.6")]
+        win.tell_news()
+        title, text = win.tray.notes[-1]
+        self.assertTrue(title.endswith("Notebook Launcher v1.1.6 可以收了"), title)
+        self.assertEqual(text, "3 版一起收：示範：卡片換新樣子、修好一個問題")
+        win.on_tray("balloon")
+        self.gui._pump(self.root, 3)
+        self.assertEqual((win.notes_dlg.aid, win.notes_dlg.kind), ("notebook", "receive"))
+        win.notes_dlg.close()
+        win.hide_to_background("tray")
+        hub.news_to_tell = lambda: [("update", "magpie", "1.0.4")]
+        win.tell_news()
+        title, text = win.tray.notes[-1]
+        self.assertTrue(title.endswith("Magpie 有新版 v1.0.4"), title)
+        self.assertIn("點這裡就更新", text)
+        self.assertGreater(len(text), 10)                                                    # 前面說多了什麼
+        hub.news_to_tell = lambda: [("receive", "notebook", "1.1.6"), ("receive", "yeephub", "1.1.0")]
+        win.tell_news()
+        self.assertTrue(win.tray.notes[-1][0].endswith("可以收更新了"))
+        self.assertIn("Notebook Launcher v1.1.6、Yeep Hub v1.1.0", win.tray.notes[-1][1])
+
     def test_auto_check_and_news(self):
         win, hub = self.win, self.hub
         self.assertFalse(win.schedule_auto_check())                                  # 示範資料不排

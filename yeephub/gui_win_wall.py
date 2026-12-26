@@ -529,7 +529,8 @@ class WallMixin:
                 going.append(dict(row, kind="loading", lines=2, text=c.stage_text or "準備中…", pct=c.stage_pct or 0,
                                   btns=[("cancel", "取消", "ghost", c.on_cancel)] if c.cancel is not None and c.stage == "download" else []))
             elif done:
-                going.append(dict(row, kind="done", lines=2, text=c.finished_text(done), btns=[("ok", "知道了", "ghost", lambda a=aid: self.clear_finished(a))]))
+                going.append(dict(row, kind="done", lines=2, text=c.finished_text(done), btns=[
+                    ("what", "多了什麼", "soft", lambda a=aid: self.show_what(a)), ("ok", "知道了", "ghost", lambda a=aid: self.clear_finished(a))]))
             elif has_pending(v) and self.hub.show_owner and v.get("owner"):
                 self._pending_row(c, v, pend, row, receiving, ready, testing, fix, later)
             if card_status(v) == "update" and not v["dev_folder"] and not (c.busy and c.stage) and not self.focus_active():

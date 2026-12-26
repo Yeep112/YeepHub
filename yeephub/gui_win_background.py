@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-from . import ROOT, __version__
+from . import ROOT, __version__, sources
 from .yeep_core import receivemark as RM
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
@@ -135,11 +135,12 @@ class BackgroundMixin:
                 pass
         return tip
 
-    def notify(self, title, text, app=None, open_log=False, update=False):
+    def notify(self, title, text, app=None, open_log=False, update=False, notes=False):
         """Windows 通知（右下角圖示的氣球）；沒有圖示就在動態島說。回傳有沒有跳通知。
         app／open_log（v0.13.0）：點了通知就打開 Yeep Hub、跳到那張卡片（沒發佈的直接打開「看紀錄」）。
-        update（v0.22.0）：點了通知就直接開始更新那個軟體（Windows 的氣球通知放不了按鈕，所以點通知本身＝按「更新」）。"""
-        self._last_note = {"app": app, "log": bool(open_log), "update": bool(update)}
+        update（v0.22.0）：點了通知就直接開始更新那個軟體（Windows 的氣球通知放不了按鈕，所以點通知本身＝按「更新」）。
+        notes（v0.81.0）：點了通知就打開「改了什麼」，看完那裡就能收。"""
+        self._last_note = {"app": app, "log": bool(open_log), "update": bool(update), "notes": bool(notes)}
         if self.tray_ok() and self.tray.notify(f"{self.hub.name}：{title}", text):
             return True
         self.show_flash(text, secs=10, force=True)
@@ -150,7 +151,9 @@ class BackgroundMixin:
             note = self._last_note or {}
             self.show_window()
             aid = note.get("app")
-            if aid and aid in self.cards:
+            if aid and aid in self.cards and note.get("notes"):
+                self.open_notes(aid)
+            elif aid and aid in self.cards:
                 self.jump_to(aid)
                 card = self.cards[aid]
                 if note.get("log"):
@@ -408,10 +411,18 @@ class BackgroundMixin:
             return text
         if len(new) > 3:                               # v0.29.0：很多個一起來時只說幾個、點了看「今天」那一列
             text = "；".join(([f"{len(ups)} 個軟體有新版"] if ups else []) + ([f"{len(rec)} 個可以收"] if rec else []))
-        one_update = len(new) == 1 and new[0][0] == "update"
-        if one_update:
+        if len(new) == 1:                              # 只有一個：直接說這一版多了什麼（v0.81.0；以前只有版本號，要打開來看才知道）
+            kind, aid, ver = new[0]
+            v = self.cards[aid].v if aid in self.cards else {}
+            pub = v.get("published") or {}
+            if kind == "receive":
+                self.notify(f"{name(aid)} v{ver} 可以收了", sources.pending_line(v.get("pending"), pub.get("version")) or text, app=aid, notes=True)
+                return text
             text += "（點這裡就更新）"
-        self.notify("檢查更新", text, app=new[0][1], update=one_update)
+            said = sources.brief((pub.get("notes") or [""])[0], 48)
+            self.notify(f"{name(aid)} 有新版 v{ver}", (said + "　" if said else "") + "點這裡就更新", app=aid, update=True)
+            return text
+        self.notify("有新版" if ups and not rec else "可以收更新了" if rec and not ups else "有新版、有可以收的", text, app=new[0][1])
         return text
 
     def auto_update(self, aid):

@@ -200,6 +200,25 @@ class WindowsTest(unittest.TestCase):
         self.fits(dlg, "540x420", "380x460")
         dlg.close()
 
+    def test_finished_leads_to_what_is_new(self):
+        """收好了：接著看這次多了什麼（v0.81.0）——進度視窗、右邊那一格都有。"""
+        c, hub = self.card, self.hub
+        pub, _ = hub.store.get_cache("magictool", "published")
+        hub.store.put_cache("magictool", "published", dict(pub, version="0.9.0", notes=["圖變大了：左邊收得起來"], history=[]))
+        dlg = self.receiving()
+        self.assertNotIn(dlg.news_btn, dlg.btns.items)
+        c.busy = c.bg_receiving = False
+        hub.store.put_cache("magictool", "pending", None)                                    # 收好了：沒有待收的了
+        self.win.recv_done["magictool"] = {"version": "0.9.0", "secs": 252, "h": 0, "window": False, "t": time.time()}
+        for _ in range(2):
+            dlg.sync()
+        self.assertEqual(dlg.btns.items.count(dlg.news_btn), 1)
+        self.fits(dlg, "540x420", "380x460")
+        dlg.news_btn.invoke()
+        self.assertEqual((self.win.notes_dlg.aid, self.win.notes_dlg.kind), ("magictool", "now"))
+        self.win.notes_dlg.close()
+        dlg.close()
+
     def test_call_me_when_done_even_if_the_window_is_open(self):
         win, c, said = self.win, self.card, []
         win.notify = lambda title, text, **kw: said.append(text)
