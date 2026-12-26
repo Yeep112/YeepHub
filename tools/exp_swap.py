@@ -2,7 +2,7 @@
 import contextlib, ctypes, os, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["YEEP_NO_GH_TOKEN"] = "1"
-os.environ["YEEPHUB_TEST_HIDDEN"] = "0"
+os.environ.setdefault("YEEPHUB_TEST_HIDDEN", "0")
 import tests  # noqa
 import tkinter as tk
 from ctypes import wintypes as w
@@ -61,7 +61,9 @@ root.geometry("1280x860+40+20")
 win = gui.HubWindow(root, hub)
 gui._pump(root, 20)
 win._go_live()
-root.attributes("-topmost", True)
+TOP = os.environ.get("TOPMOST", "1") == "1"
+root.attributes("-topmost", TOP)
+print("最上層", TOP, "藏著的桌面", os.environ.get("YEEPHUB_TEST_HIDDEN"))
 
 
 def rest(secs):
@@ -78,7 +80,22 @@ do = [("深色", lambda: win.set_theme("dark")), ("淺色", lambda: win.set_them
       ("深色卡片", lambda: win.set_theme("dark")), ("封面牆", lambda: win.set_view_mode("wall")), ("冰箱", lambda: win.set_view_mode("fridge")),
       ("淺色冰箱", lambda: win.set_theme("light")), ("封面牆", lambda: win.set_view_mode("wall"))]
 swap = gui.HubWindow._swap
-for label in ("新的", "新的"):
+a = stillpaint.api()
+real_cover, real_place = a.cover, a.place
+
+
+def place(top, above, *rest_):
+    ctypes.set_last_error(0)
+    got = real_place(top, above, *rest_)
+    k = ctypes.windll.kernel32.GetLastError()
+    name = ctypes.create_unicode_buffer(80)
+    ctypes.windll.user32.GetClassNameW(w.HWND(above if above and above > 0 else 0), name, 80)
+    print(f"  place(above={above}「{name.value}」) → {got} err {k}  看得到 {ctypes.windll.user32.IsWindowVisible(w.HWND(top))}")
+    return got
+
+
+a.place = place
+for label in ("新的",):
     gui.HubWindow._swap = swap if label == "新的" else (lambda self: contextlib.nullcontext())
     for name, fn in do:
         cam = Camera(box)
