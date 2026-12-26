@@ -11,6 +11,7 @@ import time
 
 WM_SETREDRAW = 0x000B
 RDW = 0x0001 | 0x0080 | 0x0100          # INVALIDATE | ALLCHILDREN | UPDATENOW
+RDW_NOW = 0x0080 | 0x0100               # 只把還沒畫的現在畫掉，不用全部重畫
 WS_POPUP = 0x80000000
 WS_EX = 0x00080000 | 0x20 | 0x80 | 0x08000000        # LAYERED | TRANSPARENT（點得穿）| TOOLWINDOW（不在工作列）| NOACTIVATE
 LIFT_MS = 12                            # 畫完之後多等一下才拿掉
@@ -101,11 +102,12 @@ def api():
 class Hold:
     """with Hold(元件): …　可以一層包一層（只有最外面那層真的停、真的畫）。"""
 
-    def __init__(self, widget, clock=None, ready=None, wait=0.6):
+    def __init__(self, widget, clock=None, ready=None, wait=1.0):
         """clock：「拿掉蓋著的那張」的計時掛在誰身上。要用主視窗本身：widget 換外觀時會被拆掉，掛在它身上的計時跟著沒了，
-        那張就一直蓋著；而且它的名字可能剛好被新的按鈕用到，取消的時候取消到別人的（v0.87.0，Windows 的雲端測試抓到）。"""
+        那張就一直蓋著；而且它的名字可能剛好被新的按鈕用到，取消的時候取消到別人的（v0.87.0，Windows 的雲端測試抓到）。
+        ready（v0.88.0）：ready() 說底下都畫好了才拿掉；最多等 wait 秒，中間又停了幾次也不超過兩倍。"""
         self.widget, self.clock = widget, clock if clock is not None else widget
-        self.ready, self.wait, self.until = ready, wait, 0.0          # ready()：底下畫好了沒；最多等 wait 秒（v0.88.0）
+        self.ready, self.wait, self.since, self.until = ready, wait, None, 0.0
         self.depth, self.hwnd, self.top, self.job = 0, None, None, None
 
     def __enter__(self):
@@ -118,7 +120,7 @@ class Hold:
                 if a and self.widget.winfo_viewable():
                     self._cancel()                          # 上一張還蓋著：接著用，不要重拍（底下可能才畫一半）
                     if self.top is None:
-                        self.top = a.cover(self.widget.winfo_id())
+                        self.top, self.since = a.cover(self.widget.winfo_id()), None
                     hwnd = self.widget.winfo_id()
                     a.send(hwnd, WM_SETREDRAW, 0, 0)
                     self.hwnd = hwnd
@@ -138,7 +140,10 @@ class Hold:
             except Exception:  # noqa: BLE001
                 pass
             if self.top is not None:
-                self.until = time.monotonic() + self.wait
+                now = time.monotonic()
+                if self.since is None:
+                    self.since = now
+                self.until = min(now + self.wait, self.since + 2 * self.wait)
                 try:
                     # 計時器排在「畫出來」後面：輪到它的時候底下都畫好了
                     self.job = self.clock.after(LIFT_MS, self._idle)
@@ -152,15 +157,15 @@ class Hold:
                 if time.monotonic() < self.until and not self.ready():
                     self.job = self.clock.after(LIFT_MS, self._idle)
                     return
-                # 剛剛才放到畫面上的元件，Windows 要等閒下來才叫它們畫：現在就叫，畫好才拿掉
-                api().redraw(self.widget.winfo_id(), None, None, 0x0080 | 0x0100)          # ALLCHILDREN | UPDATENOW
+                api().redraw(self.widget.winfo_id(), None, None, RDW_NOW)       # 剛放上去的元件，Windows 要等閒下來才叫它們畫：現在就叫
                 self.job = self.clock.after(1, self._last)
                 return
-            self.job = self.clock.after_idle(self.lift)
+            self._last()
         except Exception:  # noqa: BLE001
             self.lift()
 
     def _last(self):
+        """排著要畫的都畫完，才輪到「拿掉」。"""
         try:
             self.job = self.clock.after_idle(self.lift)
         except Exception:  # noqa: BLE001

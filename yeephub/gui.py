@@ -191,30 +191,45 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         with self.hub.same_moment(), self._swap():
             self._build(first_screen)
 
-    _whole = None
+    # ---- 換外觀、換首頁：整個一次換過去（v0.88.0）----
+    _whole = _whole_at = None
 
     @contextlib.contextmanager
     def _swap(self):
-        """換外觀、換首頁（v0.88.0）：整個視窗先蓋著原本的樣子，新的排好、看得到的封面都有圖了，才一次換過去。"""
+        """整個視窗先蓋著原本的樣子，新的排好、看得到的都畫好了才拿掉（stillpaint）。
+        以前是全部拆掉 → 一片空白 → 標題列 → 封面或卡片一塊一塊補：在 Windows 上拍下來，中間有兩到四個畫到一半的樣子。"""
         if self._whole is None:
             self._whole = stillpaint.Hold(self.root, self.root, ready=self._painted)
+        self._whole_at = self._spot()
         with self._whole:
             yield
             if self._whole.depth == 1:
                 self._flush_layout()
 
+    def _spot(self):
+        r = self.root
+        return r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()
+
     def _painted(self):
-        """看得到的都放上去、畫好了沒（換外觀時蓋著舊畫面，等這個才拿掉）。"""
-        w = self.wall
-        if w is not None:
-            return not any(not t.drawn and w._on_screen(t) for t in w.tiles.values())
-        h = self.root.winfo_height()
-        top = self.root.winfo_rooty()
-        for card in self.cards.values():
-            if card.winfo_ismapped() and -card.winfo_height() < card.winfo_rooty() - top < h:
-                if card.unfilled or any(isinstance(b, Btn) and b.winfo_manager() and not b.winfo_viewable() for b in _descendants(card)):
-                    return False
-        return bool(self.inner.winfo_ismapped()) and any(c.winfo_viewable() for c in self.cards.values())
+        """看得到的都放上去、畫好了沒。"""
+        wall = self.wall
+        if wall is not None:
+            return not any(not t.drawn and wall._on_screen(t) for t in wall.tiles.values())
+        if not self.inner.winfo_viewable():
+            return False
+        top, h = self.root.winfo_rooty(), self.root.winfo_height()
+        for aid in self._shown or ():
+            card = self.cards.get(aid)
+            if card is None or not card.winfo_manager():
+                continue
+            if not card.winfo_viewable():
+                return False
+            y = card.winfo_rooty() - top
+            if y >= h or y + card.winfo_height() <= 0:                   # 要捲才看得到的不等
+                continue
+            if card.unfilled or any(isinstance(b, Btn) and b.winfo_manager() and not b.winfo_viewable() for b in _descendants(card)):
+                return False
+        return True
 
     def _build(self, first_screen):
         self.t = t = THEMES[self.theme]
@@ -397,6 +412,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     def _on_root_conf(self, e):
         if e.widget is self.root:
+            if self._whole is not None and self._whole.top is not None and not self._whole.depth and self._spot() != self._whole_at:
+                self._whole.lift()             # 換到一半視窗被拖走：蓋著的那張不會跟著走
             self._note_resize(e.width, getattr(e, "height", 0))
             self._wrap_status()
             if self._dpi_job is None and not getattr(self, "_closed", False):
@@ -510,7 +527,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         """這一段的重排、重畫做完才一次出現（stillpaint.Hold）；出來之前把排著的換行、對齊、標題列也一起做完，
         不要畫好了又跳一下。可以一層包一層，只有最外面那層做。"""
         hold, canvas = self._whole, self.scroll.canvas
-        if hold is None or not (hold.depth or hold.top is not None):      # 換外觀的那張還蓋著：接著用同一張，不要再拍（底下還沒畫好，拍到的是舊的）
+        if hold is None or not (hold.depth or hold.top is not None):      # 換外觀那張還蓋著就接著用同一張：底下還沒畫好，再拍一張拍到的是舊的
             if self._hold is None or self._hold.widget is not canvas:
                 self._hold = stillpaint.Hold(canvas, self.root)
             hold = self._hold

@@ -44,9 +44,12 @@ class Monkey:
         gui._pump(self.root, 4)
         self.win._go_live()
 
+    OWN = ("YEEPHUB_AUTOSTART_DIR", "YEEPHUB_STATUS_DIR", "YEEP_MSG_DIR", "YEEP_CLAUDE_CONFIG")
+
     def _patches(self):
         coin = lambda *a, **k: self.rnd.random() < 0.5
-        out = [mock.patch.object(stillpaint, "_api", self.windows),
+        mine = {k: os.path.join(self.d, "monkey", k.lower()) for k in self.OWN}           # 亂按會按到「開機自動開」這種：寫在自己的資料夾，不留給後面的測試
+        out = [mock.patch.dict(os.environ, mine), mock.patch.object(stillpaint, "_api", self.windows),
                mock.patch.object(self.gui, "open_path", lambda *a, **k: None), mock.patch("webbrowser.open", lambda *a, **k: True),
                mock.patch.object(simpledialog, "askstring", lambda *a, **k: self.rnd.choice([None, "", "測試名字"])),
                mock.patch.object(tk.Menu, "tk_popup", lambda m, *a, **k: self.menus.append(m)),

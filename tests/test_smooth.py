@@ -78,6 +78,39 @@ class HoldTest(unittest.TestCase):
             pass
         self.assertEqual(self.calls, [])
 
+    def test_waits_until_the_new_page_is_painted(self):
+        """v0.88.0：說「畫好了」才拿掉；拿掉以前先叫 Windows 把剛放上去的畫完。"""
+        answers = [False, False, True]
+        hold = stillpaint.Hold(self.w, ready=lambda: answers.pop(0))
+        with hold:
+            pass
+        self.calls.clear()
+        while self.jobs and answers:
+            self.assertEqual(self.calls, [])
+            self.jobs.pop(0)()
+        self.run_jobs()
+        self.assertEqual(self.calls, [("redraw",), ("lift", 77)])
+
+    def test_never_waits_forever(self):
+        """一直說還沒好、中間又一直有別的重排：最多兩倍的時間就拿掉。"""
+        clock = [100.0]
+        with mock.patch.object(stillpaint.time, "monotonic", lambda: clock[0]):
+            hold = stillpaint.Hold(self.w, ready=lambda: False, wait=1.0)
+            rounds = 0
+            with hold:
+                pass
+            while hold.top is not None:
+                rounds += 1
+                self.assertLess(rounds, 1000)
+                clock[0] += 0.05
+                if rounds % 5 == 0 and hold.job is not None:             # 又重排一次：接著用同一張
+                    self.jobs.clear()
+                    with hold:
+                        pass
+                self.jobs.pop(0)()
+        self.assertLessEqual(clock[0], 102.2)
+        self.assertEqual(self.calls.count(("cover",)), 1)
+
 
 class _Win(unittest.TestCase):
     def setUp(self):
@@ -312,6 +345,57 @@ class ResizeTest(_Win):
             before = {a: (c.winfo_x(), c.winfo_y(), c.winfo_width(), c.winfo_height()) for a, c in self.win.cards.items()}
             self.settle()
             self.assertEqual(before, {a: (c.winfo_x(), c.winfo_y(), c.winfo_width(), c.winfo_height()) for a, c in self.win.cards.items()}, mode)
+
+    def swap_calls(self, change):
+        """假的 Windows 系統函式：換外觀、換首頁的時候依序叫了什麼。"""
+        calls, build = [], self.gui.HubWindow._build
+        fake = mock.Mock()
+        fake.cover.side_effect = lambda h: calls.append(("cover", h)) or 9
+        fake.send.side_effect = lambda h, _m, on, _l: calls.append(("draw", h, on))
+        fake.destroy.side_effect = lambda _h: calls.append(("lift", self.win._painted()))
+        with mock.patch.object(stillpaint, "_api", fake), \
+                mock.patch.object(self.gui.HubWindow, "_build", lambda w, f: (calls.append(("build",)), build(w, f), calls.append(("built",)))[1]):
+            change()
+            self.assertNotIn("lift", [c[0] for c in calls], "還沒畫好就拿掉了")
+            self.assertTrue(until(self.root, lambda: all(h is None or h.top is None for h in (self.win._whole, self.win._hold))))
+        return calls
+
+    def test_a_new_look_comes_in_one_go(self):
+        """v0.88.0：先蓋著原本的樣子、停止畫，全部換好、看得到的都畫好了，那一張才拿掉；中間不會又拍一張（底下還沒畫好）。"""
+        me = self.root.winfo_id()
+        for change in (lambda: self.win.set_theme("dark"), lambda: self.win.set_view_mode("wall"), lambda: self.win.set_theme("light"),
+                       lambda: self.win.set_view_mode("fridge"), lambda: self.win.set_view_mode("normal")):
+            calls = self.swap_calls(change)
+            first = calls.index(("lift", True))                                               # 拿掉的時候真的都畫好了
+            self.assertEqual(calls[:3], [("cover", me), ("draw", me, 0), ("build",)])
+            self.assertLess(calls.index(("built",)), calls.index(("draw", me, 1)))
+            self.assertEqual([c for c in calls[:first] if c[0] == "cover"], [("cover", me)])
+
+    def test_dragging_the_window_away_lifts_it(self):
+        """換到一半視窗被拖走：蓋著的那張不會跟著走，馬上拿掉。"""
+        fake = mock.Mock()
+        fake.cover.side_effect = lambda _h: 9
+        with mock.patch.object(stillpaint, "_api", fake), mock.patch.object(self.gui.HubWindow, "_painted", lambda _w: False):
+            self.win.set_theme("dark")
+            self.assertEqual(self.win._whole.top, 9)
+            self.win._on_root_conf(self.gui._Ev(self.root, self.root.winfo_width(), self.root.winfo_height()))      # 沒動：照舊蓋著
+            self.assertEqual(self.win._whole.top, 9)
+            with mock.patch.object(self.gui.HubWindow, "_spot", lambda _w: (500, 400, 1000, 700)):
+                self.win._on_root_conf(self.gui._Ev(self.root, self.root.winfo_width(), self.root.winfo_height()))
+            self.assertIsNone(self.win._whole.top)
+        fake.destroy.assert_called_once_with(9)
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "只有 Windows")
+    def test_real_windows_swaps_the_whole_window(self):
+        import ctypes
+        seen, build = [], self.gui.HubWindow._build
+        visible = ctypes.windll.user32.IsWindowVisible
+        with mock.patch.object(self.gui.HubWindow, "_build", lambda w, f: (build(w, f), seen.append((w._whole.top, visible(w._whole.top or 0))))[0]):
+            self.win.set_theme("dark")
+        self.assertTrue(seen[0][0] and seen[0][1], seen)                                       # 重建的時候真的蓋著一張
+        self.assertTrue(until(self.root, lambda: self.win._whole.top is None))
+        self.assertFalse(ctypes.windll.user32.IsWindow(seen[0][0]))                            # 真的拿掉了
+        self.assertTrue(visible(self.root.winfo_id()))
 
     @unittest.skipUnless(sys.platform.startswith("win"), "只有 Windows")
     def test_real_windows_comes_back(self):

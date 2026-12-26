@@ -61,3 +61,8 @@ jobs:
 
       - name: 拍截圖
         run: python tools/exp_swap.py
+
+      - name: 測試
+        env:
+          YEEPHUB_TEST_NO_NETWORK: "1"
+        run: python -m unittest tests.test_smooth tests.test_leftovers -v

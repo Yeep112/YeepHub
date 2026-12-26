@@ -69,13 +69,11 @@ class LeftoversTest(unittest.TestCase):
             with self.win.still():
                 pass
             self.assertTrue(self.fake.on, "這一步要蓋著一張才測得到")
-            before = set(self.fake.on)
             self.change(i)
-            self.assertFalse(before & self.fake.on, "舊畫面的那張還蓋在新的上面")
+            self.assertLessEqual(len(self.fake.on), 1, "舊畫面的那張還蓋在新的上面")              # 整個視窗的那一張：畫好了就拿掉
             self.assertEqual(strays(self.root), ([], []))
-            self.pump()
+            self.assertTrue(until(self.root, lambda: not self.fake.on, secs=5))
             self.assertEqual(strays(self.root), ([], []))
-        self.assertTrue(until(self.root, lambda: not self.fake.on))
         self.assertGreater(self.fake.n, 8)
 
     def test_looks_do_not_pile_up(self):

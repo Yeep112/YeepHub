@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import unittest
+from unittest import mock
 
 from tests.helpers import FakeTray, isolate_marks, tempdir, until
 from yeephub import autostart, demo, instance, tray as TR
@@ -190,6 +191,9 @@ class BackgroundV0110Test(unittest.TestCase):
         win = self.win
         if sys.platform.startswith("win"):
             self.skipTest("Windows 會真的叫 PowerShell 建捷徑（AutostartTest 用假的測）")
+        env = mock.patch.dict(os.environ, {autostart.ENV_DIR: os.path.join(self.d, "autostart")})      # 自己的資料夾：別的測試留下的不算
+        env.start()
+        self.addCleanup(env.stop)
         self.assertFalse(autostart.enabled())
         win.toggle_autostart()
         self.assertTrue(autostart.enabled())
