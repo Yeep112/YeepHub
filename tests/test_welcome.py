@@ -124,6 +124,24 @@ class WelcomeTest(unittest.TestCase):
         dlg.close()
 
 
+    def test_buttons_follow_the_new_cards_when_the_view_changes(self):
+        """開著這個視窗換排法（卡片 → 精簡）：卡片整張是新的，「開啟」要按到新的那張（tests/monkey.py 抓到的）。"""
+        win = self.win
+        dlg = win.open_welcome()
+        old = win.cards["magpie"]
+        win.set_view_mode("list")
+        win.set_view_mode("normal")
+        win.set_view_mode("compact")
+        self.gui._pump(self.root, 3)
+        tile = next(x for x in dlg.tiles if x.aid == "magpie")
+        self.assertIs(tile.card, win.cards["magpie"])
+        self.assertIsNot(tile.card, old)
+        opened = []
+        win.open_app = lambda c: opened.append(c)
+        next(b for b in tile.foot.winfo_children() if isinstance(b, self.gui.Btn)).invoke()
+        self.assertEqual(opened, [win.cards["magpie"]])
+        dlg.close()
+
     def test_a_failed_install_says_why_right_there(self):
         """主視窗被這個視窗蓋住：沒裝成的原因寫在那張封面下面，按一下再試（v0.74.0）。"""
         win = self.win

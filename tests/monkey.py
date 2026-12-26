@@ -1,6 +1,6 @@
 """亂按：在示範資料的視窗上隨機點、拖、右鍵、打字、改大小、換首頁和顏色、開關小視窗，看有沒有例外（v0.73.0）。
 
-    python -m tests.monkey [種子] [秒數] [wall|fridge|cards] [owner|user] [多幾個軟體]
+    python -m tests.monkey [種子] [秒數] [wall|fridge|cards] [owner|user] [多幾個軟體] [螢幕縮放，例如 1.5]
 
 不碰真的東西：示範資料、不連網，會叫出別的程式、對話框、瀏覽器的都換成假的。`tests/test_monkey.py` 在 Linux 上每次跑一小段；
 改了畫面以後自己多跑幾個種子。找到的例外印出最後幾個動作，照著做一次就看得到。"""
@@ -24,9 +24,10 @@ NEVER = ("結束", "重新啟動", "重開")           # 選單裡這幾個會�
 
 
 class Monkey:
-    def __init__(self, seed=1, home="wall", owner=True, extra=0):
+    def __init__(self, seed=1, home="wall", owner=True, extra=0, scale=None):
         from yeephub import gui
         self.gui, self.rnd = gui, random.Random(seed)
+        self.scaling = gui.tk_scaling(scale * 96 / 72) if scale else None                    # 整個行程共用：結束時設回去
         self.errors, self.log, self.menus, self.n = {}, [], [], 0
         self.hub, self.d = demo.make(owner_mode=owner, home=home, extra=extra)
         self.patches = self._patches()
@@ -198,6 +199,8 @@ class Monkey:
             pass
         for p in self.patches:
             p.stop()
+        if self.scaling:
+            self.gui.tk_scaling(self.scaling)
         demo.cleanup(self.d)
 
     def report(self):
@@ -207,11 +210,11 @@ class Monkey:
 def main(argv):
     import faulthandler
     faulthandler.dump_traceback_later(float((argv + ["1", "30"][len(argv):])[1]) + 40, exit=True)          # 卡住了：印出卡在哪裡
-    seed, secs, home, who, extra = (argv + ["1", "30", "wall", "owner", "0"][len(argv):])[:5]
-    m = Monkey(int(seed), home, who == "owner", int(extra))
+    seed, secs, home, who, extra, scale = (argv + ["1", "30", "wall", "owner", "0", "0"][len(argv):])[:6]
+    m = Monkey(int(seed), home, who == "owner", int(extra), float(scale) or None)
     try:
         m.run(secs=float(secs))
-        print(f"種子 {seed}　{home}　{who}：{m.n} 個動作，{len(m.errors)} 種例外" + ("（視窗關掉了）" if m.win._closed else ""))
+        print(f"種子 {seed}　{home}　{who}　{scale}：{m.n} 個動作，{len(m.errors)} 種例外" + ("（視窗關掉了）" if m.win._closed else ""))
         print(m.report())
     finally:
         m.close()

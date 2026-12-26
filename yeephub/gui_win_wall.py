@@ -276,6 +276,8 @@ class WallMixin:
             return ("還沒裝", "quiet"), None
         if card is not None and card.finished():              # 剛收完：到右邊按「知道了」為止（v0.74.0；以前封面上看不出來）
             return ("收好了", "good"), None
+        if self.hub.show_owner and v.get("receive_fail") and has_pending(v) and not v.get("receive_busy"):
+            return ("上次沒收成", "bad"), None
         if self.focus_active():
             return None, None
         if self.hub.show_owner and wants_receive(v) and v.get("can_receive") and (v.get("pending") or {}).get("ci_state") not in ("running", "none"):
@@ -506,8 +508,9 @@ class WallMixin:
             pend = v.get("pending") or {}
             done = c.finished()
             if aid in self.wall_notes:
+                log = self.hub.show_owner and v.get("receive_fail") and self.hub.receive_tail(aid)       # 沒收成：直接看紀錄（v0.75.0）
                 notes.append(dict(row, kind="note", text=self.wall_notes[aid],
-                                  btns=[("detail", "詳細", "side", lambda a=aid: self.show_detail(a)),
+                                  btns=[("log", "看紀錄", "side", c.on_receive_log) if log else ("detail", "詳細", "side", lambda a=aid: self.show_detail(a)),
                                         ("ok", "知道了", "side_line", lambda a=aid: self._drop_note(a))]))
             elif c.fail:
                 notes.append(dict(row, kind="note", text="一打開就關掉了。再開一次試試；還是不行就看紀錄。",
@@ -594,7 +597,9 @@ class WallMixin:
             btns = [btn, ("what", "改了什麼", "ghost", lambda a=aid: self.show_what(a))]
             text = f"上次沒收成：{why}" if why else text
             if receiving is not None:                           # 一次只收一個：說在等誰，不是按鈕自己不見
-                text, btns = f"{receiving.app['name']} 收完就能收", btns[1:]
+                turn = self._batch.index(aid) + 1 if aid in self._batch else 0                          # 一次選了好幾個：自己會接著收
+                text = f"{receiving.app['name']} 收完就能收" if not turn else "接著收這個" if turn == 1 else f"排在第 {turn} 個，會自己接著收"
+                btns = btns[1:]
             ready.append(dict(row, kind="ready", lines=3, text=text, btns=btns))
         elif state == "running":
             testing.append(dict(row, kind="testing", lines=2, text="雲端還在測，全部通過才能收", btns=[]))

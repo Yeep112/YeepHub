@@ -59,7 +59,7 @@ class WindowTest(unittest.TestCase):
 
     def test_next_time_it_opens_the_same(self):
         root, win = self.open()
-        self.assertEqual(parse_geometry(root.geometry())[:2], (1100, 760))             # 第一次照舊
+        self.assertEqual(win._asked, (1100, 760))                                        # 第一次照舊（雲端 Mac 的螢幕比這個小，視窗會被系統縮小）
         root.geometry("900x620+30+40")
         self.gui._pump(root, 4)
         self.assertIsNone(self.hub.ui_get("win_geo"))                                    # 還沒停下來：先不寫

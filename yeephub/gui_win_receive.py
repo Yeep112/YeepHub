@@ -201,7 +201,10 @@ class ReceiveMixin:
                                                 "text": card.v.get("receive_note") or "現在收不了，跳過"})
                 continue
             n = self._batch_total - len(self._batch)
-            self.jump_to(aid)
+            if self.wall is None:
+                self.jump_to(aid)
+            elif self.side_aid is not None:                # 封面牆：看總覽，正在收的、下一個、收好的都在同一塊（v0.75.0；以前每收一個就跳去那個軟體的詳細）
+                self.hide_detail()
             self.show_flash(f"收第 {n}／{self._batch_total} 個：{card.app['name']}", force=True)
             self._run_receive(card, batch=True)
             return card
@@ -220,7 +223,7 @@ class ReceiveMixin:
                                             "version": ((c.v.get("pending") if c else None) or {}).get("version"),
                                             "text": f"沒有收：{card.app['name']} 沒發佈，後面的先停下來"})
             self.show_flash(f"{card.app['name']} 沒有發佈，" + (f"後面的 {len(left)} 個先不收" if left else "停下來了")
-                            + "：原因寫在那張卡片上", secs=12, force=True)
+                            + ("：原因在右邊" if self.wall is not None else "：原因寫在那張卡片上"), secs=12, force=True)
             self.batch_summary()
             return
         if self._batch:

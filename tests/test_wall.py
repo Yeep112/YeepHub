@@ -380,6 +380,56 @@ class WallTest(_WallCase):
 
 
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class ReceiveManyTest(_WallCase):
+    """一個一個收的時候（v0.75.0）：右邊一直是總覽，看得到正在收哪個、接著是哪個、哪個收好了、哪個沒收成。"""
+
+    def rows(self, kind):
+        return {r["aid"]: r for r in self.win.side_rows()[2] if r["kind"] == kind}
+
+    def test_overview_says_who_is_next(self):
+        w = self.win
+        w.show_detail("magictool")
+        w._batch, w._batch_total = ["magictool", "notebook", "yeephub"], 3
+        ran = []
+        with mock.patch.object(w, "_run_receive", lambda card, **kw: ran.append(card.app["id"])):
+            w._batch_next()
+        self.assertEqual(ran, ["magictool"])
+        self.assertIsNone(w.side_aid)                                                     # 不會跳去那個軟體的詳細
+        card = w.cards["magictool"]
+        card.busy = card.bg_receiving = True
+        rows = self.rows("ready")
+        self.assertEqual(rows["notebook"]["text"], "接著收這個")
+        self.assertEqual(rows["yeephub"]["text"], "排在第 2 個，會自己接著收")
+        w._batch = []
+        self.assertEqual(self.rows("ready")["notebook"]["text"], "Magic Tool 收完就能收")
+        card.busy = card.bg_receiving = False
+
+    def test_the_one_that_failed_says_so(self):
+        from yeephub import receivelog as RL
+        w, hub = self.win, self.hub
+        pend, _ = hub.store.get_cache("notebook", "pending")
+        tail = ["跑測試中…", "FAILED tests/test_x.py::test_a - AssertionError", "⚠ 測試沒有全部通過，所以沒有發佈，網站沒有更新。"]
+        hub.store.section("receive_log").setdefault("items", []).append({
+            "app": "notebook", "version": pend["version"], "at": time.time(), "done": False, "secs": 44.6, "still_pending": True,
+            "why": RL.diagnose(tail), "tail": tail})
+        w.refresh_cards()
+        w.cards["notebook"].say("v1.1.6 沒有發佈：這台電腦上的測試沒過", error=True)
+        w.wall_sync()
+        self.assertIn("上次沒收成", self.texts("notebook"))
+        self.assertEqual([b[1] for b in self.rows("note")["notebook"]["btns"]], ["看紀錄", "知道了"])      # 原因旁邊直接看得到紀錄
+        self.assertEqual([b[1] for b in self.rows("fix")["notebook"]["btns"]], ["複製原因"])
+        dlg = self.gui.BatchSummaryDialog(w, [
+            {"app": "magictool", "name": "Magic Tool", "state": "ok", "version": "1.1.2", "secs": 240},
+            {"app": "notebook", "name": "Notebook Launcher", "state": "fail", "version": "1.1.6", "text": "這台電腦上的測試沒過", "next": "給 Claude 看"},
+            {"app": "yeephub", "name": "Yeep Hub", "state": "stop", "version": "1.1.0", "text": "沒有收"}], 300)
+        said = "\n".join(self.gui._all_text(dlg.top))
+        self.assertIn((hub.store.get_cache("magictool", "published")[0]["notes"])[0][:8], said)    # 收好的寫這一版多了什麼
+        self.assertIn("✓ 已發佈　4 分鐘", said)
+        self.assertIn("後面的就先停下來", said)
+        dlg.close()
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
 class SideTest(_WallCase):
     """右邊那一塊：要你處理的事，最要緊的在最上面。"""
 

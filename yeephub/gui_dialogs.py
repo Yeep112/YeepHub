@@ -869,7 +869,8 @@ class RollbackDialog(_Dialog):
 
     def pick(self, steps, ask=None):
         self.close()
-        return self.win.start_rollback(self.card, steps=steps, ask=ask)
+        card = self.win.cards.get(self.card.app["id"], self.card)              # 開著的時候換了排法：卡片是新的
+        return self.win.start_rollback(card, steps=steps, ask=ask)
 
 
 class ReceiveBatchDialog(_Dialog):
@@ -1086,29 +1087,29 @@ class BatchSummaryDialog(_Dialog):
         self.results = results
         done = [r for r in results if r["state"] == "ok"]
         bad = [r for r in results if r["state"] == "fail"]
-        self.hero(len(done), "個發佈了" + (f"，{len(bad)} 個沒發佈" if bad else ""), tone="good" if done and not bad else "text")
+        self.hero(len(done), "個都收好了" if done and len(done) == len(results) else "個發佈了" + (f"，{len(bad)} 個沒發佈" if bad else ""),
+                  tone="good" if done and not bad else "text")
         self.sub.configure(text=(f"一共花了 {estimate.fmt_seconds(total_secs)}。" if total_secs else "")
-                           + ("沒發佈的原因和下一步也寫在那張卡片上。" if bad else ""))
+                           + ("有一個沒發佈，後面的就先停下來，修好再一起收。" if bad and any(r["state"] == "stop" for r in results) else ""))
         for i, r in enumerate(results):
             mark, tone = self.MARK.get(r["state"], (r["state"], "muted"))
             fr = self.row_frame(i, t["surface2"])
-            Para(fr, text=mark, font=f.bold, fg=t[tone], bg=fr.cget("bg"), width=9, anchor="w").grid(
-                row=0, column=0, rowspan=2, sticky="nw")
+            if r["app"] in win.cards:
+                self.app_icon(fr, win.cards[r["app"]].app, size=36)
             title = r["name"] + (f"　v{r['version']}" if r.get("version") else "")
-            if r.get("secs") and r["state"] == "ok":
-                title += f"　（{estimate.fmt_seconds(r['secs'])}）"
-            Para(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(
-                row=0, column=1, sticky="w")
-            detail = "" if r["state"] == "ok" else (r.get("text") or "")
-            if r.get("next"):
-                detail += f"\n下一步：{r['next']}"
+            Para(fr, text=title, font=f.bold, fg=t["text"], bg=fr.cget("bg"), anchor="w").grid(row=0, column=1, sticky="w")
+            if r["state"] == "ok":                          # 收好的寫這一版多了什麼（v0.75.0；以前只有花多久）
+                pub, _ts = win.hub.store.get_cache(r["app"], "published")
+                detail = ((pub or {}).get("notes") or [""])[0]
+                mark += f"　{estimate.fmt_seconds(r['secs'])}" if r.get("secs") else ""
+            else:
+                detail = (r.get("text") or "") + (f"\n下一步：{r['next']}" if r.get("next") else "")
             if detail:
-                btn_room = 110 if r["state"] == "fail" else 0        # 右邊有「看紀錄」按鈕
-                Para(fr, text=detail, font=f.small, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left",
-                         wraplength=int((420 - btn_room) * win.ui_scale())).grid(row=1, column=1, sticky="w")
+                Para(fr, text=detail, font=f.small, fg=t["sub"], bg=fr.cget("bg"), anchor="w", justify="left", wraplength=360).grid(row=1, column=1, sticky="w")
+            Para(fr, text=mark, font=f.bold, fg=t[tone], bg=fr.cget("bg"), anchor="e").grid(row=0, column=2, sticky="ne", padx=(8, 0))
             if r["state"] == "fail" and r["app"] in win.cards:
                 Btn(fr, win, "看紀錄", command=lambda a=r["app"]: win.cards[a].on_receive_log()).grid(
-                    row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
+                    row=1, column=2, sticky="e", padx=(8, 0), pady=(4, 0))
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="primary"))
 
 

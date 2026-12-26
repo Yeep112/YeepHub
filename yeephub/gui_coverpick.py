@@ -184,4 +184,4 @@ class CoverDialog(_Dialog):
     def own(self):
         """自己的圖片（GIF 滑過去會動）：沿用卡片本來就有的「換卡片圖片」。"""
         self.close()
-        self.card.on_choose_picture()
+        self.win.cards.get(self.aid, self.card).on_choose_picture()             # 開著的時候換了排法：卡片是新的

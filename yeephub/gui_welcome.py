@@ -24,7 +24,7 @@ class _Pick(tk.Frame):
     def __init__(self, master, dlg, card):
         win, t, f = dlg.win, dlg.t, dlg.f
         super().__init__(master, bg=t["surface"])
-        self.dlg, self.card, self.state, self.btn, self.drawn = dlg, card, None, None, False
+        self.dlg, self.aid, self.state, self.drawn = dlg, card.app["id"], None, False
         w = px(win, self.W)
         self.art = CoverArt(self, win, t["surface"])
         self.art.configure(width=w, height=px(win, self.H))
@@ -40,15 +40,23 @@ class _Pick(tk.Frame):
         self.foot.grid(row=3, column=0, sticky="w", pady=(px(win, 6), px(win, 4)))
         self.sync()
 
+    @property
+    def card(self):
+        """每次都問現在的那張：這個視窗開著時換了排法，卡片整張是新的（v0.75.0；以前按「開啟」會按到拆掉的那張）。"""
+        return self.dlg.win.cards.get(self.aid)
+
     def draw(self):
+        if self.card is None:
+            return
         win = self.dlg.win
         self.drawn = True
         self.art.show(self.card.app, px(win, self.W), px(win, self.H), radius=px(win, 14))
 
     def sync(self):
         """照卡片現在的樣子換下面那一行；一樣的不動。回傳還在不在忙。"""
-        card, dlg, win, t, f = self.card, self.dlg, self.dlg.win, self.dlg.t, self.dlg.f
-        aid = card.app["id"]
+        card, aid, dlg, win, t, f = self.card, self.aid, self.dlg, self.dlg.win, self.dlg.t, self.dlg.f
+        if card is None:
+            return False
         busy = bool(card.busy and not card.opening)
         v = card.v or {}
         state = "busy" if busy else "web" if v.get("website_only") else "done" if v.get("is_installed") else \
@@ -65,9 +73,9 @@ class _Pick(tk.Frame):
                 ok.wrap = False
                 ok.grid(row=0, column=0, padx=(0, px(win, 6)))
                 if not win.why_closed(card):
-                    Btn(self.foot, win, "開啟", kind="ghost", command=card.on_open).grid(row=0, column=1)
+                    Btn(self.foot, win, "開啟", kind="ghost", command=lambda: self.card.on_open()).grid(row=0, column=1)
             else:
-                b = dlg.install_btns[aid] = Btn(self.foot, win, "安裝", kind="soft", command=lambda: dlg.install(card))
+                b = dlg.install_btns[aid] = Btn(self.foot, win, "安裝", kind="soft", command=lambda: dlg.install(self.card))
                 b.min_w = f.bold.measure("安裝中 100%") + 2 * b._pad[0]          # 變成進度時寬度不變，旁邊的不會跳
                 b.configure(text="")
                 b.configure(text="安裝中" if busy else "再試一次" if state == "fail" else "安裝")
@@ -239,7 +247,7 @@ class WelcomeDialog(_Dialog):
 
     def install(self, card):
         for tile in self.tiles:
-            if tile.card is card:
+            if tile.aid == card.app["id"]:
                 tile.tried, tile.state = True, None
         card.said = ("", False)
         card.on_install_default()
@@ -251,7 +259,7 @@ class WelcomeDialog(_Dialog):
             if not self.top.winfo_exists():
                 return
             have = {c.app["id"] for c, _i in self.apps()}
-            if have != {x.card.app["id"] for x in self.tiles} and (self.show_all or not self.win.hub.ui_get("use_for")):
+            if have != {x.aid for x in self.tiles} and (self.show_all or not self.win.hub.ui_get("use_for")):
                 self.fill()                                    # 清單變了（加了、拿掉軟體）
                 return
             for tile in self.tiles:
