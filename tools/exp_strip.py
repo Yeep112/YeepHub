@@ -49,7 +49,7 @@ def shoot(tag, change):
         if not keep or near(raw, keep[-1][1]) < 0.985:
             keep.append((t, raw))
     print(tag, [round(1000 * (t - t0)) for t, _r in keep])
-    for i, (t, raw) in enumerate(keep[:9]):
+    for i, (t, raw) in enumerate(keep[:10]):
         im = Image.frombuffer("RGB", (film.W, film.H), raw, "raw", "BGRX", 0, 1)
         out = io.BytesIO()
         im.save(out, "PNG")
@@ -62,12 +62,16 @@ def shoot(tag, change):
     sys.stdout.flush()
 
 
-for tag, on in (("before", False), ("after", real)):
-    stillpaint._api = on
+import contextlib
+swap = gui.HubWindow._swap
+for tag, on in (("before", False), ("after", True)):          # before：只有捲動區先不畫（v0.62.0～v0.87.0 的做法）
+    gui.HubWindow._swap = swap if on else (lambda self: contextlib.nullcontext())
     win.set_theme("light"); win.set_view_mode("wall"); rest(1.5)
     shoot(tag + "-dark", lambda: win.set_theme("dark"))
     win.set_theme("light"); rest(1.5)
     shoot(tag + "-cards", lambda: win.set_view_mode("normal"))
+    win.set_view_mode("wall"); rest(1.5)
+    shoot(tag + "-fridge", lambda: win.set_view_mode("fridge"))
 win.close()
 root.destroy()
 demo.cleanup(folder)
