@@ -69,6 +69,7 @@ __all__ = [
     "app_image",
     "parse_geometry",
     "fit_geometry",
+    "fit_window",
     "Tip",
     "Switch",
     "Btn",
@@ -700,6 +701,17 @@ def fit_geometry(geo, screen_w, screen_h, min_w=380, min_h=260):
     w, h = max(min_w, min(w, screen_w)), max(min_h, min(h, screen_h - 40))
     x, y = max(0, min(x, screen_w - w)), max(0, min(y, screen_h - h - 40))
     return f"{w}x{h}+{x}+{y}"
+
+
+def fit_window(geo, screen, min_w=560, min_h=420):
+    """主視窗上次的大小和位置放回現在的螢幕（v0.73.0）。screen＝全部螢幕合起來的 (x, y, 寬, 高)：在第二個螢幕上的留在那裡；
+    那個螢幕拔掉了、換了小的螢幕，就縮小、拉回看得到的地方。看不懂 → None。"""
+    g = parse_geometry(geo)
+    if not g or g[0] < 200 or g[1] < 200:
+        return None
+    (w, h, x, y), (sx, sy, sw, sh) = g, screen
+    w, h = max(min_w, min(w, sw)), max(min_h, min(h, sh - 40))
+    return f"{w}x{h}+{max(sx, min(x, sx + sw - w))}+{max(sy, min(y, sy + sh - h - 40))}"
 
 
 class Tip:
@@ -1524,7 +1536,8 @@ class Flow(tk.Frame):
             self._last_w = e.width
             self.reflow()
 
-    def reflow(self):
+    def reflow(self, guess=0):
+        """guess：還沒排版、量不到寬度時用的。"""
         self._forget_job()                 # 現在就排：排隊等著的那次不用了（v0.70.0；以前視窗關掉以後它還會跑，印一行錯誤）
         try:
             if not self.winfo_exists():
@@ -1533,7 +1546,7 @@ class Flow(tk.Frame):
             return
         width = self.winfo_width()
         if width <= 1:
-            width = max(1, self.master.winfo_width() - 2 * PAD)
+            width = max(1, guess, self.master.winfo_width() - 2 * PAD)
         x = y = row_h = 0
         tall = max([w.winfo_reqheight() for w in self.items if w.winfo_exists()] or [0]) if self.middle else 0
         for w in self.items:

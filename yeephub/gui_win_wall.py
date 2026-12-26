@@ -69,15 +69,16 @@ class WallMixin:
 
     def _guess_wall(self):
         """視窗還沒排版時封面牆會有多大：用視窗要開的大小算，第一次就畫對，不用先畫一次暫時的。"""
-        g = parse_geometry(self.root.geometry()) or (0, 0)
-        w = self.root.winfo_width() if self.root.winfo_width() > 1 else g[0]
-        h = self.root.winfo_height() if self.root.winfo_height() > 1 else g[1]
-        w, h = (w, h) if w > 1 and h > 1 else (1100, 760)
+        w, h = self.win_size()
         pad = px(self, self.WALL_PAD)
         used = pad - px(self, 5) + px(self, Wall.GUTTER)
         if self.side_mode == "beside":
             used += px(self, Side.WIDTH) + pad
-        return w - used, h - int(float(self.header.cget("height"))) - px(self, 15)
+        top = int(float(self.header.cget("height"))) + px(self, 15)
+        if self._filters_drawn and self._filters_drawn[0]:             # 軟體很多時上面那一排分類：先照這個寬度排，才知道多高
+            self.filters.reflow(w - used - px(self, 5))
+            top += int(self.filters.cget("height")) + px(self, 10)
+        return w - used, h - top
 
     def _layout_wall(self, first_screen=False):
         """封面、右邊那一塊、篩選都照現在的資料排一次。一樣的不會重畫。"""
@@ -386,16 +387,10 @@ class WallMixin:
 
     def _tall(self):
         """視窗夠不夠高：很矮的時候分類那一排先不畫，位置留給封面（正在篩選時照樣畫，才取消得掉）。"""
-        h = self.root.winfo_height()
-        if h <= 1:                                          # 視窗還沒畫出來：用要開的大小
-            h = (parse_geometry(self.root.geometry()) or (0, 0))[1]
-        return h <= 1 or h >= px(self, 560)
+        return self.win_size()[1] >= px(self, 560)
 
     def _place_side(self):
-        w = self.root.winfo_width()
-        if w <= 1:
-            w = (parse_geometry(self.root.geometry()) or (0,))[0]
-            w = w if w > 1 else 1100
+        w = self.win_size()[0]
         beside = w >= px(self, Side.WIDTH + 2 * self.WALL_PAD + 470)
         want = self.side_wanted()
         mode = "off" if not want else "beside" if beside else "over" if self.side_open else "off"
@@ -728,13 +723,17 @@ class WallMixin:
         return self.kb_select(best[1]) if best else self.kb_aid
 
     # ---- 標題列 ----
+    def _search_h(self):
+        """搜尋框多高。剛建好時框還沒算出自己多高（說自己是 1）：用裡面那個輸入框算，標題列、封面第一次就排對，不用重畫一次（v0.73.0）。"""
+        info = self.search_entry.grid_info()
+        return max(self.search_box.winfo_reqheight(), self.search_entry.winfo_reqheight() + 2 * int(info.get("ipady", 0)) + 2 * int(info.get("pady", 0)))
+
     def _draw_header_wall(self):
         """一排：名字、搜尋、幾顆按鈕；放不下時搜尋換到第二排。"""
         c, t = self.header, self.t
         w = c.winfo_width()
         if w <= 1:                                          # 視窗還沒排版：用要開的大小
-            w = self.root.winfo_width() if self.root.winfo_width() > 1 else (parse_geometry(self.root.geometry()) or (1100,))[0]
-            w = w if w > 1 else 1100
+            w = self.win_size()[0]
         w = max(w, 300)
         self._hdr_w = w
         c.delete("all")
@@ -764,7 +763,7 @@ class WallMixin:
                 btns.remove(b)
                 need = left + px(self, 16) + wide() + pad
         one = w - need >= px(self, 200)
-        sh = self.search_box.winfo_reqheight()
+        sh = self._search_h()
         bh = max([b.winfo_reqheight() for b in btns] or [1])
         row = max(sh if one else 0, bh, self.f.h1.metrics("linespace"))
         y = px(self, 16)
@@ -881,7 +880,7 @@ class WallMixin:
         box.bind("<Configure>", lambda e: fit(e.width))
         lbl.bind("<Enter>", lambda e: str(lbl.cget("text")) != st["text"] and self.show_tip(lbl, st["text"]))
         lbl.bind("<Leave>", lambda e: self.hide_tip(lbl))
-        fit((self.root.winfo_width() if self.root.winfo_width() > 1 else 1100) - 2 * px(self, self.WALL_PAD))
+        fit(self.win_size()[0] - 2 * px(self, self.WALL_PAD))
         n.grid(row=1, column=0, sticky="ew", padx=px(self, self.WALL_PAD), pady=(0, px(self, 12)))
 
     def tell_new_home(self):

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import collections
+import math
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -64,6 +65,7 @@ class Wall(tk.Frame):
         self._size = self._planned = None
         self._job = self._fill = self._work = self._sweep_job = None
         self._images = collections.OrderedDict()
+        self._labels = collections.OrderedDict()   # 名字多大、幾行：量過的留著，換回剛剛的大小不用重算（v0.73.0；放大再還原快一倍）
         self._fonts = {}
         c = self.canvas
         c.bind("<Configure>", self._on_size)
@@ -95,10 +97,7 @@ class Wall(tk.Frame):
             if len(got) <= lines:
                 return f, got
         f = self.font(small)
-        got = paint.break_text(f.measure, text, room).split("\n")
-        if len(got) > lines:
-            got = got[:lines - 1] + [looks.clip_text(f, "".join(got[lines - 1:]), room)]
-        return f, got
+        return f, looks.clip_lines(f, text, room, lines)
 
     # ---- 排 ----
     def show(self, aids, look, uniform=False):
@@ -133,6 +132,7 @@ class Wall(tk.Frame):
         if region != self._planned:
             self._planned = region
             self.canvas.configure(scrollregion=region)
+        now = []
         for i, (aid, (x, y, tw, th)) in enumerate(zip(self.order, rects)):
             tile = self.tiles.get(aid)
             if tile is None:
@@ -142,11 +142,25 @@ class Wall(tk.Frame):
             if place != (tile.x, tile.y, tile.w, tile.h, tile.big):
                 tile.x, tile.y, tile.w, tile.h, tile.big = place
                 tile.sig = None
-            self._draw(tile)
+            now.append(tile)
+        self._coarse, end = self._how_coarse(now), time.monotonic() + self.DRAW_S
+        for tile in now:
+            self._draw(tile, late=time.monotonic() > end)
+        self._coarse = 1
         if self.picked and self.picked not in self.tiles:
             self.picked = None
         self._outline()
         self._set_hover(self.hover if self.hover in self.tiles else None, force=True)
+
+    def _how_coarse(self, tiles):
+        """這一次要新畫的加起來太大（放大到整個螢幕、2K、4K）：每一張都先畫粗幾倍的，馬上看得到、不卡住，等一下再一張一張換成清楚的（v0.73.0）。"""
+        area = 0
+        for t in tiles:
+            look = self.looks[t.aid]
+            if t.sig is None and look["picture"] is None and self._on_screen(t):
+                t.label = self._label_of(t, look)["h"]
+                area += 0 if self._key(t, look) in self._images else t.w * t.h
+        return max(1, min(5, math.ceil(math.sqrt(area / self.AT_ONCE))))
 
     def _on_size(self, _e=None):
         if self.win.defer("wall", self._on_size):            # 拖曳改大小中：停下來再排
@@ -172,8 +186,8 @@ class Wall(tk.Frame):
         top = self.canvas.canvasy(0)
         return tile.y < top + h * 1.4 and tile.y + tile.h > top - h * 0.4
 
-    def _draw(self, tile, now=False):
-        """要捲才看得到的先畫底色和名字，圖等一下再補（打開時不用等 40 張都畫好）。"""
+    def _draw(self, tile, now=False, late=False):
+        """要捲才看得到的先畫底色和名字，圖等一下再補（打開時不用等 40 張都畫好）。late：這次排版已經花太久，沒畫過的也先這樣。"""
         look = self.looks[tile.aid]
         ready = now or tile.drawn and tile.sig is not None or self._on_screen(tile)
         sig = (tile.w, tile.h, tile.big, tile.x, tile.y, look["sig"])
@@ -185,9 +199,11 @@ class Wall(tk.Frame):
         cover, tone = look["cover"], look["tone"]
         tile.strip = tone(cover.strip)
         ink = tile.ink = wall_ink(tile.strip)
-        lab = self._label(tile, look, ink)
+        lab = self._label_of(tile, look)
         x, y, w, h = tile.x, tile.y, tile.w, tile.h
         tile.label = lab["h"]
+        if late and ready and look["picture"] is None and self._key(tile, look) not in self._images:
+            tile.drawn = ready = False
         tile.art = h - lab["h"]
         tile.rough, old = False, tile.img                             # old：換好新的才放掉舊的
         if ready:
@@ -266,7 +282,18 @@ class Wall(tk.Frame):
         c.create_image(x, y, image=win.paint.glass(w, h, h // 2, "#ffffff", 0.80 if tone == "quiet" else 0.97), anchor="nw", tags=(tile.tag,))
         c.create_text(x + w // 2, y + h // 2, text=text, font=f, fill=fg, tags=(tile.tag,))
 
-    def _label(self, tile, look, _ink):
+    def _label_of(self, tile, look):
+        key = (look["name"], look["desc"] if tile.big else "", look["action"] if tile.big else "", bool(look["icon"]), tile.big, tile.w, tile.h)
+        lab = self._labels.get(key)
+        if lab is None:
+            lab = self._labels[key] = self._label(tile, look)
+            if len(self._labels) > 200:
+                self._labels.popitem(last=False)
+        else:
+            self._labels.move_to_end(key)
+        return lab
+
+    def _label(self, tile, look):
         """名字多大、幾行，放名字的那一條多高。"""
         k, w, h = self.win.ui_scale(), tile.w, tile.h
         out = {"desc": [], "small": None, "small_line": 0, "button": None}
@@ -284,9 +311,7 @@ class Wall(tk.Frame):
                 room = w - 2 * pad
                 font, name = self._fit(look["name"], room, big, 20 * k, 2)
             small = out["small"] = self.font(max(13 * k, min(17 * k, w * 0.026)), False)
-            desc = paint.break_text(small.measure, look["desc"], room).split("\n") if look["desc"] else []
-            if len(desc) > 2:
-                desc = [desc[0], looks.clip_text(small, "".join(desc[1:]), room)]
+            desc = looks.clip_lines(small, look["desc"], room, 2, even=True) if look["desc"] else []
             out["small_line"] = small.metrics("linespace")
             line = font.metrics("linespace")
             inner = line * len(name) + out["small_line"] * len(desc)
@@ -308,6 +333,9 @@ class Wall(tk.Frame):
         return out
 
     MAX_KEEP = 9_000_000                 # 留著的圖最多幾個像素（正在用的另外算，Tile.img 自己留著）
+    AT_ONCE = 700_000                    # 一次排版最多當場畫幾個像素（1100×760 的視窗全部畫清楚的剛好）；超過就先畫粗的
+    DRAW_S = 0.1                         # 一次排版最多花幾秒畫圖，剩下的先有底色和名字，馬上再補（舊電腦）
+    _coarse = 1
     ROUGH = 320_000                      # 比這個大的（2K、4K 螢幕）先畫低解析度的，馬上看得到，等一下再換清楚的
 
     @staticmethod
@@ -325,7 +353,7 @@ class Wall(tk.Frame):
             self._images.move_to_end(key)
             return hit + (False,)
         w, h, r, page = tile.w, tile.h, px(self.win, RADIUS), self.t["wall"]
-        n = 1 if w * h <= self.ROUGH else 2 if w * h <= self.ROUGH * 4 else 3
+        n = max(self._coarse if w * h > 30_000 else 1, 1 if w * h <= self.ROUGH else 2 if w * h <= self.ROUGH * 4 else 3)
         if look["picture"] is not None:
             hit = self._photo(look["picture"], w, h, tile.label, r, page, look), []
         elif n > 1:
@@ -761,10 +789,7 @@ class Side(RoundFrame):
     def _short(self, text, lines):
         """最多幾行，太長的截短（完整的在那個軟體的卡片裡）。"""
         f, room = self.f.small if lines < 3 else self.f.body, self.text_width()
-        got = paint.break_text(_measure(f), text, room).split("\n")
-        if len(got) > lines:
-            got = got[:lines - 1] + [looks.clip_text(f, "".join(got[lines - 1:]), room)]
-        return "\n".join(got)
+        return "\n".join(looks.clip_lines(f, text, room, lines))
 
     def _row(self, i, r):
         kind = r["kind"]
@@ -873,10 +898,6 @@ class Side(RoundFrame):
                     if b.key == key:
                         return b
         return None
-
-
-def _measure(font):
-    return font.measure
 
 
 def today(now=None):

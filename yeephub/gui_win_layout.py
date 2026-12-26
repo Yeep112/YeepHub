@@ -95,10 +95,7 @@ class LayoutMixin:
         kind = "list" if self.list_mode else "compact" if self.compact else "cards"
         cols = max(1, self.columns())
         need = sum((0 if flat else 48) + (0 if gid in closed else -(-n // cols) * self.ROW_FIT[kind]) for gid, n in count.items())
-        h = self.root.winfo_height()
-        if h <= 1:                       # 視窗還沒出現：用要開的大小
-            h = (parse_geometry(self.root.geometry()) or (0, 760))[1]
-            h = h if h > 1 else 760
+        h = self.win_size()[1]
         try:
             head = int(float(self.header.cget("height")))
         except (AttributeError, tk.TclError, ValueError):

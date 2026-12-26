@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
 from .gui_base import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
+from .gui_welcome import *  # noqa: F401,F403
 from .gui_cards import *  # noqa: F401,F403
 
 __all__ = ["MenuMixin"]
@@ -234,11 +235,11 @@ class MenuMixin:
             return False
         return not any((c.v or {}).get("is_installed") for c in self.cards.values() if c.app.get("role") != "hub")
 
-    def open_welcome(self):
+    def open_welcome(self, folds=None):
         if getattr(self, "welcome_dlg", None) is not None:
             self.welcome_dlg.top.lift()
             return self.welcome_dlg
-        self.welcome_dlg = WelcomeDialog(self)
+        self.welcome_dlg = WelcomeDialog(self, folds)
         return self.welcome_dlg
 
     def maybe_welcome(self):

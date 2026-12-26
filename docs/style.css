@@ -11,6 +11,9 @@ a { color: var(--accent); }
 h1 { margin: 0; font-size: 1.6rem; line-height: 1.25; }
 h2 { margin: 0; font-size: 1.25rem; line-height: 1.35; }
 h3 { margin: 0; font-size: 1rem; }
+h1, h2, h3, small, .who p, .intro p, .lead { text-wrap: balance; }      /* 短的幾行差不多長，最後一行不會只剩兩個字；不認得的瀏覽器照舊 */
+p, li, dd { text-wrap: pretty; }
+.name small, .who p { word-break: keep-all; }
 .muted { color: var(--muted); margin: 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
@@ -135,7 +138,7 @@ footer p { margin: 0 0 8px; }
   .intro { gap: 20px; padding: 24px 22px; }
   .name { padding: 10px 12px 11px; }
   .name b { font-size: 1.02rem; }                     /* 390 寬：最長的 LowTempAnalysis 一行放得下 */
-  .name small { font-size: .84rem; -webkit-line-clamp: 3; }
+  .name small { font-size: .84rem; -webkit-line-clamp: 3; word-break: normal; text-wrap: pretty; }      /* 很窄：排滿，三行才寫得完 */
   .more .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 200px; }
   .more .cover:nth-child(3) { display: none; }
   .how, .cols { grid-template-columns: minmax(0, 1fr); }

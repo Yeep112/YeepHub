@@ -242,6 +242,55 @@ class ResizeTest(_Win):
         self.settle()
         self.assertEqual(quick, self.look(self.win.dock))
 
+    def test_dragging_the_edge_ends_with_everything_done(self):
+        """v0.73.0 修：拖曳改大小時記下來的工作裡，有的名字不是字串（一張卡片一個），停下來時整批失敗、後面的都沒做。"""
+        done = []
+        win = self.win
+        win.resizing = True
+        for key in ("width", ("fit", 1), "header", ("fit", 2)):
+            self.assertTrue(win.defer(key, lambda k=key: done.append(k)))
+        with mock.patch.object(win, "_apply_width", lambda: done.append("width!")):
+            win.settle()
+        self.assertEqual(done, ["width!", ("fit", 1), "header", ("fit", 2)])               # 寬度先，其他照順序，一個都沒少
+        self.assertFalse(win.resizing or win._deferred)
+
+    def test_work_left_by_something_that_is_gone_is_skipped(self):
+        """換首頁、換顏色會整個畫面重做：舊畫面排著的工作不要再跑（以前會寫一筆錯誤）。"""
+        win, bad = self.win, []
+        self.root.report_callback_exception = lambda *a: bad.append(a[1])
+
+        class Old(tk.Frame):
+            def tick(self):
+                bad.append(self.winfo_width())
+        old, new = Old(self.root), Old(self.root)
+        win._later(1, old.tick)
+        win._later(1, new.tick)
+        old.destroy()
+        self.assertTrue(until(self.root, lambda: bad))
+        self.settle()
+        self.assertEqual(bad, [1])                                                       # 只有還在的那個跑了
+        for mode in ("wall", "fridge", "wall", "normal"):
+            win.set_view_mode(mode)
+            win.refresh_cards()
+        self.settle()
+        self.assertEqual(bad, [1])
+        new.destroy()
+
+    def test_every_small_window_is_closed_before_the_screen_is_rebuilt(self):
+        """小視窗跟著主畫面一起被拆掉：先好好關掉（取消排著的工作、下次按得開）。新的小視窗要列進 DIALOGS。"""
+        import re
+        from pathlib import Path
+        src = "".join(p.read_text(encoding="utf-8") for p in (Path(__file__).resolve().parent.parent / "yeephub").glob("gui*.py"))
+        names = set(re.findall(r'attr="(\w+)"', src))
+        self.assertTrue({"ai_dlg", "cover_dlg"} <= names)
+        self.assertEqual(names - set(self.win.DIALOGS), set())
+        self.win.on_ai()
+        self.win.set_theme("dark" if self.win.theme != "dark" else "light")
+        self.assertIsNone(self.win.ai_dlg)
+        self.win.on_ai()
+        self.assertTrue(self.win.ai_dlg.top.winfo_exists())
+        self.win.ai_dlg.close()
+
     def test_narrow_and_pinned_still_right(self):
         self.win.pin("magpie")
         self.settle()

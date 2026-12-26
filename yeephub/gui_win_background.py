@@ -31,6 +31,7 @@ class BackgroundMixin:
             if self.minibar is not None:
                 self.close_minibar()
             self.root.deiconify()
+            self.zoom_like_last_time()                     # 開機時藏在背景：第一次叫出來才放到最大（v0.73.0）
             self.root.lift()
             self.root.attributes("-topmost", True)
             self._later(300, lambda: self.root.attributes("-topmost", False))
@@ -82,6 +83,7 @@ class BackgroundMixin:
         try:
             if self.palette is not None:
                 self.palette.close()
+            self.remember_window()
             if mode in ("hide", "tray"):
                 self.root.withdraw()
             else:

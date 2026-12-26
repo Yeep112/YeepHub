@@ -395,7 +395,11 @@ class Painter:
 # ---- 中文換行 ----
 _NO_START = set("，。、；：？！）」』】》〉…・·,.!?:;)]}%～”’")
 _NO_END = set("（「『【《〈([{“‘")
-_WORD = re.compile(r"[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]+|\s+|.", re.S)
+# 不拆成兩行的詞（v0.73.0）：以前會變成「照片和影」換行「片存到手機」。只列畫面上常出現的，沒列到的照舊一個字一段。
+_KEEP = ("實驗室 記事本 工作列 標題列 資料夾 捷徑 影片 照片 圖片 手機 電腦 軟體 網站 網路 網址 數據 資料 檔案 結果 樣品 實驗 量測 分析 數值 紀錄 日誌 待辦 "
+         "筆記 記帳 帳本 預算 月曆 封面 首頁 畫面 視窗 按鈕 卡片 設定 選單 版本 更新 安裝 下載 打開 開啟 關掉 還原 備份 檢查 通知 自動 背景 雲端 測試 發佈 "
+         "自己 什麼 怎麼 這裡 那裡 這個 那個 可以 不用 不會 已經 還是 以後 以前 現在 時候 時間 問題 說明 按鍵 滑鼠 鍵盤 螢幕 顏色 樣子 快速 直接 一起 一次 分鐘 小時").split()
+_WORD = re.compile("|".join(_KEEP) + r"|[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]+|\s+|.", re.S)
 
 
 def _pieces(line):
@@ -439,7 +443,7 @@ def _glue(parts):
             elif p[-1:] == "約" and here[:1].isdigit() or p[-1:] in "～~–" and p[-2:-1].isdigit() and here[:1].isdigit():
                 p += here
                 i += 1
-            elif p[-1:].isdigit() and here == " " and (_UNIT.match(after) or after == "小"):
+            elif p[-1:].isdigit() and here == " " and (_UNIT.match(after) or after[:1] == "小"):
                 p += here + after
                 i += 2
             elif p[-1:] in _TWO and p[-3:-2].isdigit() and here[:1] == _TWO[p[-1:]]:
@@ -504,3 +508,42 @@ def break_text(measure, text, width):
             rows[-1] = _finish(rows[-1])
         done += ["".join(r).rstrip(" ") for r in rows + ([cur] if cur else [])]
     return "\n".join(done)
+
+
+_STOP = {"，": 0.3, "。": 0.3, "；": 0.3, "：": 0.3, "！": 0.3, "？": 0.3, "、": 0.15}        # 斷在後面有多好
+
+
+def balance(measure, text, width):
+    """短的說明剛好要兩行時，斷在標點後面、兩行差不多長（v0.73.0）：以前第二行常常只剩「手上」兩個字。其他（一行、三行以上）和 break_text 一樣。"""
+    got = break_text(measure, text, width)
+    if got.count("\n") != 1 or "\n" in str(text):
+        return got
+    pieces = _pieces(str(text))
+    wide = [measure(p) for p in pieces]
+    best, left = None, 0
+    for i in range(1, len(pieces)):
+        left += wide[i - 1]
+        right = sum(wide[i:]) - (wide[i] if pieces[i].isspace() else 0)
+        if left > width or right > width or pieces[i] == _DOT:
+            continue
+        score = abs(left - right) - width * _STOP.get(pieces[i - 1][-1], 0) + (width * 0.04 if right > left else 0)
+        if best is None or score < best[0]:
+            best = score, i
+    if best is None:
+        return got
+    rows = ["".join(_finish(pieces[:best[1]])), "".join(pieces[best[1]:]).strip()]
+    return "\n".join(rows) if all(rows) and max(measure(r) for r in rows) <= width else got
+
+
+def _join(rows):
+    """斷開的幾行接回去：英文單字中間補回空白。"""
+    out = ""
+    for r in rows:
+        out += (" " if out and r and out[-1].isascii() and r[0].isascii() and out[-1] not in "/\\_-" else "") + r
+    return out
+
+
+def clip_lines(measure, clip, text, width, lines, even=False):
+    """最多 lines 行（一行一行的 list），放不下的截掉加「…」。clip(字, 寬)＝截短；even：兩行的用 balance。"""
+    got = (balance if even else break_text)(measure, text, width).split("\n")
+    return got if len(got) <= lines else got[:lines - 1] + [clip(_join(got[lines - 1:]), width)]

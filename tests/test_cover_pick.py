@@ -93,6 +93,7 @@ class CoverDialogTest(unittest.TestCase):
         w = self.win
         w.show_detail("magictool")
         self.pump()
+        self.assertTrue(until(self.root, lambda: w.wall._todo() is None))
         before = {a: t.img for a, t in w.wall.tiles.items()}
         art = w.cards["magictool"].art.photo
         dlg = self.menu("magictool")["換封面…"]()

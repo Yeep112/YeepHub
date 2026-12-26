@@ -13,6 +13,10 @@
     });
   }
 
+  // 一句話換行時不把「影片」「手機」拆成兩行：CSS 用 keep-all（只在標點換行），詞的後面再放一個可以換行的地方
+  var WORDS = /(影片|照片|手機|電腦|軟體|數據|資料|檔案|結果|樣品|實驗|數值|筆記本|帳本|日記|程式|同一頁|自己)(?=[\u4e00-\u9fff])/g;
+  function phrase(s) { return esc(s).replace(WORDS, "$1<wbr>"); }
+
   // 只允許 https 連結（清單和 GitHub 回來的網址都過這一關）
   function safeUrl(u) {
     return /^https:\/\/[^\s"'<>]+$/.test(String(u || "")) ? String(u) : "";
@@ -246,7 +250,7 @@
     var c = coverOf(app, opts.covers), badge = badgeOf(app, info, opts.now), w = opts.span || [1, 1, 1];
     return '<a class="tile cover" id="app-' + esc(app.id) + '" href="#app/' + esc(app.id) + '" style="' + coverStyle(app, c) + ";--c4:" + w[0] + ";--c3:" + w[1] + ";--c2:" + w[2] + '">' +
       coverArt(app, c) + (badge ? '<span class="flag">' + badge + "</span>" : "") +
-      '<span class="name"><b>' + esc(app.name) + "</b>" + (app.unofficial ? "<i>非官方</i>" : "") + "<small>" + esc(app.plain || app.tagline || "") + "</small></span></a>";
+      '<span class="name"><b>' + esc(app.name) + "</b>" + (app.unofficial ? "<i>非官方</i>" : "") + "<small>" + phrase(app.plain || app.tagline || "") + "</small></span></a>";
   }
 
   // 一個軟體的完整介紹：上面是封面橫幅（名字、下載），下面左邊看它長什麼樣子、這版改了什麼，右邊適不適合、怎麼裝
@@ -262,7 +266,7 @@
       buttons.push({ label: "前往 Tallomi 網站", url: app.published.website });
     h.push('<article class="page" id="app-' + esc(app.id) + '" style="' + coverStyle(app, c) + '"><div class="banner">' + coverArt(app, c));
     h.push('<div class="bar"><div class="who"><h1>' + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") +
-      (isNewApp(app, opts.now) ? '<span class="badge">新加入</span>' : "") + "</h1><p>" + esc(app.plain || app.tagline || "") + "</p></div>");
+      (isNewApp(app, opts.now) ? '<span class="badge">新加入</span>' : "") + "</h1><p>" + phrase(app.plain || app.tagline || "") + "</p></div>");
     if (buttons.length) {
       h.push('<div class="buttons">');
       buttons.forEach(function (b, i) {
@@ -682,7 +686,7 @@
     });
   }
 
-  var api = { esc: esc, safeUrl: safeUrl, assetUrl: assetUrl, groupsOf: groupsOf, renderAll: renderAll, matches: matches, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
+  var api = { esc: esc, phrase: phrase, safeUrl: safeUrl, assetUrl: assetUrl, groupsOf: groupsOf, renderAll: renderAll, matches: matches, newer: newer, parseVersion: parseVersion, cleanNotes: cleanNotes,
               normalizeReleaseJson: normalizeReleaseJson, normalizeReleases: normalizeReleases,
               normalizeTallomi: normalizeTallomi, sources: sources, renderCard: renderCard, statusText: statusText,
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,

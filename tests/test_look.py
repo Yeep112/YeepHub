@@ -6,7 +6,7 @@ import tkinter as tk
 import unittest
 from unittest import mock
 
-from yeephub import paint
+from yeephub import looks, paint
 from yeephub.gui_base import THEMES
 
 
@@ -39,6 +39,44 @@ class PaintTest(unittest.TestCase):
         self.assertEqual(paint.break_text(self.measure, "短", 200), "短")
         self.assertEqual(paint.break_text(self.measure, "第一行\n第二行", 200), "第一行\n第二行")
         self.assertEqual(paint.break_text(self.measure, "一個字也放不下", 5).replace("\n", ""), "一個字也放不下")   # 不會無限迴圈
+
+    def test_common_words_are_not_split(self):
+        """v0.73.0：以前會斷成「照片和影」「片存到自己的…」。"""
+        self.assertEqual(paint._pieces("照片和影片存到手機"), ["照片", "和", "影片", "存", "到", "手機"])
+        self.assertIn("3 小時", paint._pieces("用了 3 小時又 20 分鐘"))
+        text = "把照片和影片存到自己的手機或電腦裡，之後在平板上也看得到"
+        for width in range(60, 400, 10):
+            rows = paint.break_text(self.measure, text, width).split("\n")
+            self.assertEqual("".join(rows), text)
+            if width >= 80:
+                for a, b in zip(rows, rows[1:]):
+                    self.assertNotIn(a[-1] + b[0], ("影片", "照片", "手機", "電腦", "自己"), (width, rows))
+
+    def test_two_lines_break_at_a_good_place(self):
+        """兩行的說明：斷在標點後面、兩行差不多長；一行、三行以上照舊。"""
+        text = "記帳、看預算：電腦和手機一起用，帳本只在你自己手上"
+        w = self.measure(text) * 0.9
+        self.assertEqual(paint.balance(self.measure, text, w).split("\n"), ["記帳、看預算：電腦和手機一起用，", "帳本只在你自己手上"])
+        self.assertEqual(paint.balance(self.measure, text, self.measure(text)), text)
+        narrow = self.measure(text) / 4
+        self.assertEqual(paint.balance(self.measure, text, narrow), paint.break_text(self.measure, text, narrow))
+        for width in range(100, 600, 7):
+            rows = paint.balance(self.measure, "Collect notebooks and open them 快速打開量測筆記本", width).split("\n")
+            self.assertTrue(max(map(self.measure, rows)) <= width or len(rows) > 2, (width, rows))
+
+    def test_clip_lines(self):
+        class Font:
+            measure = staticmethod(self.measure)
+        long = "很長的說明" * 12
+        got = looks.clip_lines(Font, long, 200, 2)
+        self.assertEqual(len(got), 2)
+        self.assertTrue(got[1].endswith("…"))
+        self.assertTrue(all(self.measure(x) <= 200 for x in got))
+        self.assertEqual(looks.clip_lines(Font, "短", 200, 2), ["短"])
+        self.assertIn("two three", looks.clip_lines(Font, "one two three four five", self.measure("two three f") + 1, 2)[1] + " " + "two three")
+        one_by_one = lambda s, w: next((s[:n] + "…" for n in range(len(s) - 1, 0, -1) if self.measure(s[:n] + "…") <= w), "")
+        for w in range(5, 420, 9):                                    # 對半找和一個字一個字刪的結果一樣
+            self.assertEqual(looks.clip_text(Font, long, w), one_by_one(long, w), w)
 
     def test_break_text_facts_and_units(self):
         """v0.70.0：一項一項的事實整項換行、不留落單的「·」；數字和單位不拆開；最後一行不會只剩一個字。"""

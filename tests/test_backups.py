@@ -211,6 +211,30 @@ class DownloadRetryTest(unittest.TestCase):
             demo.cleanup(dd)
 
 
+class LostTest(unittest.TestCase):
+    """還原到那一版會少掉什麼：只讀存下來的更新說明。"""
+
+    def test_what_is_missing_after_going_back(self):
+        hub, d = demo.make(owner_mode=False)
+        try:
+            hub.store.put_cache("magpie", "published", {"version": "0.5.0", "notes": ["五"], "history": [
+                ["0.4.0", "", ["四"]], ["0.3.0", "", ["三"]], ["0.2.0", "", ["二"]], ["0.1.0", "", ["一"]]]})
+            self.assertEqual(hub.lost_by_rollback("magpie", "0.3.0"), ["五", "四"])
+            self.assertEqual(hub.lost_by_rollback("magpie", "0.3.0", "0.4.0"), ["四"])          # 這台電腦還沒裝 0.5.0
+            self.assertEqual(hub.lost_by_rollback("magpie", "0.0.9"), ["五", "四", "三", "還有 2 版的"])
+            self.assertEqual(hub.lost_by_rollback("magpie", ""), [])
+            self.assertEqual(hub.lost_by_rollback("沒有這個", "0.1.0"), [])
+        finally:
+            demo.cleanup(d)
+
+    def test_brief(self):
+        from yeephub.hub_util import brief
+        self.assertEqual(brief("都收完的時候，右邊不再是一大塊空的：看得到這七天每天用了幾次、換了幾個新版，下面列出剛換好的"), "都收完的時候，右邊不再是一大塊空的")
+        self.assertEqual(brief("短的。後面不要"), "短的")
+        self.assertEqual(brief("一" * 60), "一" * 30 + "…")
+        self.assertEqual(brief(None), "")
+
+
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")
 class ChooseVersionTest(unittest.TestCase):
     def setUp(self):
@@ -237,9 +261,18 @@ class ChooseVersionTest(unittest.TestCase):
         backs = [{"version": "1.2.0", "bytes": 1000, "at": time.time(), "steps": 1},
                  {"version": "1.1.0", "bytes": 2000, "at": time.time() - 86400, "steps": 2}]
         card.v = dict(card.v, backups=backs, rollback=backs[0])
+        self.hub.store.put_cache(card.app["id"], "published", {
+            "version": "1.3.0", "date": "2026-12-20", "notes": ["新的圖可以放大。第二句不列"], "download": None,
+            "history": [["1.2.0", "2026-12-10", ["匯出 CSV 時記得上次的資料夾"]], ["1.1.0", "2026-12-01", ["更早的"]]]})
+        card.v["installed"] = "1.3.0"
         dlg = win.start_rollback(card)
         self.assertIsInstance(dlg, g.RollbackDialog)
         self.assertEqual(len(dlg.btns), 2)
+        said = "\n".join(g._all_text(dlg.top))                                  # 每一版寫回去會少掉什麼（v0.73.0）
+        self.assertIn("回去就沒有：新的圖可以放大", said)
+        self.assertIn("還會再少掉：匯出 CSV 時記得上次的資料夾", said)
+        self.assertNotIn("第二句不列", said)
+        self.assertNotIn("更早的", said)
         calls = []
         self.hub.rollback = lambda aid, steps=1: calls.append(steps) or "1.1.0"
         asked = []

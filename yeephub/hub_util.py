@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
 
-__all__ = ["HubError", "FAILED_WORDS", "_fmt_at", "_remove", "_find_python"]
+__all__ = ["HubError", "FAILED_WORDS", "brief", "_fmt_at", "_remove", "_find_python"]
 
 
 # 動態裡這幾種字＝那一次沒成功（動態視窗、這七天的長條、「剛換好的」都看這個）
@@ -14,6 +15,20 @@ FAILED_WORDS = ("沒有發佈", "沒有還原", "開啟失敗", "沒開起來", 
 
 class HubError(Exception):
     pass
+
+
+def brief(text, most=30):
+    """一條更新說明的開頭：清單裡一條一小段（v0.73.0）。在句號、分號斷；還是太長就斷在逗號，不會切在字的中間。"""
+    said = re.split(r"[。；]", str(text or "").strip())[0].strip()
+    if len(said) <= most:
+        return said
+    out = ""
+    for part in re.split(r"(?<=[，、：])", said):
+        if out and len(out + part) > most:
+            break
+        out += part
+    out = out.rstrip("，、：")
+    return out if len(out) <= most + 8 else out[:most] + "…"
 
 
 def _fmt_at(ts):

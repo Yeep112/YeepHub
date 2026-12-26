@@ -41,12 +41,13 @@ from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
 # ---- 拆檔（v0.33.0）：小元件在 gui_base、小視窗在 gui_dialogs、卡片在 gui_cards；名字全部帶進來，對外照舊用 yeephub.gui ----
-from . import gui_ai, gui_base, gui_cards, gui_coverpick, gui_dialogs, gui_fridge, gui_preview, gui_progress, gui_wall  # noqa: E402
+from . import gui_ai, gui_base, gui_cards, gui_coverpick, gui_dialogs, gui_fridge, gui_preview, gui_progress, gui_wall, gui_welcome  # noqa: E402
 from .gui_base import *  # noqa: E402,F401,F403
 from .gui_preview import *  # noqa: E402,F401,F403
 from .gui_dialogs import *  # noqa: E402,F401,F403
 from .gui_progress import *  # noqa: E402,F401,F403
 from .gui_ai import *  # noqa: E402,F401,F403
+from .gui_welcome import *  # noqa: E402,F401,F403
 from .gui_coverpick import *  # noqa: E402,F401,F403
 from .gui_cards import *  # noqa: E402,F401,F403
 from .gui_wall import *  # noqa: E402,F401,F403
@@ -60,13 +61,24 @@ from .gui_win_layout import LayoutMixin  # noqa: E402
 from .gui_win_keys import KeysMixin, Palette  # noqa: E402
 from .gui_win_wall import WallMixin  # noqa: E402
 
-_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_ai, gui_coverpick, gui_cards, gui_wall, gui_fridge, gui_win_receive, gui_win_background, gui_win_menu,
+_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_ai, gui_welcome, gui_coverpick, gui_cards, gui_wall, gui_fridge, gui_win_receive, gui_win_background, gui_win_menu,
           gui_win_layout, gui_win_keys, gui_win_wall)
 
 
 # ---------------------------------------------------------------------------
 # 主視窗
 # ---------------------------------------------------------------------------
+def _gone(fn):
+    """排著的工作是某個元件自己的方法，那個元件已經不在了（中途換了首頁、顏色，整個畫面重做）：不要做（v0.73.0；以前會寫進錯誤紀錄）。"""
+    w = getattr(fn, "__self__", None)
+    if not isinstance(w, tk.Misc):
+        return False
+    try:
+        return not int(w.tk.call("winfo", "exists", w._w))
+    except tk.TclError:
+        return True
+
+
 class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin, WallMixin):
     FILTERS = [("all", "全部"), ("update", "有新版"), ("receive", "等你收"), ("installed", "已安裝"),
                ("missing", "還沒裝")]
@@ -80,8 +92,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self._cols = None
         self.errors = None
         root.title(f"{hub.name} v{__version__}")
-        root.geometry("1100x760")
+        geo, self.open_zoomed = self._start_geometry()       # 上次的大小、位置；上次是放到最大的嗎
+        self._asked = tuple(int(n) for n in re.match(r"(\d+)x(\d+)", geo).groups())
+        root.geometry(geo)
         root.minsize(560, 420)
+        self._geo_job = None
         textfix.install(root)
         stalls.install()                          # 之後建立的按鈕、綁定都會計時（v0.61.0）；沒有在記的時候幾乎不花時間
         self.stalls = stalls.Recorder(root, hub.note_stall)
@@ -167,7 +182,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     # ---- 建畫面（換主題時整個重建） ----
     DIALOGS = ("palette", "versions_dlg", "settings_dlg", "looks_dlg", "welcome_dlg", "rollback_dlg", "plugins_dlg", "activity_dlg",
-               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg", "stall_dlg", "move_dlg", "restore_dlg")
+               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg", "stall_dlg", "move_dlg", "restore_dlg", "ai_dlg", "cover_dlg")
 
     def build(self, first_screen=False):
         """整個畫面重建。first_screen（v0.53.0，換外觀、換排法用）：先畫看得到的卡片，其他的一次幾張接著畫，不用等全部好。"""
@@ -540,7 +555,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         if self._closed:
             return
         if jobs.pop("width", None) is not None:         # 寬度一起排，不要另外排一輪（v0.62.0）
-            jobs = dict([("width", self._apply_width)], **jobs)
+            jobs = {"width": self._apply_width, **jobs}  # 不能用 dict(…, **jobs)：有的 key 是 ("card", 名字)，會整個失敗、停下來以後沒有重排（v0.73.0 修）
         try:
             with self.still():
                 for fn in jobs.values():
@@ -557,6 +572,65 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     def _dpi_tick(self):
         self._dpi_job = None
         self.check_dpi()
+        if self._geo_job is not None:                         # 移動、改大小真的停下來了才記（拖曳中不寫檔）
+            self.root.after_cancel(self._geo_job)
+        self._geo_job = self.root.after(1500, self._geo_tick)
+
+    # ---- 主視窗的大小和位置（v0.73.0）----
+    def _start_geometry(self):
+        """→ (主視窗要開多大, 上次是不是放到最大)。沒有上次：1100×760，放大的螢幕跟著放大（字也放大，不然一開就很擠）。"""
+        root, saved = self.root, self.hub.ui_get("win_geo") or {}
+        if not isinstance(saved, dict) or getattr(self.hub, "demo_root", None) and not saved:
+            return "1100x760", False
+        geo = fit_window(saved.get("geo"), (root.winfo_vrootx(), root.winfo_vrooty(), root.winfo_vrootwidth(), root.winfo_vrootheight()))
+        if geo is None:
+            k = max(1.0, float(root.tk.call("tk", "scaling")) * 72 / 96)
+            geo = f"{int(min(1100 * k, max(1100, root.winfo_screenwidth() * 0.9)))}x{int(min(760 * k, max(760, root.winfo_screenheight() * 0.82)))}"
+        return geo, bool(saved.get("zoomed"))
+
+    def win_size(self):
+        """視窗現在多大；還沒畫出來時用要開的大小（上次放到最大的用整個螢幕），第一次就排對。"""
+        w, h = self.root.winfo_width(), self.root.winfo_height()
+        if w > 1 and h > 1:
+            return w, h
+        if self.open_zoomed:
+            return tuple(int(n) for n in self.root.maxsize())
+        g = parse_geometry(self.root.geometry())
+        return g[:2] if g and g[0] > 1 else self._asked         # 還沒畫出來時 Tk 說自己是 1×1
+
+    def zoom_like_last_time(self):
+        """上次是放到最大的：第一次看得到時就放到最大。藏在背景時先不要，不然視窗會自己跳出來。"""
+        if not self.open_zoomed:
+            return False
+        self.open_zoomed = False
+        try:
+            self.root.state("zoomed")
+        except tk.TclError:                                    # Linux 沒有這種狀態
+            return False
+        return True
+
+    def _geo_tick(self):
+        self._geo_job = None
+        self.remember_window()
+
+    def remember_window(self):
+        """記住主視窗的大小、位置、有沒有放到最大，只存在這台電腦；藏起來、縮在工作列時不記。示範資料不記。"""
+        if getattr(self.hub, "demo_root", None) and not getattr(self, "remember_in_demo", False) or self.open_zoomed:
+            return None
+        try:
+            state, geo = self.root.state(), self.root.geometry()
+        except tk.TclError:
+            return None
+        old = self.hub.ui_get("win_geo") or {}
+        if state == "zoomed":                                  # 放到最大時不要蓋掉原本的大小：還原回去才會是那個樣子
+            new = dict(old if isinstance(old, dict) else {}, zoomed=True)
+        elif state == "normal" and (parse_geometry(geo) or (0,))[0] > 200:
+            new = {"geo": geo, "zoomed": False}
+        else:
+            return None
+        if new != old:
+            self.hub.ui_set("win_geo", new)
+        return new
 
     def check_dpi(self, dpi=None):
         """視窗所在螢幕的 DPI 和現在用的不一樣 → 改 tk scaling、字重算、整個重排。回傳有沒有換。"""
@@ -804,7 +878,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         # 寬的視窗放同一排（v0.50.0，標題列矮了三分之一，卡片早點出現），窄的島在上面
         self.island.painter, self.island.under = (None, None) if pic is not None else (self.paint, under)
         full = w - 2 * x0
-        sh = self.search_box.winfo_reqheight()
+        sh = self._search_h()
         room = min(int(full * 0.52), self.island.natural_w())
         self.island.room = None
         self.island.hidden = False
@@ -1637,7 +1711,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
         def run():
             self._later_jobs.discard(box.get("id"))
-            if not self._closed:
+            if not self._closed and not _gone(fn):
                 fn()
         run.__wrapped__ = fn            # stalls 要知道真的是哪個工作
         try:
@@ -1792,6 +1866,8 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.check_outdated()           # 剛收完／更新完 Yeep Hub 自己（v0.52.0）
 
     def close(self):
+        if not self._closed:
+            self.remember_window()
         self._closed = True
         if self._hold is not None:
             self._hold.lift()
@@ -1817,7 +1893,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.plugins_dlg = self.activity_dlg = self.health_dlg = self.minibar = self.receive_dlg = None
         self.check_dlg = self.summary_dlg = self.stall_dlg = None
         for job in (self._after, self._wall_job, self._layout_job, self._header_job, self._flash_job, self._focus_job,
-                    self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._mark_job,
+                    self._idle_job, self._data_job, self._job_chain, self._dpi_job, self._geo_job, self._mark_job,
                     self._settle_job, self._live_job, self._desk_job, self._bg_job, self._auto_job,
                     self._close_job, getattr(self, "_remind_job", None), getattr(self, "_quick_job", None),
                     getattr(self, "_lazy_job", None)):
@@ -1827,7 +1903,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
                 except Exception:  # noqa: BLE001
                     pass
         self._after = self._layout_job = self._header_job = self._flash_job = self._focus_job = self._wall_job = None
-        self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._mark_job = None
+        self._idle_job = self._data_job = self._job_chain = self._dpi_job = self._geo_job = self._mark_job = None
         self._settle_job = self._live_job = self._desk_job = self._bg_job = self._lazy_job = None
         self._auto_job = self._close_job = self._remind_job = self._quick_job = None
         self._deferred = {}
@@ -2241,6 +2317,8 @@ def main(argv=None, hub=None):
     root.protocol("WM_DELETE_WINDOW", win.on_close_button)
     if background:
         win.hide_to_background("tray" if win.tray_ok() else "minimize")
+    else:
+        win.zoom_like_last_time()
     _setup_autostart(win, hub, background)
     root.after(1200, win.restore_ai)       # 上次 AI 連線開著 → 自動開（v0.11.0）
     win._later(900, win.maybe_welcome)     # 第一次用（一個都還沒裝）：帶你做三件事（v0.35.0）

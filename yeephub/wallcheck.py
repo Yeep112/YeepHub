@@ -101,7 +101,7 @@ def _states(win, hub):
     a, b, c = cards[0], cards[1], cards[2]
     a.busy, a.stage, a.stage_pct, a.stage_text = True, "download", 45, "下載中 4.5 MB / 10 MB"
     b.busy, b.recv_note = True, "正在收更新"
-    c.fail = "沒有開起來：找不到 python.exe。裝好 Python 3.9 之後再按一次「開啟」"
+    c.fail = {"code": 1, "log": "", "tail": "ModuleNotFoundError: No module named 'numpy'"}
     win.wall_sync()
     return a, b, c
 

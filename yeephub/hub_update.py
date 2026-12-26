@@ -388,6 +388,14 @@ class UpdateOps:
         return st.get("version")
 
     # ---- 還原 ----
+    def lost_by_rollback(self, app_id, to, now=None, most=3):
+        """還原到 to 那一版會少掉什麼（v0.73.0）：中間每一版最重要的那一條，新的在前；不知道就是空的。只讀存下來的更新說明。"""
+        pub, _ts = self.store.get_cache(app_id, "published")
+        if not pub or not to:
+            return []
+        rows = [notes for v, _d, notes in sources.notes_between(pub, to) if notes and sources.newer(v, to) and not (now and sources.newer(v, now))]
+        return [brief(notes[0]) for notes in rows[:most]] + ([f"還有 {len(rows) - most} 版的"] if len(rows) > most else [])
+
     def rollback(self, app_id, steps=1):
         """還原 steps 版（1 = 上一版；v0.16.0 起最多留 3 版）。"""
         app = self.app(app_id)

@@ -232,6 +232,12 @@ test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
   assert.ok(!S.renderPage(cfg, "tallomi", () => null, {}).includes("待收"));
 });
 
+test("一句話換行不拆開詞：先跳脫、只加可以換行的地方（v0.73.0）", () => {
+  assert.equal(S.phrase("把照片和影片存到手機"), "把照片<wbr>和影片<wbr>存到手機");
+  assert.equal(S.phrase('<b>照片和"影片'), "&lt;b&gt;照片<wbr>和&quot;影片");
+  for (const a of cfg.apps) assert.equal(S.phrase(a.plain || a.tagline || "").split("<wbr>").join(""), S.esc(a.plain || a.tagline || ""));
+});
+
 test("看完一個接著看：下面三張別的封面，同一類的先（v0.72.0）", () => {
   const more = (id) => (S.renderPage(cfg, id, () => null, { covers }).split('class="more"')[1] || "").match(/href="#app\/[a-z0-9-]+"/g) || [];
   for (const a of cfg.apps.filter((x) => x.role !== "hub")) {

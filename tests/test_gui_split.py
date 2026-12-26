@@ -1,11 +1,11 @@
-"""gui.py 拆檔（v0.33.0）：gui_base ← gui_preview ← gui_dialogs ← gui_progress ← gui_ai ← gui_coverpick ← gui_cards ← gui_wall ← gui_fridge ← gui，只能往左 import；對外照舊用 yeephub.gui。"""
+"""gui.py 拆檔（v0.33.0）：gui_base ← gui_preview ← gui_dialogs ← gui_progress ← gui_ai ← gui_welcome ← gui_coverpick ← gui_cards ← gui_wall ← gui_fridge ← gui，只能往左 import；對外照舊用 yeephub.gui。"""
 import ast
 import os
 import unittest
 from unittest import mock
 
 HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "yeephub")
-PARTS = ["gui_base", "gui_preview", "gui_dialogs", "gui_progress", "gui_ai", "gui_coverpick", "gui_cards", "gui_wall", "gui_fridge"]
+PARTS = ["gui_base", "gui_preview", "gui_dialogs", "gui_progress", "gui_ai", "gui_welcome", "gui_coverpick", "gui_cards", "gui_wall", "gui_fridge"]
 # v0.36.0 三個、v0.37.0 再兩個、v0.67.0 封面牆：HubWindow 的 mixin，彼此不 import
 MIXINS = ["gui_win_receive", "gui_win_background", "gui_win_menu", "gui_win_layout", "gui_win_keys", "gui_win_wall"]
 ORDER = PARTS + MIXINS + ["gui"]
@@ -43,8 +43,8 @@ class SplitTest(unittest.TestCase):
                     seen[k] = cls.__name__
 
     def test_facade_keeps_every_name_and_patches_reach_the_parts(self):
-        from yeephub import gui, gui_ai, gui_base, gui_cards, gui_coverpick, gui_dialogs, gui_fridge, gui_preview, gui_progress, gui_wall
-        for mod in (gui_base, gui_preview, gui_dialogs, gui_progress, gui_ai, gui_coverpick, gui_cards, gui_wall, gui_fridge):
+        from yeephub import gui, gui_ai, gui_base, gui_cards, gui_coverpick, gui_dialogs, gui_fridge, gui_preview, gui_progress, gui_wall, gui_welcome
+        for mod in (gui_base, gui_preview, gui_dialogs, gui_progress, gui_ai, gui_welcome, gui_coverpick, gui_cards, gui_wall, gui_fridge):
             for n in mod.__all__:
                 self.assertIs(getattr(gui, n), getattr(mod, n), n)       # 以前在 gui 的名字都還在
         orig = gui_base.open_path

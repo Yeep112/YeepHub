@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import tkinter as tk
 
-from . import media
+from . import media, paint
 
 
 def mix(c1, c2, t):
@@ -196,6 +196,11 @@ def clip_text(font, text, width):
         else:
             over = mid
     return text[:fits] + "…" if fits else ""
+
+
+def clip_lines(font, text, width, lines, even=False):
+    """最多 lines 行，放不下的截掉加「…」→ [一行, 一行]。even：剛好兩行時斷在標點、兩行差不多長（封面上的一句話）。"""
+    return paint.clip_lines(font.measure, lambda s, w: clip_text(font, s, w), text, width, lines, even)
 
 
 def pill(c, x0, y0, x1, y1, fill, tags, r=None, painter=None, under=None):

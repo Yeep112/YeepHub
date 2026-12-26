@@ -16,7 +16,6 @@ from .gui_preview import *  # noqa: F401,F403
 from .hub_util import FAILED_WORDS
 
 __all__ = [
-    "WelcomeDialog",
     "_all_text",
     "VersionsDialog",
     "LogDialog",
@@ -826,162 +825,6 @@ class LooksDialog(_Dialog):
             self.redo(lambda: self.win.set_view_mode(key), self.win.on_looks)
 
 
-class WelcomeDialog(_Dialog):
-    """第一次用 Yeep Hub（v0.35.0；v0.52.0 改成給沒有技術背景的人看）：先問「主要用在哪」，只列那一類的軟體，
-    按「安裝」就裝到平常的位置；再來要不要自動更新、要不要跟著開機、選外觀（有預覽圖）。
-    每一顆都是畫面上本來就有的動作（安裝＝卡片的「安裝」，開關＝設定裡那幾個，外觀＝「外觀」視窗），這裡只是擺在一起。"""
-
-    USES = (("life", "生活", "記帳、待辦、存照片和影片"), ("lab", "實驗室", "量測、分析、樣品紀錄"), ("", "都會用到", "全部列出來"))
-
-    def __init__(self, win):
-        super().__init__(win, "歡迎！三分鐘就能開始用", "620x640", attr="welcome_dlg")
-        self.sub.configure(text="Yeep Hub 把這些軟體放在同一個地方：從這裡打開，有新版也從這裡更新。下面選好就可以開始，之後都能改。")
-        self.start_btn = self.foot.add(Btn(self.foot, win, "開始使用", command=self.done, kind="primary"))
-        self.show_all = False
-        self.show()
-
-    def apps(self):
-        """可以從 Yeep Hub 裝的軟體：[(card, 裝了嗎)]。Yeep Hub 自己、只有網站的不列。"""
-        out = []
-        for card in self.win.cards.values():
-            v = card.v or {}
-            if card.app.get("role") == "hub" or v.get("website_only") or v.get("local") or v.get("dev_folder"):
-                continue
-            out.append((card, bool(v.get("is_installed"))))
-        return out
-
-    def _head(self, r, n, words):
-        win, t, f = self.win, self.t, self.f
-        hd = tk.Frame(self.inner, bg=t["surface"])
-        hd.grid(row=r, column=0, sticky="ew", padx=6, pady=(px(win, 14), 4))
-        Pill(hd, win, str(n), t["on_accent"], t["accent"], font=f.bold, padx=8, pady=3).grid(row=0, column=0, padx=(0, 8))
-        Para(hd, text=words, font=f.h3, fg=t["text"], bg=t["surface"], anchor="w").grid(row=0, column=1, sticky="w")
-
-    def show(self):
-        win, t, f, hub = self.win, self.t, self.f, self.win.hub
-        self.clear()
-        self.switches, self.install_btns, self.use_btns = {}, {}, {}
-        use = hub.ui_get("use_for")                      # None＝還沒選
-        self._head(0, 1, "你主要會用在哪？")
-        fl = Flow(self.inner, t["surface"], hgap=px(win, 10), vgap=px(win, 10))
-        fl.grid(row=1, column=0, sticky="ew", padx=6, pady=(2, 2))
-        for key, name, desc in self.USES:
-            self.use_btns[key] = fl.add(self._use_tile(fl, key, name, desc, use == key))
-        r = 2
-        self._head(r, 2, "挑幾個來裝" if use is not None else "挑幾個來裝（上面先選，這裡就只列用得到的）")
-        r += 1
-        rest = 0
-        for card, installed in self.apps():
-            if use and card.app.get("group") != use and not self.show_all:
-                rest += 1
-                continue
-            fr = self.row_frame(r, t["surface2"])
-            self.app_icon(fr, card.app)
-            Para(fr, text=card.app["name"], font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
-                row=0, column=1, sticky="w")
-            Para(fr, text=localapps.one_line(card.app), font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w",
-                     justify="left", wraplength=int(340 * win.ui_scale())).grid(row=1, column=1, sticky="w")
-            if installed:
-                Para(fr, text="✓ 裝好了", font=f.bold, fg=t["good"], bg=t["surface2"]).grid(
-                    row=0, column=2, rowspan=2, sticky="e")
-            else:
-                b = Btn(fr, win, "安裝中…" if card.busy else "安裝", kind="soft", command=lambda c=card: self.install(c))
-                b.grid(row=0, column=2, rowspan=2, sticky="e")
-                if card.busy:
-                    b.off("正在安裝，進度在主視窗的卡片上")
-                self.install_btns[card.app["id"]] = b
-            r += 1
-        if rest:
-            fr = tk.Frame(self.inner, bg=t["surface"], padx=6)
-            fr.grid(row=r, column=0, sticky="w")
-            Btn(fr, win, f"▾ 看其他 {rest} 個", kind="ghost", command=self.more).grid(row=0, column=0)
-            r += 1
-        rows = {k: (title, desc, on, fn) for k, title, desc, on, fn in win.switch_rows()}
-        for n, key, title in ((3, "auto_update", "有新版時自動更新"), (4, "autostart", "開機後在背景待命，有新版才通知得到你")):
-            if key not in rows:
-                continue
-            self._head(r, n, title)
-            _t, desc, on, fn = rows[key]
-            fr = self.row_frame(r + 1, t["surface2"])
-            tx = Para(fr, text=desc or _t, font=f.small, fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
-                     wraplength=int(400 * win.ui_scale()))
-            tx.grid(row=0, column=1, sticky="w")
-            sw = Switch(fr, win, on, command=fn, bg=t["surface2"])
-            sw.grid(row=0, column=2, sticky="e", padx=(10, 0))
-            for w in (fr, tx):
-                w.bind("<ButtonRelease-1>", lambda e, sw=sw: sw.toggle())
-            self.switches[key] = sw
-            r += 2
-        self._head(r, 5, "選一個喜歡的樣子")                       # v0.37.0：和「外觀」同一個動作
-        fl = Flow(self.inner, t["surface"], hgap=px(win, 10), vgap=px(win, 10))
-        fl.grid(row=r + 1, column=0, sticky="ew", padx=6, pady=(2, 8))
-        self.theme_btns = {}
-        for key, name in [("auto", "跟著 Windows")] + list(THEME_ORDER):
-            self.theme_btns[key] = fl.add(look_tile(fl, win, key, name, self.pick_theme))
-        return r + 2
-
-    def _use_tile(self, master, key, name, desc, on):
-        win, t = self.win, self.t
-        fr = RoundFrame(master, win, r=12, fill=t["info_bg"] if on else t["surface2"], border=t["accent"] if on else t["border"],
-                        padx=px(win, 14), pady=px(win, 10), cursor="hand2", takefocus=1)
-        for i, (text, font, fg) in enumerate(((("✓ " if on else "") + name, self.f.h3, t["accent"] if on else t["text"]),
-                                              (desc, self.f.small, t["muted"]))):
-            lb = tk.Label(fr, text=text, font=font, fg=fg, bg=fr.cget("bg"), anchor="w", bd=0, cursor="hand2")
-            lb.wrap = False
-            lb.grid(row=i, column=0, sticky="w")
-        press_all(fr, lambda k=key: self.pick_use(k))
-        return fr
-
-    def pick_use(self, key):
-        """主要用在哪：那一類的軟體排前面，另一類先收起來（點標題就展開）。隨時可以再改。"""
-        win, hub = self.win, self.win.hub
-        hub.ui_set("use_for", key)
-        ids = [g["id"] for g in hub.cfg.get("hub", {}).get("groups", [])]
-        hub.ui_set("groups_closed", [g for g in ids if key and g in ("lab", "life") and g != key])
-        self.show_all = False
-        win.layout()
-        self.show()
-
-    def more(self):
-        self.show_all = True
-        self.show()
-
-    def install(self, card):
-        card.on_install_default()
-        self.refresh_installed()
-
-    def refresh_installed(self):
-        """裝好了、開始裝：重畫這個視窗，捲動的位置不動。"""
-        try:
-            y = self.canvas.yview()[0]
-            self.show()
-            self.top.update_idletasks()
-            self.canvas.yview_moveto(y)
-        except tk.TclError:
-            pass
-
-    def pick_theme(self, key):
-        """換外觀會整個重畫主視窗（卡片是新的），所以這個視窗關掉再開一次，捲到剛才的位置。"""
-        win = self.win
-        y, geo = self.canvas.yview()[0], self.top.geometry()
-        super().close()
-        win.set_theme(key)
-        new = win.open_welcome()
-        if parse_geometry(geo):
-            new.top.geometry(geo)
-        new.top.update_idletasks()
-        new.canvas.yview_moveto(y)
-        return new
-
-    def done(self):
-        self.win.hub.ui_set("welcomed", True)
-        self.close()
-
-    def close(self):
-        self.win.hub.ui_set("welcomed", True)                # 關掉也算看過：不會每次打開都跳
-        super().close()
-
-
 def _all_text(w):
     out = []
     try:
@@ -996,27 +839,30 @@ def _all_text(w):
 
 
 class RollbackDialog(_Dialog):
-    """還原到哪一版（v0.16.0）：留著的備份一版一列，越下面越舊；選一版 → 照舊再問一次、請你先關掉軟體。"""
+    """還原到哪一版（v0.16.0）：留著的備份一版一列，越下面越舊；選一版 → 照舊再問一次、請你先關掉軟體。
+    每一版寫「回去就沒有什麼」（v0.73.0）：以前只有日期和幾 MB，看了還是不知道要選哪一個。"""
 
     def __init__(self, win, card, backs):
-        super().__init__(win, f"{card.app['name']}：還原到哪一版", "560x420", attr="rollback_dlg")
+        super().__init__(win, "還原", "600x540", attr="rollback_dlg")
         t, f = self.t, self.f
         self.card, self.btns = card, []
         now = card.v.get("installed")
-        self.sub.configure(text=(f"現在是 v{now}。" if now else "") + "越下面越舊；還原到兩版前會先回到上一版、再回到更早那一版。"
-                                "還原後就不能再「往前」回到新的版本，要的話再按一次更新。")
+        self.hero("", f"{card.app['name']} 要回到哪一版？")
+        self.sub.configure(text=(f"現在是 v{now}。" if now else "") + "想再換回新的，按一次更新就好。")
         for i, b in enumerate(backs):
             fr = self.row_frame(i, t["surface2"])
             when = time.strftime("%m/%d %H:%M", time.localtime(b["at"])) if b.get("at") else ""
             title = ("上一版" if i == 0 else f"{i + 1} 版前") + (f"　v{b['version']}" if b.get("version") else "")
-            Para(fr, text=title, font=f.bold, fg=t["text"], bg=t["surface2"], anchor="w").grid(
-                row=0, column=1, sticky="w")
-            Para(fr, text=f"{when} 更新前留下的備份\n{estimate.fmt_bytes(b.get('bytes', 0))}", font=f.small,
-                     fg=t["muted"], bg=t["surface2"], anchor="w", justify="left",
-                     wraplength=int(260 * win.ui_scale())).grid(row=1, column=1, sticky="w")
+            Para(fr, text=title, font=f.h3, fg=t["text"], bg=t["surface2"], anchor="w").grid(row=0, column=1, sticky="w")
+            lost = win.hub.lost_by_rollback(card.app["id"], b.get("version"), backs[i - 1].get("version") if i else now)
+            if lost:                                       # 下面那幾列只寫比上一列再少掉的，不用重複
+                Para(fr, text=("回去就沒有：" if i == 0 else "還會再少掉：") + "；".join(lost), font=f.body, fg=t["text"], bg=t["surface2"], anchor="w", justify="left",
+                     wraplength=300).grid(row=1, column=1, sticky="w", pady=(px(win, 3), 0))
+            Para(fr, text="　·　".join(x for x in (f"{when} 換新版前留下的" if when else "", estimate.fmt_bytes(b.get("bytes", 0))) if x), font=f.small,
+                 fg=t["muted"], bg=t["surface2"], anchor="w", justify="left", wraplength=300).grid(row=2, column=1, sticky="w", pady=(px(win, 3), 0))
             btn = Btn(fr, win, "還原到這一版", kind="danger" if i else "secondary",
                       command=lambda s=i + 1: self.pick(s))
-            btn.grid(row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
+            btn.grid(row=0, column=2, rowspan=3, sticky="e", padx=(8, 0))
             self.btns.append(btn)
         self.foot.add(Btn(self.foot, win, "留幾版…", command=lambda: (self.close(), win.open_settings())))
         self.foot.add(Btn(self.foot, win, "取消", kind="ghost", command=self.close))
@@ -1980,8 +1826,7 @@ class PluginsDialog(_Dialog):
 
     def __init__(self, win):
         super().__init__(win, "外掛", "640x480", attr="plugins_dlg")
-        self.sub.configure(text="外掛是 Yeep Hub 資料夾裡 plugins\\ 的 JSON 檔：幫卡片加按鈕（打開網址、資料夾、文件）、"
-                                "指定即時數據從哪個檔讀。外掛不能執行程式，也不能刪檔。")
+        self.sub.configure(text="一個外掛是 plugins 資料夾裡的一個 JSON 檔，用記事本就能改。")
         self.foot.add(Btn(self.foot, win, "打開外掛資料夾", command=self.open_folder, kind="primary"))
         self.foot.add(Btn(self.foot, win, "放一個範例", command=self.example))
         self.foot.add(Btn(self.foot, win, "重新讀取", command=self.reload))
@@ -1994,10 +1839,19 @@ class PluginsDialog(_Dialog):
         self.clear()
         off = set(win.hub.ui_get("plugins_off", []))
         rows = win.hub.plugins_all
-        if not rows:
-            Para(self.inner, text="還沒有外掛。按「放一個範例」看看長什麼樣子，改成你自己的連結後按「重新讀取」。",
-                     font=f.body, fg=t["muted"], bg=t["surface"], wraplength=520, justify="left").grid(
-                row=0, column=0, sticky="ew", padx=8, pady=12)
+        self.hero(len(rows) or "", "個外掛" if rows else "還沒有外掛")
+        if not rows:                                       # 空的時候說它能做什麼、第一步按哪裡
+            for i, (mark, text) in enumerate((("link", "幫軟體加按鈕：常用的網頁、資料夾、文件，一按就開。"),
+                                              ("history", "在卡片上顯示某個檔案裡的數字，例如今天量了幾個樣品。"),
+                                              ("check", "只能這兩件事。不能執行程式，也不能刪檔。"))):
+                fr = self.row_frame(i, t["surface2"])
+                ic = painter(win).icon(mark, px(win, 18), t["accent"], t["surface2"])
+                lb = tk.Label(fr, image=ic, bg=t["surface2"], bd=0)
+                lb.image, lb.wrap = ic, False
+                lb.grid(row=0, column=0, padx=(0, px(win, 12)), sticky="n", pady=(px(win, 2), 0))
+                Para(fr, text=text, font=f.body, fg=t["text"], bg=t["surface2"], anchor="w", justify="left", wraplength=480).grid(row=0, column=1, sticky="w")
+            Para(self.inner, text="按「放一個範例」看看長什麼樣子，改成自己的連結，再按「重新讀取」。", font=f.small, fg=t["muted"], bg=t["surface"],
+                 anchor="w", justify="left", wraplength=520).grid(row=3, column=0, sticky="ew", padx=14, pady=(px(win, 8), 0))
         self.vars = {}
         for i, (name, p, err) in enumerate(rows):
             fr = self.row_frame(i, t["surface2"])

@@ -32,6 +32,12 @@ class _WallCase(unittest.TestCase):
         self.addCleanup(self.shut)
         wallcheck.sized(self.root, self.win, *map(int, self.SIZE.split("x")), at="+0+0")          # 等它排好：電腦在忙時，太早按會按到排好以前的位置
         self.assertIsNotNone(self.win.wall)
+        self.assertTrue(self.pictures())
+
+    def pictures(self):
+        """看得到的封面都畫好了（慢的電腦先有底色和名字，再一張一張補；v0.73.0）。"""
+        w = self.win.wall
+        return until(self.root, lambda: not any(w._on_screen(t) and (not t.drawn or t.rough) for t in w.tiles.values()))
 
     def shut(self):
         if not self.win._closed:
@@ -222,11 +228,36 @@ class WallTest(_WallCase):
         big = {i: id(t.img) for i, t in w.wall.tiles.items()}
         self.root.geometry("900x620")
         self.pump(6)
-        self.assertTrue(until(self.root, lambda: not any(t.rough for t in w.wall.tiles.values())))
+        self.assertTrue(self.pictures())
         self.assertNotEqual({i: id(t.img) for i, t in w.wall.tiles.items()}, big)
         self.root.geometry(self.SIZE)
         self.pump(6)
         self.assertEqual({i: id(t.img) for i, t in w.wall.tiles.items()}, big)
+
+    def test_slow_computer_shows_names_first_then_pictures(self):
+        """一次排版不會卡很久（v0.73.0）：來不及畫的先有底色和名字，接著一張一張補；大的視窗先畫粗的。"""
+        w = self.win
+        w.wall._images.clear()
+        for t in w.wall.tiles.values():
+            t.sig, t.drawn = None, False
+        with mock.patch.object(type(w.wall), "DRAW_S", -1):
+            w.wall.arrange()
+        self.assertFalse(any(t.drawn for t in w.wall.tiles.values()))
+        for i, t in w.wall.tiles.items():
+            self.assertTrue(w.wall.canvas.find_withtag(t.tag + ":name"), i)                    # 名字馬上就有
+        self.assertTrue(until(self.root, lambda: w.wall._todo() is None))
+        self.assertTrue(all(t.img is not None and not t.rough for t in w.wall.tiles.values()))
+        w.wall._images.clear()
+        for t in w.wall.tiles.values():
+            t.sig = None
+        with mock.patch.object(type(w.wall), "AT_ONCE", 60_000):
+            self.assertGreater(w.wall._how_coarse(list(w.wall.tiles.values())), 1)
+        self.assertEqual(w.wall._how_coarse([]), 1)
+        with mock.patch.object(type(w.wall), "AT_ONCE", 60_000), mock.patch.object(type(w.wall), "DRAW_S", 60):
+            w.wall.arrange()
+        self.assertTrue(any(t.rough for t in w.wall.tiles.values()))
+        self.assertTrue(until(self.root, lambda: w.wall._todo() is None))
+        self.assertEqual(w.wall._coarse, 1)
 
     def test_big_screen_shows_something_at_once_then_sharpens(self):
         w = self.win
@@ -709,7 +740,8 @@ class ManyTest(_WallCase):
         w._images.clear()
         for t in w.tiles.values():
             t.sig, t.drawn = None, False
-        w.arrange()
+        with mock.patch.object(type(w), "DRAW_S", 60):
+            w.arrange()
         off = [t for t in w.tiles.values() if not w._on_screen(t)]
         self.assertTrue(off and not any(t.drawn for t in off))
         self.assertTrue(all(t.drawn for t in w.tiles.values() if w._on_screen(t)))
