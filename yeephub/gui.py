@@ -1849,15 +1849,15 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self.versions_dlg.close()
         self.versions_dlg = VersionsDialog(self, tab)
 
-    def open_notes(self, aid):
-        """「改了什麼」（v0.78.0）：這次多了什麼，一版一段。沒有說明可以看的 → 打開那張卡片。"""
+    def open_notes(self, aid, ver=None):
+        """「改了什麼」（v0.78.0）：這次多了什麼，一版一段（ver：只看那一版）。沒有說明可以看的 → 打開那張卡片。"""
         app = self.hub.app(aid)
-        if not notes_for(self.hub, app, self.hub.view(app))[2]:
+        if not notes_for(self.hub, app, self.hub.view(app), ver)[2]:
             self.jump_to(aid)
             return None
         if self.notes_dlg is not None:
             self.notes_dlg.close()
-        self.notes_dlg = NotesDialog(self, aid)
+        self.notes_dlg = NotesDialog(self, aid, ver)
         return self.notes_dlg
 
     SAMPLE_RE = re.compile(r"^[A-Za-z]{0,8}[-_]?\d[A-Za-z0-9_\-]{0,23}$")

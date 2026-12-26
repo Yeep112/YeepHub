@@ -15,12 +15,17 @@ from .gui_dialogs import _Dialog
 __all__ = ["NotesDialog", "notes_for"]
 
 
-def notes_for(hub, app, v):
+def notes_for(hub, app, v, ver=None):
     """現在該看的是哪幾版的說明 → (哪一種, 從哪一版, [(版本, 日期, [說明])])。
-    receive：等你收的那幾版；update：可以更新的那幾版；now：這台電腦現在的這一版（和這次一起換過來的）。沒有說明 → 空的清單。"""
+    receive：等你收的那幾版；update：可以更新的那幾版；now：這台電腦現在的這一版（和這次一起換過來的）。沒有說明 → 空的清單。
+    ver：只看指定的那一版（版本紀錄、指令面板找到的某一條）。"""
     v = v or {}
     latest, have = (v.get("published") or {}).get("version"), v.get("installed")
-    if v.get("owner") and has_pending(v) and hub.show_owner:
+    waiting = v.get("owner") and has_pending(v) and hub.show_owner
+    if ver:
+        rows = (sources.pending_versions(v["pending"], latest) if waiting else []) + sources.notes_between(v.get("published"), "0")
+        return "now", None, (hub.whats_new(app["id"], have) if ver == have else []) or [r for r in rows if r[0] == ver and r[2]][:1]
+    if waiting:
         return "receive", latest, [r for r in sources.pending_versions(v["pending"], latest) if r[2]]
     if card_status(v) in ("update", "skipped", "paused"):
         return "update", have, [r for r in sources.notes_between(v.get("published"), have) if r[2]]
@@ -32,12 +37,12 @@ class NotesDialog(_Dialog):
 
     ART = 104
 
-    def __init__(self, win, aid):
+    def __init__(self, win, aid, ver=None):
         self.aid = aid
         super().__init__(win, "改了什麼", "660x640", attr="notes_dlg")
         t, f = self.t, self.f
         app, v = win.hub.app(aid), win.hub.view(win.hub.app(aid))
-        self.kind, old, vers = notes_for(win.hub, app, v)
+        self.kind, old, vers = notes_for(win.hub, app, v, ver)
         self.app, self.vers = app, vers
         n, ver = len(vers), vers[0][0] if vers else ""
         self.hero(n if n > 1 else "", {"receive": "版一起收", "update": "版一起換", "now": "版一起換過來的"}[self.kind] if n > 1 else f"v{ver} 多了什麼")

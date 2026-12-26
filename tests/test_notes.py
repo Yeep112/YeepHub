@@ -117,6 +117,28 @@ class NotesTest(unittest.TestCase):
         self.assertEqual(dlg.go_btn.cget("text"), "更新")
         dlg.close()
 
+    def test_one_version_on_its_own(self):
+        """版本紀錄的「看全部」、指令面板找到的某一條：直接看那一版（v0.80.0）。"""
+        w = self.open()
+        pub, _ = self.hub.store.get_cache("magpie", "published")
+        self.hub.store.put_cache("magpie", "published", dict(pub, history=[["1.0.0", "2026-12-01", ["可以抓影片了：貼上網址就好"]], ["0.9.0", "", ["本來的"]]]))
+        w.refresh_cards()
+        w.open_versions("released")
+        self.gui._pump(self.root, 3)
+        text = w.versions_dlg.txt.get("1.0", "end")
+        self.assertIn("第一條說明", text)
+        self.assertIn("・v1.0.0　可以抓影片了", text)                                            # 你裝的是 0.9.0：中間那版也列，只寫開頭
+        self.assertNotIn("貼上網址就好", text)
+        dlg = w.open_notes("magpie", "1.0.0")
+        self.assertEqual((dlg.kind, [v for v, _d, _n in dlg.vers]), ("now", ["1.0.0"]))
+        self.assertIn("貼上網址就好", self.text(dlg))
+        self.assertIsNone(dlg.go_btn)                                                          # 只是看，沒有要收、要更新
+        found = [x for x in w.palette_deep_items() if "可以抓影片了" in x["text"]]
+        found[0]["run"]()
+        self.assertEqual([v for v, _d, _n in w.notes_dlg.vers], ["1.0.0"])
+        w.notes_dlg.close()
+        w.versions_dlg.close()
+
     def test_nothing_written_opens_the_card(self):
         w = self.open(owner=False)
         self.hub.store.put_cache("magpie", "published", {"version": "0.9.0", "notes": []})

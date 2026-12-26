@@ -38,7 +38,8 @@ __all__ = [
 
 
 class VersionsDialog:
-    """版本紀錄：「已發佈」和「待收」兩個分頁；每個軟體這一版的重點（已發佈看 release notes，待收看 worklog 那一段）。"""
+    """版本紀錄：「已發佈」和「待收」兩個分頁；每個軟體這一版的重點（已發佈看 release notes，待收看 worklog 那一段）。
+    每條只寫開頭那句，一眼看得完全部的軟體；「看全部」打開那一版的「改了什麼」（v0.80.0）。"""
 
     def __init__(self, win, tab="released"):
         self.win = win
@@ -107,7 +108,7 @@ class VersionsDialog:
             if r.get("date"):
                 tx.insert("end", "　" + r["date"], ("muted",))
             tx.insert("end", "　")
-            tx.window_create("end", window=Btn(tx, win, "看詳細", kind="ghost", command=lambda a=r["id"]: self.go(a)))
+            tx.window_create("end", window=Btn(tx, win, "看全部", kind="ghost", command=lambda a=r["id"], x=r["version"][1:]: win.open_notes(a, x)))
             tx.insert("end", "\n")
             tx.tag_bind(tag, "<ButtonRelease-1>", lambda e, a=r["id"]: self.go(a))
             if r.get("title"):
@@ -115,7 +116,7 @@ class VersionsDialog:
             for p in r.get("points", []):
                 tx.insert("end", "・" + p + "\n", ("point",))
             for ver, _date, notes in (r.get("older") or [])[:8]:          # 一起收、一起換過來的前面幾版（v0.77.0）
-                tx.insert("end", f"・v{ver}　{notes[0]}\n" if notes else "", ("point",))
+                tx.insert("end", f"・v{ver}　{sources.brief(notes[0], 40)}\n" if notes else "", ("point",))
             if r.get("extra"):
                 tx.insert("end", r["extra"] + "\n", (r.get("tone") or "muted",))
         tx.configure(state="disabled")
@@ -131,7 +132,7 @@ class VersionsDialog:
                 extra = f"你裝的是 v{v['installed']}" if v.get("installed") and v["installed"] != pub["version"] else ""
                 older = sources.notes_between(pub, v["installed"])[1:] if extra else hub.whats_new(a["id"], v.get("installed"))[1:]
                 rel.append({"id": a["id"], "name": a["name"], "version": "v" + pub["version"],
-                            "date": pub.get("date", ""), "points": list(pub.get("notes") or [])[:8], "older": older, "extra": extra})
+                            "date": pub.get("date", ""), "points": [sources.brief(n, 44) for n in (pub.get("notes") or [])[:6]], "older": older, "extra": extra})
             if has_pending(v):
                 p = v["pending"]
                 wl = p.get("worklog") or {}

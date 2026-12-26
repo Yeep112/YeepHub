@@ -299,7 +299,7 @@ class KeysMixin:
                         continue
                     out.append({"text": f"{app['name']} v{ver}：{n}", "hint": "待收的重點" if tag else "更新說明",
                                 "keys": f"{app['name']} {ver} {n} 更新說明 版本",
-                                "run": lambda a=app["id"]: self.jump_to(a)})
+                                "run": lambda a=app["id"], x=ver: self.open_notes(a, x)})          # 直接看那一版全部的說明（v0.80.0；以前只跳到卡片）
         for e in self.hub.events()[:200]:
             try:
                 name = self.hub.app(e["app"])["name"] if e.get("app") else ""
