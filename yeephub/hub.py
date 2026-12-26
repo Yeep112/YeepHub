@@ -30,7 +30,7 @@ from .hub_health import HealthOps
 
 class Hub(ReceiveOps, UpdateOps, HealthOps):
     def __init__(self, cfg=None, store=None, net=None, inst=None, platform=None, exists=None, proc_runner=None,
-                 offline_mode=None, status_dir=None):
+                 offline_mode=None, status_dir=None, owner_check=None):
         self.cfg = cfg or config.load()
         self.store = store or Store()
         self.net = net or Net(user_agent="YeepHub", done=self.store.section("net_done"))   # 跑完的雲端測試結果記住（v0.9.0）
@@ -50,7 +50,11 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         self.plugins = []
         self.reload_local()
         self.reload_plugins()
+        # 擁有者的畫面要發佈私鑰驗證得過才有（v0.64.0）：只有開發資料夾 → owner_unproven，照一般使用者。owner_check 只給測試、示範資料用
         self.owners = {a["id"]: owner.detect(a, self.exists) for a in self.apps()}
+        self.owner_unproven = False
+        if any(self.owners.values()) and not (owner_check or owner.this_is_owner)(self.apps(), self.exists):
+            self.owners, self.owner_unproven = dict.fromkeys(self.owners), True
         self._ai_owner = None
         self._mark_mtimes = None                          # 收更新紀錄檔的 mtime（有變才重畫卡片，v0.9.1）
         self.receiving = {}                               # 正在從 Yeep Hub 收的：{軟體: 開視窗的時間}（v0.23.0）

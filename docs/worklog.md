@@ -10,6 +10,16 @@
 
 ---
 
+## v0.64.0（2026-12-26）— 擁有者的畫面要發佈私鑰驗證得過才有；「擁有者和使用者分開」寫進共用規則｜狀態：已推 pending（接在 v0.63.0 後面）
+
+使用者 19:13：「確保 我現在的電腦以及手機使用的軟體都是擁有者模式 分享出去的軟體都是使用者介面 並且 防止任何人或事 AI 通過使用者介面回溯我的擁有者模式 告訴我建議方式 並且寫入所有 repo」。
+- 查到的（看程式）：Tallomi 認私人設定檔、LowTempAnalysis 認私鑰，都可以；**Yeep Hub 只看開發資料夾**（公開 repo 下載下來放一樣的位置就是）；
+  **Magic Tool 的 `magic/ai/spec.py` `is_owner` 只看 `.git`**（別人 clone 下來，他的 AI 就能操作他自己的 Magic Tool；碰不到使用者的東西）。Magpie、Daybook、兩個 launcher 沒有擁有者畫面。
+- 改：`owner.this_is_owner`、`Hub.owner_unproven`／`owner_check`、`health_ok` 一行；`tests/test_owner_only.py`（新）。使用者的電腦已確認金鑰驗證得過，畫面不變。
+- 共用規則（隱私那一節）加「擁有者和使用者分開」，放到每個 repo。
+- 還沒做完：Magic Tool 的 `is_owner`（那個對話改；要先決定它認哪一把金鑰）。Tallomi 的一件寫在私人 repo 的 worklog。
+  這兩件列給使用者選。
+
 ## v0.63.0（2026-12-26）— 「讓 Claude 讀畫面停頓」的開關和說明，預設關｜狀態：已推 pending（接在 v0.62.0 後面）
 
 使用者 00:18 問「給你權限觀看的話可以解決卡頓問題嗎」。說明兩次（哪些資料、到哪裡、誰看得到、不碰隱私的做法是按「複製」），

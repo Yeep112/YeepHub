@@ -419,6 +419,8 @@ class HealthOps:
                 text = (f"收更新按鈕：{len(have)} 個有；{'、'.join(missing)} 沒有\n"
                         f"（這台電腦沒有它的開發資料夾，或看下面的原因）")
             out.append({"name": "收更新", "text": text, "all": not missing})
+        elif self.owner_unproven:                   # v0.64.0：下載了整個 repo 的人；或擁有者自己的另一台電腦
+            out.append({"name": "擁有者", "all": True, "text": "這台電腦有開發資料夾，但沒有發佈金鑰：照一般使用者的畫面顯示（開軟體、更新照常）"})
         st = self.startup_stats()
         if st:
             last, mid, n = st

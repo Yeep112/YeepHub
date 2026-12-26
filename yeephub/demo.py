@@ -115,7 +115,8 @@ def make(owner_mode=True, root=None, extra=0):
     status.write("magictool", [("樣品", "18 片"), ("本週蝕刻", "3 次")], "最近：P038 蝕刻速率 2.1 nm/min", base=sdir)
     status.write("lowtempanalysis", [("最近分析", "P038_RT.db")], "1D：R–T，2 K～300 K", base=sdir)
     hub = Hub(cfg=cfg, store=store, net=OfflineNet(), inst=Installer(os.path.join(root, "data")),
-              exists=exists, offline_mode=True, proc_runner=lambda *a, **k: None, status_dir=sdir)
+              exists=exists, offline_mode=True, proc_runner=lambda *a, **k: None, status_dir=sdir,
+              owner_check=lambda apps, exists: owner_mode)          # 示範資料沒有真的私鑰
     hub.demo_root = root
     hub.marks = False          # 示範的開發資料夾是真的路徑（D:\\YeepHub…）：不讀寫那裡的收更新紀錄（使用者電腦上收更新時跑測試，v0.9.1）
     hub.ui_set("receive_bg", False)   # 示範資料：收更新照舊「開視窗」那條路（背景的另外測，v0.12.0）

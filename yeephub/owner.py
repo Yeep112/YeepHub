@@ -1,7 +1,8 @@
 """擁有者模式：只在有開發資料夾的電腦上出現（例如 D:\\MagicTool 是 GitHub Desktop 的資料夾、旁邊有收更新.bat）。
 
-判斷方式：apps.json 的 owner.clone 資料夾存在、裡面有 .git 和收更新的 bat；有寫 signing_key 的軟體
-（Tallomi、LowTempAnalysis）還要那個簽章金鑰檔在這台電腦上。只看檔案在不在，不讀內容、不要密碼。
+先決條件（v0.64.0）：這台電腦要有驗證得過的發佈私鑰（this_is_owner）；沒有的話下面都不看，一律是一般使用者的畫面。
+每個軟體的判斷方式：apps.json 的 owner.clone 資料夾存在、裡面有 .git 和收更新的 bat；有寫 signing_key 的軟體
+（Tallomi、LowTempAnalysis）還要那個簽章金鑰檔在這台電腦上。不要密碼。
 「收更新」按鈕：在新視窗執行那個資料夾的收更新 bat（跟你自己雙擊一樣），Yeep Hub 等它結束、記下花了多久。
 """
 from __future__ import annotations
@@ -43,6 +44,12 @@ def detect(app, exists=os.path.exists):
     if key and not exists(config.expand(key)):
         return None
     return {"clone": clone, "receive": receive, "key": bool(key)}
+
+
+def this_is_owner(apps, exists=os.path.exists):
+    """這台電腦是不是擁有者的（v0.64.0，使用者 2026-12-26「分享出去的軟體都是使用者介面」）：至少有一個軟體的發佈私鑰驗證得過。
+    只有開發資料夾不算：公開 repo 誰都能下載，放到一樣的位置就會有 .git 和收更新.bat。"""
+    return any(key_verified(a, exists) for a in apps)
 
 
 def key_verified(app, exists=os.path.exists):
