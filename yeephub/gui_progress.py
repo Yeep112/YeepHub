@@ -9,6 +9,7 @@ import tkinter as tk
 
 from . import covers, estimate
 from .gui_base import *  # noqa: F401,F403
+from .gui_preview import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 
 __all__ = ["ReceiveProgress"]
@@ -43,9 +44,8 @@ class ReceiveProgress(LogDialog):
         face = self.face = tk.Frame(top, bg=t["surface"])
         face.grid(row=0, column=0, sticky="ew")
         face.columnconfigure(0, weight=1)
-        self.art = tk.Label(face, bg=t["surface"], bd=0, padx=0, pady=0, anchor="nw")
-        self.art.wrap = False
-        self.art.grid(row=0, column=0, sticky="ew")
+        self.art = CoverArt(face, win, t["surface"])
+        self.art.grid(row=0, column=0, sticky="w")
         self.what = Para(face, text="", font=f.bold, fg=t["sub"], bg=t["surface"], anchor="w", bd=0, padx=0)
         self.what.grid(row=1, column=0, sticky="ew", padx=24, pady=(px(win, 16), 0))
         line = tk.Frame(face, bg=t["surface"])
@@ -55,8 +55,8 @@ class ReceiveProgress(LogDialog):
         self.num.wrap = False
         self.words = Para(line, font=f.h1, fg=t["text"], bg=t["surface"], anchor="w", justify="left", bd=0, padx=0, wraplength=380)
         self.words.grid(row=0, column=1, sticky="ew")
-        self.cover = covers.cover_for(app)
-        self.bar = ThinBar(face, win, self.cover.strip, t["border"], t["surface"])                # 和封面同一個顏色
+        self.art.show(app, px(win, self.WIDTH), px(win, self.ART))
+        self.bar = ThinBar(face, win, covers.cover_for(app, t["accent"]).strip, t["border"], t["surface"])                # 和封面同一個顏色
         self.bar.grid(row=3, column=0, sticky="ew", padx=24, pady=(px(win, 10), 0))
         self.step = Para(face, text="", font=f.h3, fg=t["text"], bg=t["surface"], anchor="w", justify="left", bd=0, padx=0, wraplength=480)
         self.step.grid(row=4, column=0, sticky="ew", padx=24, pady=(px(win, 14), 0))
@@ -75,7 +75,7 @@ class ReceiveProgress(LogDialog):
     # ---- 大小、封面 ----
     def _height(self):
         self.top.update_idletasks()
-        return self.face.winfo_reqheight() + (px(self.win, self.MORE) if self.opened else 0) + (0 if self.art.cget("image") else px(self.win, self.ART))
+        return self.face.winfo_reqheight() + (px(self.win, self.MORE) if self.opened else 0)
 
     def _on_size(self, e):
         if e.widget is not self.top or e.width == self._art_w or e.width < 80:
@@ -84,17 +84,7 @@ class ReceiveProgress(LogDialog):
         for w in (self.what, self.step, self.small):
             w.configure(wraplength=e.width - 52)
         self.words.configure(wraplength=max(140, e.width - 52 - (self.num.winfo_reqwidth() + 14 if self.num.cget("text") else 0)))
-        self._draw_art(e.width)
-
-    def _draw_art(self, w):
-        """上面那張封面：和首頁同一張（covers.py 畫的）；視窗變寬就重畫，一張不到 20 毫秒。"""
-        try:
-            got, _texts = covers.raster(self.cover, w, px(self.win, self.ART), page=self.t["surface"])
-            img = tk.PhotoImage(master=self.top, data=got.ppm(), format="PPM")
-        except (tk.TclError, ValueError):
-            return
-        self.art.configure(image=img)
-        self.art.image = img
+        self.art.show(self.app, e.width, px(self.win, self.ART))            # 視窗變寬就重畫，一張不到 20 毫秒
 
     def flip(self):
         """看細節：收更新程式印的字、找字、複製。視窗跟著變高、變矮。"""

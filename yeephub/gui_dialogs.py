@@ -717,12 +717,7 @@ class _Dialog:
 
     def app_icon(self, fr, app, column=0, size=30):
         """列的最前面放軟體的圖示（v0.50.0）：找東西時認圖比認字快。"""
-        icon = self.win.img.fit(icon_of(app), px(self.win, size))
-        if icon is None:
-            w = letter_icon(fr, app["name"], app.get("color") or self.t["accent"], px(self.win, size), fr.cget("bg"))
-        else:
-            w = tk.Label(fr, image=icon, bg=fr.cget("bg"), bd=0)
-        w.wrap = False
+        w = app_badge(fr, self.win, app, size)
         w.grid(row=0, column=column, rowspan=2, padx=(0, px(self.win, 12)), sticky="n", pady=2)
         return w
 
@@ -2256,7 +2251,7 @@ class MiniBar:
             app = win.hub.app(aid)
             v = win.hub.view(app)
             st = card_status(v)
-            icon = win.img.fit(icon_of(app), px(win, 32))
+            icon = app_image(win, app, px(win, 32), t["surface"])
             if icon is None:
                 icon = letter_image(win, app, px(win, 32))
             new = t["owner"] if has_pending(v) and win.hub.show_owner else t["accent"] if st == "update" else None

@@ -9,13 +9,14 @@ import tkinter as tk
 
 from . import covers, fridgeplan, looks, paint
 from .gui_base import *  # noqa: F401,F403
+from .gui_preview import draw_live
 from .gui_wall import *  # noqa: F401,F403
 from .gui_wall import EDGE, Tile
 
 __all__ = ["Fridge", "draw_fridge"]
 
 RING = "#e0a53c"                     # 銅樣品座
-COUNT = "{n}／{total} 個到底溫了"
+COUNT, COUNT_SHORT = "{n}／{total} 個到底溫了", "{n}／{total} 個"
 
 
 def draw_fridge(c, plan, painter_, tone, x=0, y=0, tag="back"):
@@ -60,9 +61,10 @@ class Fridge(Wall):
         name = self.font(px(self.win, 13))
         groups = self.stages()
         p = fridgeplan.plan(groups, w, h, k)
-        lines = 2 if any(name.measure(self.looks[a]["name"]) > p.size + 26 * k for a in self.order) else 1
-        if lines == 1:                                   # 名字都一行放得下：樣品可以大一點
-            p = fridgeplan.plan(groups, w, h, k, 1)
+        long = [2 if any(name.measure(self.looks[a]["name"]) > p.size + 26 * k for a in ids) else 1 for _key, ids in groups]
+        if 1 in long:                                    # 名字都一行放得下的那幾層矮一點：樣品可以大一點
+            p = fridgeplan.plan(groups, w, h, k, long)
+        lines = {s["key"]: s["lines"] for s in p.stages}
         for aid in [a for a in self.tiles if a not in self.looks or a not in self.order]:
             self._slides.pop(aid, None)
             self.canvas.delete(self.tiles.pop(aid).tag)
@@ -73,18 +75,19 @@ class Fridge(Wall):
             self.canvas.configure(scrollregion=region)
         self._draw_back(p, e)
         self.plan = p
+        where = {a: key for key, ids in groups for a in ids}
         for aid in self.order:
             x, y, tw, th = p.cells[aid]
-            tile, stage = self.tiles.get(aid), self.looks[aid].get("stage", "base")
+            tile, stage = self.tiles.get(aid), where[aid]
             was = None
             if tile is None:
                 tile = self.tiles[aid] = Tile(aid)
             elif tile.drawn and tile.stage != stage:
                 was = (tile.x, tile.y)                   # 換了一層：從原本的地方慢慢降（或升）過去
             place = (x + e, y + e, tw, th)
-            if place != (tile.x, tile.y, tile.w, tile.h) or tile.stage != stage or tile.lines != lines:
+            if place != (tile.x, tile.y, tile.w, tile.h) or tile.stage != stage or tile.lines != lines[stage]:
                 tile.x, tile.y, tile.w, tile.h = place
-                tile.stage, tile.lines, tile.sig = stage, lines, None
+                tile.stage, tile.lines, tile.sig = stage, lines[stage], None
             self._draw(tile)
             if was is not None:
                 self._slide(tile, was)
@@ -114,16 +117,18 @@ class Fridge(Wall):
             temp, color, mine, plain = fridgeplan.STAGES[s["key"]]
             ink = wall_ink(tone(color))
             words = mine if owner else plain
-            x, y = e + s["text"], e + s["y"] + px(win, 8 if p.wide else fridgeplan.PLATE + 5)
+            x, y = e + s["text"], e + s["y"] + px(win, 8 if p.wide else fridgeplan.PLATE + 3)
             if p.wide:
-                big, small, room = self.font(px(win, 30)), self.font(px(win, 14)), px(win, fridgeplan.LABEL_W - 30)
+                side = p.left >= fridgeplan.LABEL_W * k
+                big, small = (self.font(px(win, n)) for n in ((30, 14) if side else (22, 12)))
+                room = int(p.left) - px(win, 30 if side else 16)
                 c.create_text(x, y, text=temp, font=big, fill=ink, anchor="nw", tags=("back",))
                 y += big.metrics("linespace") - px(win, 2)
                 for line in paint.break_text(small.measure, words, room).split("\n")[:2]:
                     c.create_text(x, y, text=line, font=small, fill=ink, anchor="nw", tags=("back",))
                     y += small.metrics("linespace")
                 if s["key"] == "base" and s["n"] and y + small.metrics("linespace") < e + p.h:
-                    c.create_text(x, y + px(win, 6), text=COUNT.format(n=s["n"], total=total), font=self.font(px(win, 13), False),
+                    c.create_text(x, y + px(win, 6 if side else 2), text=(COUNT if side else COUNT_SHORT).format(n=s["n"], total=total), font=self.font(px(win, 13 if side else 12), False),
                                   fill=covers.mix(ink, tone(color), 0.2), anchor="nw", tags=("back",))
             else:
                 f = self.font(px(win, 14))
@@ -158,9 +163,8 @@ class Fridge(Wall):
             tile.img, texts = self._puck(tile, look, s, b, r, ring)
             tile.strip = tone(look["cover"].strip)
             c.create_image(x, y, image=tile.img, anchor="nw", tags=(tag,))
-            for live, tx, ty, size, color, angle, _anchor, raw in texts:
-                f = self.font(size)
-                c.create_text(x + b + tx, y + b + ty - 0.36 * size, text=look["live"].get(live, raw), font=f, fill=color, angle=angle, tags=(tag,))
+            for item in texts:
+                draw_live(c, x + b, y + b, item, look["live"], self.font(item[3]), tag)
         else:
             tile.img = None
             c.create_image(x, y, image=win.paint.glass(s, s, r, ring), anchor="nw", tags=(tag,))
@@ -279,7 +283,7 @@ class Fridge(Wall):
     def _more_box(self, tile):
         x, y, s = self._spot(tile)
         d = px(self.win, 28)
-        return x + s - d + px(self.win, 8), y - px(self.win, 6), d
+        return x + s - int(d * 0.55), y - int(d * 0.4), d              # 一半在樣品外面：很小的樣品，中間也還按得到「開啟」
 
     def _on_drag(self, e):
         """位置是照狀態排的：不能拖。"""

@@ -399,7 +399,49 @@ def _pieces(line):
                 out.append(p)
     if hold:
         out.append(hold)
+    return _glue(out)
+
+
+_UNIT = re.compile(r"(?:[A-Za-zµμΩ°%][A-Za-z0-9/]{0,5}|[秒分時天次版片個週月年點度條項件筆張檔格列層台種組])(?![A-Za-z0-9])")
+_TWO = {"分": "鐘", "小": "時"}
+
+
+def _glue(parts):
+    """數字和單位（8.6 MB、5～11 分鐘）黏在一起（v0.70.0）：以前會變成「約 5～11」換行「分鐘」。"""
+    out, i = [], 0
+    while i < len(parts):
+        p = parts[i]
+        i += 1
+        while i < len(parts):
+            here = parts[i]
+            after = parts[i + 1] if i + 1 < len(parts) else ""
+            if p[-1:] == "約" and here == " " and after[:1].isdigit():
+                p += here + after
+                i += 2
+            elif p[-1:] == "約" and here[:1].isdigit() or p[-1:] in "～~–" and p[-2:-1].isdigit() and here[:1].isdigit():
+                p += here
+                i += 1
+            elif p[-1:].isdigit() and here == " " and (_UNIT.match(after) or after == "小"):
+                p += here + after
+                i += 2
+            elif p[-1:] in _TWO and p[-3:-2].isdigit() and here[:1] == _TWO[p[-1:]]:
+                p += here
+                i += 1
+            else:
+                break
+        out.append(p)
     return out
+
+
+_DOT = "·"
+_SEP = "　·　"              # 「下載 2 MB　·　約 3 秒」：放不下就先在這裡換行，不留這個點，換行本身就分開了
+
+
+def _finish(pieces):
+    """一行寫完：後面的空白、落單的分隔點不要。"""
+    while pieces and (pieces[-1].isspace() or pieces[-1] == _DOT):
+        pieces = pieces[:-1]
+    return pieces
 
 
 def break_text(measure, text, width):
@@ -411,22 +453,36 @@ def break_text(measure, text, width):
         if measure(line) <= width:
             done.append(line)
             continue
-        cur, cur_w = "", 0
+        if _SEP in line:
+            facts = line.split(_SEP)
+            packed = [facts[0]]
+            for f in facts[1:]:
+                if measure(packed[-1] + _SEP + f) <= width:
+                    packed[-1] += _SEP + f
+                else:
+                    packed.append(f)
+            done += [break_text(measure, x, width) for x in packed]
+            continue
+        rows, cur, cur_w = [], [], 0
         for p in _pieces(line):
             w = measure(p)
-            if cur and cur_w + w > width and not (p.isspace()):
-                done.append(cur.rstrip(" "))
-                cur, cur_w = "", 0
-            if not cur and p == " ":
+            if cur and cur_w + w > width and not p.isspace():
+                rows.append(_finish(cur))
+                cur, cur_w = [], 0
+            if not cur and (p == " " or rows and (p.isspace() or p == _DOT)):
                 continue
             while w > width and len(p) > 1:               # 一段就比一行還寬：只好拆開
                 n = max(1, int(len(p) * width / w))
                 while n > 1 and measure(p[:n]) > width:
                     n -= 1
-                done.append(p[:n])
+                rows.append([p[:n]])
                 p = p[n:]
                 w = measure(p)
-            cur += p
+            cur.append(p)
             cur_w += w
-        done.append(cur.rstrip(" "))
+        cur = _finish(cur) if rows else cur
+        if len(cur) == 1 and rows and len(rows[-1]) > 5 and len(cur[0].strip("".join(_NO_START))) == 1:
+            cur.insert(0, rows[-1].pop())                 # 最後一行只剩一個字：上一行分一個下來
+            rows[-1] = _finish(rows[-1])
+        done += ["".join(r).rstrip(" ") for r in rows + ([cur] if cur else [])]
     return "\n".join(done)

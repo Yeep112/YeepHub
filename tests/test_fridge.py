@@ -54,6 +54,19 @@ class PlanTest(unittest.TestCase):
         self.assertGreater(many.h, 800)                                     # 太多就往下捲，不縮到看不清楚
         self.assertGreaterEqual(many.size, 60)
 
+    def test_label_goes_where_the_samples_can_be_bigger(self):
+        """v0.70.0：平常大小的視窗（冰箱約 600 寬）樣品以前只剩 46 像素：溫度改寫在左邊、名字一行的那幾層矮一點。"""
+        g = [("hot", ["a", "b", "c"]), ("warm", ["d", "e"]), ("cool", ["f", "g"]), ("cold", []), ("base", [])]
+        p = fridgeplan.plan(g, 596, 600, 1.0, [1, 1, 2, 1, 1])
+        self.assertEqual((p.h, p.wide), (600, True))                         # 一個畫面就看完
+        self.assertGreaterEqual(p.size, 70)
+        self.assertLess(p.cells["a"][3], p.cells["f"][3])                    # 名字一行的比較矮
+        self.assertEqual([s["lines"] for s in p.stages], [1, 1, 2, 1, 1])
+        self.assertFalse(fridgeplan.plan(g, 420, 600, 1.0).wide)             # 真的很窄：寫在每一層上面
+        big = fridgeplan.plan(g, 1040, 800, 1.0)
+        self.assertEqual(big.left, fridgeplan.LABEL_W)
+        self.assertGreaterEqual(big.size, 104)
+
     def test_drawing_covers_the_whole_picture(self):
         p = fridgeplan.plan(self.groups(7, fridgeplan.OWNER), 900, 760)
         got = fridgeplan.shapes(p, mix=covers.mix)
@@ -73,13 +86,12 @@ class _FridgeCase(unittest.TestCase):
     OWNER, HOME = True, "fridge"
 
     def setUp(self):
-        from yeephub import gui
+        from yeephub import gui, wallcheck
         self.gui = gui
         self.hub, self.d = demo.make(owner_mode=self.OWNER, home=self.HOME)
         self.root = tk.Tk()
         self.win = gui.HubWindow(self.root, self.hub)
-        self.root.geometry("1000x700+0+0")
-        gui._pump(self.root, 6)
+        wallcheck.sized(self.root, self.win, 1000, 700, at="+0+0")               # 等它排好：電腦在忙時，太早按會按到排好以前的位置
 
     def tearDown(self):
         if not self.win._closed:
@@ -161,6 +173,17 @@ class FridgeTest(_FridgeCase):
         self.assertFalse([x for x in words if "移" in x or "最大" in x], words)
         self.assertTrue(any("詳細" in x for x in words))
         self.assertIn("Magpie", w.wall.looks["magpie"]["tip"])
+
+    def test_tiny_samples_can_still_be_opened(self):
+        """很小的樣品：右上角的「⋯」不能蓋到中間，點中間要是「開啟」。"""
+        w = self.win
+        for size in fridgeplan.SIZES:
+            w.wall.plan.size = size
+            for t in w.wall.tiles.values():
+                x, y, s = w.wall._spot(t)
+                bx, by, d = w.wall._more_box(t)
+                self.assertFalse(bx - 4 <= x + s / 2 <= bx + d + 4 and by - 4 <= y + s / 2 <= by + d + 4, size)
+                self.assertGreater(bx + d, x + s)                            # 有一半在外面，看得出是另一顆
 
     def test_keyboard_search_and_nothing_found(self):
         w = self.win

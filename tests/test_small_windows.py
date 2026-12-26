@@ -39,13 +39,12 @@ class WordsTest(unittest.TestCase):
 @unittest.skipUnless(HAVE_TK, "沒有 Tk")
 class WindowsTest(unittest.TestCase):
     def setUp(self):
-        from yeephub import gui
+        from yeephub import gui, wallcheck
         self.gui = gui
         self.hub, self.d = demo.make(owner_mode=True, home="wall")
         self.root = tk.Tk()
         self.win = gui.HubWindow(self.root, self.hub)
-        self.root.geometry("1100x760+0+0")
-        gui._pump(self.root, 5)
+        wallcheck.sized(self.root, self.win, 1100, 760, at="+0+0")
         self.card = self.win.cards["magictool"]
 
     def tearDown(self):
@@ -128,7 +127,7 @@ class WindowsTest(unittest.TestCase):
             self.assertEqual((dlg.num.cget("text"), dlg.words.cget("text")), ("4", "分鐘後好"))
             self.assertEqual(dlg.step.cget("text"), "在這台電腦測試")
             self.assertIn("第 3／4 步", dlg.small.cget("text"))
-            self.assertTrue(dlg.art.cget("image"))
+            self.assertEqual(dlg.art.photo.width(), dlg.top.winfo_width())                  # 上面是那個軟體的封面
             self.assertFalse(dlg.txt.winfo_ismapped())
             self.fits(dlg, "540x420", "380x460")
             tall = dlg.top.winfo_height()
@@ -187,7 +186,7 @@ class WindowsTest(unittest.TestCase):
         dlg = self.receiving()
         dlg.top.geometry("700x480")
         self.gui._pump(self.root, 5)
-        self.assertEqual(dlg.art.image.width(), dlg.top.winfo_width())
+        self.assertEqual(dlg.art.photo.width(), dlg.top.winfo_width())
         dlg.info["path"] = os.path.join(self.d, "沒有這個檔.txt")                             # 紀錄檔還沒出現：畫面照樣有
         dlg.top.after_cancel(dlg._live_job)
         dlg._live_tick()

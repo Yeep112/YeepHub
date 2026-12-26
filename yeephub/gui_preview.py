@@ -3,12 +3,53 @@
 只 import gui_base；要用主視窗的東西一律走傳進來的 `win`。"""
 from __future__ import annotations
 
+import math
 import tkinter as tk
+import tkinter.font as tkfont
 
 from . import covers, fridgeplan, wallplan
 from .gui_base import *  # noqa: F401,F403
 
-__all__ = ["press_all", "look_tile", "home_tile", "draw_home", "draw_preview"]
+__all__ = ["press_all", "look_tile", "home_tile", "draw_home", "draw_preview", "CoverArt", "draw_live"]
+
+
+def draw_live(c, x, y, item, words, font, tag="live"):
+    """封面上會變的字（Daybook 的今天幾號）。SVG 的字以底線對齊，Tk 是以中間對齊：照字型的高度換算。
+    item：covers.raster 給的那一筆；words：{"day": "27"}；font：那個大小的字型。"""
+    live, tx, ty, size, color, angle, _anchor, raw = item
+    a = math.radians(angle)
+    down = (math.sin(a), math.cos(a))
+    up = 0.36 * size                                        # 數字的中間在底線上面多少
+    off = font.metrics("ascent") - up - font.metrics("linespace") / 2
+    c.create_text(x + tx - (up + off) * down[0], y + ty - (up + off) * down[1], text=words.get(live, raw), font=font, fill=color,
+                  angle=angle, tags=(tag,))
+
+
+class CoverArt(tk.Canvas):
+    """一張封面（v0.70.0）：收更新進度、軟體的詳細都用這個，和首頁上的是同一張，會變的字也一樣。"""
+
+    def __init__(self, master, win, bg):
+        super().__init__(master, bg=bg, highlightthickness=0, bd=0)
+        self.win, self.photo, self._key, self._font = win, None, None, None
+        self.wrap = False
+
+    def show(self, app, w, h, radius=0, page=None):
+        """畫成 w×h。一樣的不重畫。回傳那張圖（卡片的圓角要照它的像素畫）。"""
+        tone, tone_key = self.win._tone()
+        cover = covers.cover_for(app, self.win.t["accent"])
+        words = self.win.today_words()
+        key = (cover.key, w, h, radius, tone_key, tuple(words.items()))
+        if key == self._key:
+            return self.photo
+        got, texts = covers.raster(cover, w, h, radius=radius, page=page or str(self.cget("bg")), tone=tone)
+        self._key, self.photo = key, tk.PhotoImage(master=self, data=got.ppm(), format="PPM")
+        self.delete("all")
+        self.configure(width=w, height=h)
+        self.create_image(0, 0, image=self.photo, anchor="nw")
+        for item in texts:
+            self._font = tkfont.Font(self, family=self.win.f.family, size=-max(8, int(item[3])), weight="bold")
+            draw_live(self, 0, 0, item, words, self._font)
+        return self.photo
 
 
 def press_all(fr, fn):

@@ -2,6 +2,7 @@
 
 點封面就打開、右鍵有選單、拖著換位置、鍵盤也能用；要處理的事集中在右邊。資料都是示範的。"""
 import os
+import shutil
 import time
 import unittest
 from unittest import mock
@@ -22,15 +23,14 @@ class _WallCase(unittest.TestCase):
     OWNER, EXTRA, SIZE = True, 0, "1280x860"
 
     def setUp(self):
-        from yeephub import gui
+        from yeephub import gui, wallcheck
         self.gui = gui
         self.hub, self.d = demo.make(owner_mode=self.OWNER, extra=self.EXTRA, home="wall")
         self.addCleanup(demo.cleanup, self.d)
         self.root = tk.Tk()
         self.win = gui.HubWindow(self.root, self.hub)
         self.addCleanup(self.shut)
-        self.root.geometry(self.SIZE + "+0+0")
-        self.pump(6)
+        wallcheck.sized(self.root, self.win, *map(int, self.SIZE.split("x")), at="+0+0")          # 等它排好：電腦在忙時，太早按會按到排好以前的位置
         self.assertIsNotNone(self.win.wall)
 
     def shut(self):
@@ -233,9 +233,32 @@ class WallTest(_WallCase):
         w.wall._set_hover("magictool")
         self.assertIsNone(w.wall._gif)
         w.wall._set_hover(None)
+        g, app = self.gui, self.hub.app("magictool")
+        mine = g.app_image(w, app, 30, "#ffffff")
+        self.assertEqual((mine.width(), mine.get(0, 0)), (30, (255, 255, 255)))              # 清單前面的小圖示也是那張圖，四個角補圓
         w.cards["magictool"].on_clear_picture()
         self.pump()
         self.assertIsNone(w.wall.looks["magictool"]["picture"])
+
+    def test_small_pictures_are_the_same_covers(self):
+        """v0.70.0：右邊那幾列、小視窗、指令面板的小圖示＝小小的封面；自己換過圖示的用自己的；卡片排法照舊。"""
+        w, g, app = self.win, self.gui, self.hub.app("magictool")
+        a = g.app_image(w, app, 30, "#ffffff")
+        self.assertEqual((a.width(), a.height()), (30, 30))
+        self.assertTrue(a.transparency_get(0, 0) and not a.transparency_get(15, 15))
+        self.assertIs(g.app_image(w, app, 30, "#ffffff"), a)                                 # 只做一次
+        self.assertIsNot(g.app_image(w, app, 30, w.t["side"]), a)                            # 深色底：邊是亮的
+        used = {str(x.cget("image")) for x in g._descendants(w.side) if x.winfo_class() == "Label"}
+        size = g.px(w, 30)
+        self.assertTrue(used & {str(g.app_image(w, self.hub.app(i), size, w.t["surface"])) for i in ("notebook", "magictool", "yeephub")})
+        own = os.path.join(self.d, "own.png")
+        shutil.copyfile(g.icon_of(self.hub.app("magpie")), own)
+        self.hub.set_icon("magictool", own)
+        self.assertIsNot(g.app_image(w, self.hub.app("magictool"), 30, "#ffffff"), a)
+        self.hub.set_icon("magictool", None)
+        w.set_view_mode("normal")
+        self.pump()
+        self.assertIs(g.app_image(w, self.hub.app("magictool"), 30, "#ffffff"), w.img.fit(g.icon_of(self.hub.app("magictool")), 30))
 
     def test_new_apps_get_covers_by_themselves(self):
         """自己加進來的軟體（yeep.json）：沒有圖也有封面，寫了 cover 就用它的。"""
@@ -291,7 +314,7 @@ class SideTest(_WallCase):
             w.side.button(ready[0], "receive").invoke()
             self.assertEqual(go.call_count, 1)
             self.assertEqual(go.call_args[0][0].app["id"], ready[0])
-        for r in rows:                                                                     # 雲端還在測的不會有「收下」
+        for r in rows:                                                                     # 雲端還在測的不會有「收更新」
             if r["kind"] == "testing":
                 self.assertEqual(r["btns"], [])
                 self.assertIn("全部通過才能收", r["text"])
@@ -368,6 +391,39 @@ class SideTest(_WallCase):
         self.pump()
         self.assertFalse([c for c in w.cards.values() if c.winfo_ismapped()])
         self.assertIn("個更新等你收", self.side())
+
+    def test_detail_shows_the_same_cover_and_one_wide_button(self):
+        """v0.70.0：「詳細」上面是首頁那一張封面（不是縮小的截圖）；「開啟」佔滿一排、「更多」在它右邊；同一件事不寫兩次。"""
+        w, seen = self.win, set()
+        for aid in ("magictool", "daybook", "tallomi", "notebook"):
+            w.show_detail(aid)
+            self.pump(6)
+            card = w.cards[aid]
+            self.assertTrue(card.beside and card.art.winfo_ismapped(), aid)
+            self.assertFalse(card.thumb.winfo_ismapped() or card.icon_lbl.winfo_ismapped(), aid)
+            self.assertGreaterEqual(card.art.photo.width(), card.winfo_width() - 4)
+            seen.add(card.art.photo.data if hasattr(card.art.photo, "data") else str(card.art.photo.get(20, 20)))
+            b, more, row = card.open_btn, card.more_btn, card.actions
+            self.assertEqual(b.winfo_y(), more.winfo_y(), aid)                                 # 同一排
+            self.assertGreater(b.winfo_width(), more.winfo_width())
+            self.assertTrue(0 <= row.winfo_width() - (more.winfo_x() + more.winfo_width()) <= 6, (aid, row.winfo_width(), more.winfo_x()))
+            chips = "".join(c.cget("text") for c in card.chips.items)
+            self.assertNotIn("待收", chips)                                                     # 下面那一塊就寫著
+            self.assertNotIn("有新版", chips)
+        self.assertGreater(len(seen), 2)
+        day = w.cards["daybook"].art
+        self.assertIn(w.today_words()["day"], [day.itemcget(i, "text") for i in day.find_withtag("live")])        # 日曆寫今天
+        w.show_detail("yeephub")
+        self.pump(6)
+        self.assertIsNone(w.cards["yeephub"].open_btn)                                         # 它自己：只有「更多」
+        self.assertTrue(w.cards["yeephub"].more_btn.winfo_ismapped())
+        self.root.geometry("1500x860")                                                         # 變寬、變窄：跟著重算，不會掉到下一排
+        self.pump(8)
+        w.show_detail("magictool")
+        self.root.geometry("900x700")
+        self.pump(8)
+        card = w.cards["magictool"]
+        self.assertEqual(card.open_btn.winfo_y(), card.more_btn.winfo_y())
 
     def test_jumping_in_and_escape_out(self):
         """通知、指令面板說「看這個軟體」：右邊直接打開它；Esc 回去。"""

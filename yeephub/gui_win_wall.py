@@ -553,7 +553,7 @@ class WallMixin:
         if v.get("receive_busy"):
             testing.append(dict(row, kind="folder", lines=2, text=v["receive_busy"], btns=[]))
         elif v.get("can_receive") and v.get("rules_only"):
-            later.append(dict(row, kind="line", btns=[("receive", "收下", "side", c.on_receive)]))
+            later.append(dict(row, kind="line", btns=[("receive", "收更新", "side", c.on_receive)]))
         elif v.get("can_receive") and state in ("running", "none"):
             at = v.get("pending_at")
             old = at and time.time() - float(at) > c.OLD_CI_S
@@ -562,7 +562,7 @@ class WallMixin:
             testing.append(dict(row, kind="testing", lines=2, text=words + "，全部通過才能收", btns=[]))
         elif v.get("can_receive"):
             why = (fail.get("why") or {}).get("title")
-            btn = ("receive", ("再收一次" if fail else "收下") + self._receive_mins(v), "solid", c.on_receive)
+            btn = ("receive", ("再收一次" if fail else "收更新") + self._receive_mins(v), "solid", c.on_receive)
             btns = [btn, ("what", "改了什麼", "ghost", lambda a=aid: self.show_what(a))]
             text = f"上次沒收成：{why}" if why else text
             if receiving is not None:                           # 一次只收一個：說在等誰，不是按鈕自己不見

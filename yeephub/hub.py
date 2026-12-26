@@ -583,7 +583,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             a["orig_name"] = app["name"]
             a["name"] = cus["name"]
         if cus.get("icon") and os.path.isfile(cus["icon"]):
-            a["icon_file"] = cus["icon"]
+            a["icon_file"], a["own_icon"] = cus["icon"], True
         return a
 
     NAME_MAX = 40

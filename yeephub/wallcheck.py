@@ -82,9 +82,9 @@ def check_wall(root, win, where, problems, expect=None):
             problems.append(f"{where}：右邊那一塊超出視窗或蓋到封面")
 
 
-def _sized(root, win, w, h):
-    """換大小，等它真的變好：慢的電腦（雲端 Windows）上，剛打開的視窗要過一下才變成新的大小，太早量會量到舊的版面。"""
-    root.geometry(f"{w}x{h}")
+def sized(root, win, w, h, at=""):
+    """換大小，等它真的變好：慢的電腦（雲端 Windows）上，剛打開的視窗要過一下才變成新的大小，太早量會量到舊的版面。測試也用這個。"""
+    root.geometry(f"{w}x{h}{at}")
     last, same, end = None, 0, time.time() + 3
     while same < 3 and time.time() < end:
         _pump(root, 2)
@@ -127,7 +127,7 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
             win.dpi_finder = lambda root: None                             # 測的是假裝的縮放：不要發現「螢幕其實是 100%」又排回去
             who = f"{'封面牆' if home == 'wall' else '冰箱'} {'擁有者' if owner else '使用者'} {theme}{f' {extra} 個假軟體' if extra else ''} {int(scale * 100)}%"
             for w, h in sizes:
-                _sized(root, win, w, h)
+                sized(root, win, w, h)
                 where = f"{who} {w}x{h}"
                 check_wall(root, win, where, problems)
                 if shot_dir:
@@ -173,7 +173,7 @@ def run(window, shot_dir=None, light=False, scale_now=1.0, many=40):
             win.set_notice("提醒的字很長的時候也要能換行，按鈕不能被擠出去，窄的視窗按鈕放到下面。" * 2, [("知道了", lambda: None, "primary"),
                                                                               ("換回卡片", lambda: None, "flat")])
             for w, h in sizes[:1] + sizes[-1:]:
-                _sized(root, win, w, h)
+                sized(root, win, w, h)
                 check_wall(root, win, f"{who} 有提醒 {w}x{h}", problems)
             win.set_notice(None)
             dlg = win.on_looks()                                           # 換樣子：預覽圖

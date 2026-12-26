@@ -129,6 +129,36 @@ class RasterTest(unittest.TestCase):
             self.assertEqual((meet[0], cover[0]), (1.0, 2.0), want)
 
 
+class BadgeTest(unittest.TestCase):
+    """清單前面的小圖示（v0.70.0）：小小一張封面。"""
+
+    @staticmethod
+    def at(rows, x, y):
+        return tuple(rows[y][4 * x:4 * x + 4])
+
+    def test_rounded_see_through_and_edged(self):
+        for size in (18, 26, 45, 64):
+            rows = covers.badge(covers.parse(RED % ""), size)                              # 整張白的
+            self.assertEqual((len(rows), {len(r) for r in rows}), (size, {4 * size}))
+            self.assertEqual(self.at(rows, 0, 0)[3], 0)                                    # 角是透明的
+            self.assertEqual(self.at(rows, size // 2, size // 2), (255, 255, 255, 255))
+            self.assertLess(self.at(rows, size // 2, 0)[0], 215)                           # 白的封面放在白底上：有一圈線
+            self.assertEqual(self.at(rows, size // 2, 0)[3], 255)
+        black = RED.replace("#ffffff", "#101010") % ""
+        self.assertGreater(self.at(covers.badge(covers.parse(black), 30, dark=True), 15, 0)[0], 50)      # 深的放在深底：線是亮的
+
+    def test_calendar_shows_today(self):
+        day = covers.cover_for(config.find(config.load(), "daybook"))
+        seen = {bytes(b"".join(covers.badge(day, 40, {"day": str(n)}))) for n in range(1, 32)}
+        self.assertEqual(len(seen), 31)                                                    # 每一天都不一樣
+        self.assertNotIn(b"".join(covers.badge(day, 40, {"day": ""})), seen)
+        self.assertTrue(covers.badge(day, 40, {"day": "週日"}))                             # 不會寫的字就不寫，不出錯
+        box = [covers._flatten(covers._path(d), covers.IDENT)[0] for d in covers._DIGITS.values()]
+        for lines in box:
+            for x, y in (p for ln in lines for p in ln):
+                self.assertTrue(0 <= x <= 10 and 0 <= y <= 14, (x, y))
+
+
 class PreviewToolTest(unittest.TestCase):
     def test_makes_a_picture_or_says_why_not(self):
         with tempdir() as d:

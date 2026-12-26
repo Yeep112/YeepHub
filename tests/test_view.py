@@ -84,6 +84,8 @@ class ViewModeTest(unittest.TestCase):
         self.assertEqual((win.view_mode(), win.home), ("wall", "wall"))
         self.assertIsNotNone(win.wall)
         win.toggle_view()
+        self.assertEqual((win.view_mode(), type(win.wall)), ("fridge", g.Fridge))      # v0.69.0
+        win.toggle_view()
         self.assertEqual((win.view_mode(), win.wall), ("normal", None))
 
     def test_one_main_button(self):

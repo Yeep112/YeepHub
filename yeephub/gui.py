@@ -2594,25 +2594,34 @@ def shot_main(argv):
                 root.destroy()
     finally:
         demo.cleanup(root_dir)
-    # 指令面板和版本紀錄（擁有者的示範資料：看得到「收更新」和「待收」）：只給回報看
-    hub, root_dir = demo.make(owner_mode=True, home="wall")
+    # 冰箱、詳細、小視窗（擁有者的示範資料）：Claude 看真的 Windows 上長什麼樣子用，不放到網站
+    hub, root_dir = demo.make(owner_mode=True, home="fridge")
     hub.folder_alias = demo.short_paths(hub)
     root, win = tk.Tk(), None
+
+    def take(name, dlg=None):
+        _pump(root, 6)
+        time.sleep(0.3)
+        if dlg is not None:
+            dlg.top.geometry("+260+40")
+        _shot(root, os.path.join(out, f"hub-{name}.png"), dlg.top if dlg is not None else None)
+        if dlg is not None:
+            dlg.close()
     try:
-        hub.ui_set("theme", "anime")
         win = HubWindow(root, hub)
         root.geometry("1280x800+0+0")
-        _pump(root, 8)
-        win.open_palette()
-        _pump(root, 6)
-        time.sleep(0.3)
-        _shot(root, os.path.join(out, "hub-palette.png"), win.palette.top)
-        win.palette.close()
-        win.open_versions("pending")
-        win.versions_dlg.top.geometry("+300+120")
-        _pump(root, 6)
-        time.sleep(0.3)
-        _shot(root, os.path.join(out, "hub-versions.png"), win.versions_dlg.top)
+        take("fridge")
+        win.set_view_mode("wall")
+        win.show_detail("notebook")
+        take("detail")
+        win.hide_detail()
+        for name, fn in (("health", win.open_health), ("receive", win.open_receive_batch), ("settings", win.open_settings), ("looks", win.on_looks),
+                         ("welcome", lambda: WelcomeDialog(win)), ("ai", lambda: win.on_ai() or win.ai_dlg), ("activity", win.open_activity),
+                         ("versions", lambda: win.open_versions("pending") or win.versions_dlg), ("palette", lambda: win.open_palette() and win.palette)):
+            try:
+                take(name, fn())
+            except (tk.TclError, AttributeError) as e:                       # 一張拍不到不影響其他的
+                print(f"{name} 沒拍到：{e}")
     finally:
         if win:
             win.close()

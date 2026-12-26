@@ -13,7 +13,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, procs, sources, textfix
-from . import jumplist, looks, media, paint, shortcuts
+from . import covers, jumplist, looks, media, paint, shortcuts
 
 __all__ = [
     "PAD",
@@ -66,6 +66,7 @@ __all__ = [
     "letter_icon",
     "letter_image",
     "app_badge",
+    "app_image",
     "parse_geometry",
     "fit_geometry",
     "Tip",
@@ -642,10 +643,41 @@ def letter_image(win, app, size):
     return img
 
 
+def app_image(win, app, size, bg):
+    """軟體的小圖示（size 是真的像素、bg 是後面的顏色）。沒有就是 None。
+    首頁是封面牆、冰箱時是小小一張封面（v0.70.0）：清單、小視窗、指令面板和首頁是同一張圖，看顏色就認得；
+    自己畫剛好那麼大，放大的螢幕也不會一格一格的（原本的圖示只能整數倍縮小）。自己換過圖示的照舊用自己的。"""
+    if win.home != "wall" or app.get("own_icon"):
+        return win.img.fit(icon_of(app), size)
+    pic = win.card_picture(app["id"])
+    if pic is not None:
+        key = ("badge", id(pic), size, bg)
+        if key not in win.img.small:
+            win.img.small[key] = _picture_badge(win, pic, size, bg)
+        return win.img.small[key]
+    tone, tone_key = win._tone()
+    cover, words, dark = covers.cover_for(app, win.t["accent"]), win.today_words(), covers.luminance(bg) < 0.18
+    key = ("badge", cover.key, size, tone_key, dark, tuple(words.items()))
+    if key not in win.img.small:
+        rows = covers.badge(cover, size, words, tone, dark)
+        win.img.small[key] = tk.PhotoImage(master=win.root, data=paint.alpha_png(size, size, rows), format="png")
+    return win.img.small[key]
+
+
+def _picture_badge(win, pic, size, bg):
+    """使用者自己的圖片：切成方的，四個角照後面的顏色補圓。"""
+    out = tk.PhotoImage(master=win.root, width=size, height=size)
+    pic.paste(out, 0, size, size)
+    r = max(3, int(size * 0.27))
+    for which, x, y in (("nw", 0, 0), ("ne", size - r, 0), ("sw", 0, size - r), ("se", size - r, size - r)):
+        out.tk.call(out, "copy", win.paint.corner_over(r, which, out, x, y, bg), "-to", x, y)
+    return out
+
+
 def app_badge(master, win, app, size=32):
     """標題、清單前面的軟體圖示（沒有圖示就是第一個字的色塊）。size 是 100% 的像素。"""
-    icon = win.img.fit(icon_of(app), px(win, size))
     bg = str(master.cget("bg"))
+    icon = app_image(win, app, px(win, size), bg)
     if icon is None:
         return letter_icon(master, app["name"], app.get("color") or win.t["accent"], px(win, size), bg)
     w = tk.Label(master, image=icon, bg=bg, bd=0)
@@ -1386,7 +1418,7 @@ class Btn(tk.Label):
         except (AttributeError, tk.TclError):
             return
         w = (text_w if words else size) + 2 * pad_x
-        if self.min_w > w:          # 字照樣置中
+        if self.min_w > w:          # 圖示和字照樣一起置中
             w = int(self.min_w)
         h = line * len(lines) + 2 * pad_y
         chip = self.kind.startswith("chip")
@@ -1398,7 +1430,7 @@ class Btn(tk.Label):
         under = self.under()
         prog = (round(self._bar, 2), paint.mix(fill, paint.readable(fg, fill, 3) if self._disabled else fg, 0.28)) \
             if self._bar is not None else None
-        icon = (glyph, fg, size, pad_x if words else (w - size) // 2) if glyph else None
+        icon = (glyph, fg, size, (w - (text_w if words else size)) // 2) if glyph else None      # 按鈕拉寬時圖示跟著字，不留在最左邊
         img = painter(self.win).rounded(w, h, r, fill, under, border=border, top=top, edge=edge, progress=prog, icon=icon)
         shown = " " * pre + words if glyph else words
         key = (str(img), shown, fg, under, self._disabled)
@@ -1464,15 +1496,22 @@ class Flow(tk.Frame):
     def queue_reflow(self):
         """等裡面的東西算好自己要多寬再排（改了字之後馬上量還是舊的）。"""
         if self._job is None:
-            self._job = self.after_idle(self.reflow)
+            self._job = self.after_idle(self._idle)
 
-    def destroy(self):
+    def _idle(self):
+        self._job = None
+        self.reflow()
+
+    def _forget_job(self):
         if self._job is not None:
             try:
                 self.after_cancel(self._job)
             except tk.TclError:
                 pass
             self._job = None
+
+    def destroy(self):
+        self._forget_job()
         super().destroy()
 
     def clear(self):
@@ -1486,7 +1525,7 @@ class Flow(tk.Frame):
             self.reflow()
 
     def reflow(self):
-        self._job = None
+        self._forget_job()                 # 現在就排：排隊等著的那次不用了（v0.70.0；以前視窗關掉以後它還會跑，印一行錯誤）
         try:
             if not self.winfo_exists():
                 return

@@ -672,6 +672,66 @@ def raster(cover, w, h, label=0, radius=0, page="#ffffff", tone=None):
     return done
 
 
+# 數字的筆畫（10×14 的格子）：小圖示上的日期。Tk 的圖不能寫字，自己畫就不用管字型
+_DIGITS = {
+    "0": "M5 1.2C8.2 1.2 8.8 4.2 8.8 7S8.2 12.8 5 12.8 1.2 9.8 1.2 7 1.8 1.2 5 1.2Z",
+    "1": "M2.4 3.8L6 1.4V12.8",
+    "2": "M1.6 4.2C1.6 2.3 3 1.2 5 1.2S8.4 2.4 8.4 4.2C8.4 7.2 1.8 9.4 1.6 12.6H8.8",
+    "3": "M1.8 2.4C2.6 1.6 3.8 1.2 5 1.2 7 1.2 8.2 2.3 8.2 3.9 8.2 5.6 6.8 6.6 4.6 6.6 7.2 6.6 8.7 7.8 8.7 9.6 8.7 11.6 7.1 12.8 4.9 12.8 3.4 12.8 2.2 12.3 1.4 11.5",
+    "4": "M6.8 12.8V1.4L1.2 9.4H9.2",
+    "5": "M8 1.4H2.6L2 6.4C2.8 5.8 3.8 5.5 4.8 5.5 7.2 5.5 8.7 7 8.7 9.1 8.7 11.3 7.1 12.8 4.8 12.8 3.4 12.8 2.3 12.4 1.4 11.6",
+    "6": "M7.8 2C7 1.5 6.2 1.2 5.3 1.2 2.6 1.2 1.2 3.8 1.2 7.6 1.2 11 2.6 12.8 5 12.8S8.8 11.2 8.8 9 7.3 5.4 5.2 5.4C3.4 5.4 1.9 6.4 1.3 8",
+    "7": "M1.4 1.4H8.8L4 12.8",
+    "8": "M5 6.6C3 6.6 1.9 5.4 1.9 3.9S3.1 1.2 5 1.2 8.1 2.3 8.1 3.9 7 6.6 5 6.6C2.7 6.6 1.3 7.9 1.3 9.7S2.8 12.8 5 12.8 8.7 11.6 8.7 9.7 7.3 6.6 5 6.6Z",
+    "9": "M2.2 12C3 12.5 3.8 12.8 4.7 12.8 7.4 12.8 8.8 10.2 8.8 6.4 8.8 3 7.4 1.2 5 1.2S1.2 2.8 1.2 5 2.7 8.6 4.8 8.6C6.6 8.6 8.1 7.6 8.7 6",
+}
+
+
+def _write(img, text, x, y, size, color, angle):
+    """在 (x, y) 寫數字：y 是底線、x 是中間（跟 SVG 的 text-anchor="middle" 一樣）。"""
+    k, step = size * 0.72 / 14, 11.6
+    m = _mul(_mul((1, 0, 0, 1, x, y), _matrix(f"rotate({-angle})")), (k, 0, 0, k, -k * (step * len(text) - 1.6) / 2, -k * 12.8))
+    for i, ch in enumerate(text):
+        lines, closed = _flatten(_path(_DIGITS[ch]), _mul(m, (1, 0, 0, 1, i * step, 0)))
+        img.fill(_outline(lines, closed, 2.6 * k), color)
+
+
+def badge(cover, size, words=None, tone=None, dark=False):
+    """清單前面的小圖示（v0.70.0）：和首頁同一張封面，圓角、外面透明，邊緣描一圈淡淡的線（白的封面放在白底、深的放在深底，才看得出邊）。
+    words：{"day": "27"}；dark：後面是深色的。→ [一列一列的 RGBA bytes]。"""
+    s = max(8, int(size))
+    img, texts = raster(cover, s, s, tone=tone)
+    for live, x, y, px_, color, angle, _anchor, raw in texts:
+        text = str((words or {}).get(live, raw))
+        if text and all(c in _DIGITS for c in text):
+            _write(img, text, x, y, px_, color, angle)
+    r, line, ring = s * 0.27, max(1.0, s / 34), 255 if dark else 0
+
+    def cover_at(i, j, grow):
+        """這個像素有多少在圓角方形裡（grow：往內縮多少）。"""
+        a, b, rr = i + 0.5 - grow, j + 0.5 - grow, r - grow
+        w = s - 2 * grow
+        a, b = min(a, w - a), min(b, w - b)
+        if a < rr and b < rr:
+            d = rr - math.hypot(rr - a, rr - b)
+        else:
+            d = min(a, b)
+        return max(0.0, min(1.0, d + 0.5))
+    rows = []
+    for j in range(s):
+        src, out = img.rows[j], bytearray(4 * s)
+        for i in range(s):
+            q, edge = 3 * i, min(i, j, s - 1 - i, s - 1 - j)
+            if edge > r:
+                out[4 * i:4 * i + 4] = src[q:q + 3] + b"\xff"
+                continue
+            full = cover_at(i, j, 0)
+            t = 0.2 * max(0.0, full - cover_at(i, j, line))
+            out[4 * i:4 * i + 4] = bytes([int(v + (ring - v) * t) for v in src[q:q + 3]] + [int(255 * full + 0.5)])
+        rows.append(bytes(out))
+    return rows
+
+
 def steps(cover, w, h, label=0, radius=0, page="#ffffff", tone=None):
     """raster 的分段版：每畫完一個圖形 yield None，最後 yield (Raster, [字])。很大的一張（4K 螢幕）要 0.1 秒，分段做中間滑鼠還能動。"""
     w, h = max(1, int(w)), max(1, int(h))

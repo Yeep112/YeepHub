@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import ROOT, __version__, config, estimate, localapps, procs, sources, textfix
 from . import jumplist, looks, media, paint, shortcuts
 from .gui_base import *  # noqa: F401,F403
+from .gui_preview import CoverArt
 from .gui_dialogs import *  # noqa: F401,F403
 from .gui_progress import *  # noqa: F401,F403
 
@@ -42,10 +43,11 @@ def ci_short(text, full=False):
 class Card(RoundFrame):
     def __init__(self, master, win, app):
         self.win, self.app, self.t, self.f = win, app, win.t, win.f
+        self.beside = win.wall is not None          # 首頁是封面牆、冰箱：這張卡片是右邊的「詳細」（v0.70.0：上面放封面、名字大一點、不重複寫）
         self._shot = None                  # 上緣現在放的圖（圓角要照它的像素畫）
         self._top_fill = None              # 沒有截圖時上緣的顏色
         super().__init__(master, win, r=14, fill=self.t["surface"], border=self.t["border"],
-                         outer=self.t["side"] if win.wall is not None else self.t["bg"])        # 封面牆：放在右邊深色那一塊裡
+                         outer=self.t["side"] if self.beside else self.t["bg"])        # 封面牆：放在右邊深色那一塊裡
         self.busy = False
         self.notes_open = False
         self.owner_notes_open = False   # 待收那一版的重點（worklog）展開了嗎
@@ -55,7 +57,7 @@ class Card(RoundFrame):
         self.stage_pct, self.stage_text = 0, ""
         self.v = None
         self.fail = None           # 一開就結束：{"code", "log", "tail"}
-        self.open_btn = None
+        self.open_btn = self.lead_btn = self.more_btn = None
         self.prog = self.prog_lbl = None
         self._width = 0
         self._band_key, self._band_w = None, 0
@@ -76,6 +78,7 @@ class Card(RoundFrame):
         self.thumb = tk.Label(self.top, bg=self.t["surface2"], bd=0, padx=0, pady=0, cursor="hand2")
         self.thumb.wrap = False
         self.thumb.bind("<Double-Button-1>", lambda e: self.on_open())
+        self.art = CoverArt(self.top, win, S) if self.beside else None
         self.band = tk.Canvas(self, height=BAND, highlightthickness=0, bd=0, bg=S)
         self.band.place(in_=self.top, relx=0, rely=1.0, anchor="sw", relwidth=1.0, height=BAND)
         self.band.bind("<Configure>", lambda e: self.draw_band())
@@ -91,19 +94,21 @@ class Card(RoundFrame):
             self.icon_lbl = letter_icon(head, app["name"], app.get("color") or self.t["accent"],
                                         int(36 * win.ui_scale()), S)
         self.icon_lbl.wrap = False
-        self.icon_lbl.grid(row=0, column=0, sticky="w", padx=(0, 10))
+        if not self.beside:
+            self.icon_lbl.grid(row=0, column=0, sticky="w", padx=(0, 10))
         # 狀態點（v0.32.0）：圖示右下角。綠＝最新、藍＝有新版、紫＝可以收、橘＝要修（v0.50.0：畫進圖示裡）
         self.icon_img = icon
         self.dot_state = self.dot_color = None
         title = app["name"] + ("（本身）" if app.get("role") == "hub" else "")
-        self.title_lbl = Para(head, text=title, font=self.f.h2, bg=S, fg=self.t["text"], anchor="w",
+        self.title_lbl = Para(head, text=title, font=self.f.h1 if self.beside else self.f.h2, bg=S, fg=self.t["text"], anchor="w",
                                   justify="left")
         self.title_lbl.grid(row=0, column=1, sticky="w")
-        for w in (head, self.title_lbl, self.icon_lbl):          # 按住名字拖到別張卡片上：換位置（v0.8.0）
+        for w in () if self.beside else (head, self.title_lbl, self.icon_lbl):          # 按住名字拖到別張卡片上：換位置（v0.8.0）
             w.bind("<ButtonPress-1>", lambda e: win.drag_start(self, e), add="+")
             w.bind("<B1-Motion>", win.drag_move, add="+")
             w.bind("<ButtonRelease-1>", win.drag_end, add="+")
-        self.title_lbl.configure(cursor="fleur")
+        if not self.beside:
+            self.title_lbl.configure(cursor="fleur")
         self.pin_btn = Btn(head, win, "☆", command=self.on_pin, kind="ghost", font=self.f.h3,
                            tip="釘選：放到最上面那一排")
         self.pin_btn.configure(padx=px(win, 6), pady=px(win, 3))
@@ -301,6 +306,13 @@ class Card(RoundFrame):
             self._top_fill = self.t["surface2"]
             self.thumb.configure(text="", anchor="center")
             self.thumb.place(x=0, y=0, relwidth=1.0, height=ih)
+            if self.art is not None:
+                self.art.place_forget()
+        elif self.art is not None:               # 詳細：和首頁同一張封面。縮成這麼小的截圖看不出是什麼
+            ih = px(self.win, 124)
+            self._shot = self.art.show(self.app, iw, ih)
+            self.art.place(x=0, y=0, width=iw, height=ih)
+            self.thumb.place_forget()
         elif self.shot_path:
             self._shot_waiting = waiting
             # 截圖捲進畫面才讀（v0.26.0，改善建議「流暢度」）：還沒看到的先放一樣大的空白，捲到了 HubWindow 再叫 fit()
@@ -379,7 +391,7 @@ class Card(RoundFrame):
         self._fit_used = (want, width)
         self.fit_top(width, want)
         left = self.winfo_rootx()
-        side = self.icon_lbl.winfo_reqwidth() + 10 + self.pin_btn.winfo_reqwidth() + 8
+        side = (0 if self.beside else self.icon_lbl.winfo_reqwidth() + 10) + self.pin_btn.winfo_reqwidth() + 8
         if self.side.winfo_children():
             # 列表排法：按鈕在名字右邊；很窄、名字會被擠到放不下時，按鈕改放到名字下面一行
             sw = self.side.winfo_reqwidth()
@@ -402,6 +414,7 @@ class Card(RoundFrame):
             else:
                 self.chips.grid(row=1, column=0, columnspan=5, sticky="ew", padx=0, pady=(8, 0))
         self.title_lbl.configure(wraplength=max(80, width - 2 * PAD - side - 12))
+        self.fit_lead(width)
         for w in _descendants(self):
             if w.winfo_class() != "Label" or isinstance(w, Btn) or not getattr(w, "wrap", True) \
                     or w is self.title_lbl:
@@ -505,7 +518,10 @@ class Card(RoundFrame):
     @staticmethod
     def data_line(data, compact):
         when = ("舊資料・" if data.get("stale") else "") + (_ago(data.get("updated")) or "")
-        return "　·　".join(x for x in (data.get("line") if not compact else "", when) if x)
+        line = data.get("line") if not compact else ""
+        if not line and when:                                 # 沒有那句話時，單獨寫「剛剛」看不懂。一直都要有字：一下有一下沒有的話整張要重做
+            when += "更新"
+        return "　·　".join(x for x in (line, when) if x)
 
     def hard_view(self, v):
         """view 裡「變了就要整張重畫」的部分。拿掉畫面上看不到的（幾點查的、估時間用的原始數字），
@@ -644,11 +660,12 @@ class Card(RoundFrame):
             tone, text = "warn", "比網站新・還沒發佈"
         elif v.get("just_published"):              # v0.20.0：剛發佈，網站（GitHub）幾分鐘後才看得到
             tone, text = "info", "剛發佈・網站更新中"
-        self.chip(text, tone)
+        if not (self.beside and status == "update" and not ahead):        # 詳細：下面那一塊就寫著哪一版
+            self.chip(text, tone)
         finished = self.finished()                  # 剛收完的那一分鐘（v0.58.0）
         if finished and (lst or tile):
             self.chip(self.finished_text(finished, chip=True), "good")
-        elif has_pending(v) and not finished:
+        elif has_pending(v) and not finished and not self.beside:
             quiet = v.get("rules_only")
             self.chip(f"待收 v{v['pending']['version']}" + ("・可以晚點收" if quiet else ""), "muted" if quiet else "owner")
         # 精簡的一格剛收完（v0.61.0）：「收更新」那顆不見了，按鈕可能從兩排變一排；那一分鐘照原本的高度撐著，整列才不會變矮
@@ -768,8 +785,9 @@ class Card(RoundFrame):
                 box.columnconfigure(0, weight=1)
                 self.label(box, self.other_update_text(v), "muted").grid(row=0, column=0, sticky="ew")
                 fl = Flow(box, self.t["surface"], hgap=8, vgap=2)
-                fl.grid(row=1, column=0, sticky="ew")
-                self.update_btn = fl.add(self.flow_link(fl, "更新", self.on_update))
+                fl.grid(row=1, column=0, sticky="ew", pady=(6 if self.beside else 0, 0))
+                self.update_btn = fl.add(Btn(fl, self.win, "更新", command=self.on_update, kind="soft") if self.beside
+                                         else self.flow_link(fl, "更新", self.on_update))
                 if self.busy:
                     self.update_btn.off("正在忙：等這個動作做完")
         elif status == "update" and not (self.busy and self.stage):
@@ -967,7 +985,8 @@ class Card(RoundFrame):
             self.label(self.body, "\n".join(entry_notes), "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))
             r += 1
         # 按鈕。每張卡片只有一顆主要按鈕（實心色）：有新版時是「更新」，「開啟」就變成外框（v0.15.0）
-        self.open_btn = self.fold_btn = None
+        self.open_btn = self.fold_btn = self.lead_btn = None
+        self.more_btn = None
         main = self.main_action(v)
         host = self.side if lst else self.actions
         put = (lambda b: (b.pack(side="left", padx=(6, 0)), b)[1]) if lst else self.actions.add
@@ -1028,6 +1047,8 @@ class Card(RoundFrame):
                 b = self.actions.add(Btn(self.actions, self.win, "安裝發佈版" if need_copy else "安裝",
                                          command=self.on_install_default,
                                          kind="primary" if main == "install" else "secondary"))
+                if main == "install":
+                    self.lead_btn = b
                 if not pub:
                     b.off("還沒查到已發佈的版本：先按上面的「檢查更新」")
                 elif self.busy:
@@ -1044,6 +1065,15 @@ class Card(RoundFrame):
             self.draw_band()
             self.queue_fit()
             return
+        self.lead_btn = self.lead_btn or self.open_btn
+        if self.beside and v["website_only"] and not v["is_installed"]:
+            self.lead_btn = self.actions.add(self.site_btn())
+        if self.beside and self.lead_btn is not None:            # 詳細：最重要的那一顆佔滿一排，「更多」在它右邊（fit_lead）
+            self.actions.items.remove(self.lead_btn)
+            self.actions.items.insert(0, self.lead_btn)
+            self.more_btn = self.more_action()
+            self.actions.items.remove(self.more_btn)
+            self.actions.items.insert(1, self.more_btn)
         ctx = None
         for a in self.win.hub.actions(app):            # yeep.json 和外掛加的按鈕（v0.7.0）
             label = a["label"]
@@ -1059,18 +1089,37 @@ class Card(RoundFrame):
             b = Btn(self.actions, self.win, ("↗ " if a.get("url") else "▤ ") + label, kind="chip",
                     command=lambda a=a: self.win.run_action(self, a))
             self.actions.add(b)
-        if v["website_only"] and not v["is_installed"]:
-            self.actions.add(Btn(self.actions, self.win, f"前往 {app['name']} 網站", kind="primary",
-                                 command=lambda: webbrowser.open(app["published"]["website"])))
+        if v["website_only"] and not v["is_installed"] and not self.beside:
+            self.actions.add(self.site_btn())
         for e in app.get("entries", []) if not v["is_installed"] else ():      # 裝好的：收進「⋯ 更多」（v0.52.0），每張卡片只剩開啟和更多
             if e.get("url"):
                 self.actions.add(Btn(self.actions, self.win, e["label"], command=lambda u=e["url"]: webbrowser.open(u)))
-        self.more_btn = self.actions.add(Btn(self.actions, self.win, "⋯ 更多", command=self.on_more, kind="secondary"))
+        if self.more_btn is None:
+            self.more_btn = self.more_action()
         if self.win.compact:         # 精簡排法點開的那一格
             self.fold_btn = self.actions.add(self.flow_link(self.actions, "▴ 收起", self.toggle_tile))
         self.update_btn_progress()
         self.draw_band()
         self.queue_fit()
+
+    def site_btn(self):
+        app = self.app
+        return Btn(self.actions, self.win, f"前往 {app['name']} 網站", kind="primary",
+                   command=lambda: webbrowser.open(app["published"]["website"]))
+
+    def more_action(self):
+        return self.actions.add(Btn(self.actions, self.win, "⋯ 更多", command=self.on_more, kind="secondary"))
+
+    def fit_lead(self, width):
+        """詳細（v0.70.0）：「開啟」拉到和「更多」合起來剛好一整排。每個軟體都在同一個位置、一樣大，不用找。"""
+        b, m = self.lead_btn, self.more_btn
+        if not self.beside or b is None or m is None or not b.winfo_exists():
+            return
+        room = width - 2 * PAD - 2 * int(str(self.cget("highlightthickness"))) - self.actions.hgap - m.winfo_reqwidth()
+        if b.min_w != room:
+            b.min_w = room
+            b._paint(False)
+            self.actions.queue_reflow()
 
     # 更新的說明、待收那一版的重點：同一個說法（v0.61.0；以前一個叫「N 條說明」、一個叫「N 個重點」）。
     # 不要比「▾ 3 個重點」長：這一排在窄的卡片、放大的螢幕要和收更新時的「看進度」佔一樣多排，不然一按收更新卡片就變矮

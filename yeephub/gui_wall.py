@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import collections
-import math
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -16,6 +15,7 @@ from tkinter import ttk
 
 from . import covers, looks, paint, wallplan
 from .gui_base import *  # noqa: F401,F403
+from .gui_preview import draw_live
 
 __all__ = ["Wall", "Side", "wall_ink"]
 
@@ -331,16 +331,8 @@ class Wall(tk.Frame):
         return out
 
     def _live(self, tile, tx, look):
-        """封面上會變的字（Daybook 的今天幾號）。SVG 的字以底線對齊，Tk 是以中間對齊：照字型的高度換算。"""
-        live, x, y, size, color, angle, _anchor, raw = tx
-        text = look["live"].get(live, raw)
-        f = self.font(size)
-        a = math.radians(angle)
-        down = (math.sin(a), math.cos(a))
-        up = 0.36 * size                                    # 數字的中間在底線上面多少
-        off = f.metrics("ascent") - up - f.metrics("linespace") / 2
-        self.canvas.create_text(tile.x + x - (up + off) * down[0], tile.y + y - (up + off) * down[1], text=text, font=f, fill=color,
-                                angle=angle, tags=(tile.tag,))
+        """封面上會變的字（Daybook 的今天幾號）。"""
+        draw_live(self.canvas, tile.x, tile.y, tx, look["live"], self.font(tx[3]), tile.tag)
 
     # ---- 使用者自己的 GIF：滑鼠在上面才動 ----
     _gif = None                          # (tile, 圖, 第幾格, after 的工作)
@@ -757,7 +749,7 @@ class Side(RoundFrame):
         head.columnconfigure(1, weight=1)
         app = r.get("app")
         if app is not None:
-            app_badge(head, win, app, size=26).grid(row=0, column=0, padx=(0, px(win, 9)))
+            app_badge(head, win, app, size=30).grid(row=0, column=0, padx=(0, px(win, 10)))
         p["title"] = Para(head, text=r.get("title") or "", font=f.h2, fg=fg, bg=bg, anchor="w", justify="left",
                           wraplength=self.text_width() - (px(win, 35) if app is not None else 0))
         p["title"].grid(row=0, column=1, sticky="w")

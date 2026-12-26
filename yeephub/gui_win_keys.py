@@ -459,8 +459,7 @@ class Palette:
         img, text = None, it["text"]
         if not it.get("deep"):
             app = max((a for a in win.hub.apps() if a["name"] in text), key=lambda a: len(a["name"]), default=None)
-            path = icon_of(app) if app else None
-            img = win.img.fit(path, size) if path else None
+            img = app_image(win, app, size, bg) if app else None
         if img is None:
             name = next((i for w, i in self.ICON_WORDS if w in text), "command")
             img = win.paint.icon(name, size - size // 5, win.t["accent"], bg)

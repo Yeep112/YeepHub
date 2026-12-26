@@ -40,6 +40,22 @@ class PaintTest(unittest.TestCase):
         self.assertEqual(paint.break_text(self.measure, "第一行\n第二行", 200), "第一行\n第二行")
         self.assertEqual(paint.break_text(self.measure, "一個字也放不下", 5).replace("\n", ""), "一個字也放不下")   # 不會無限迴圈
 
+    def test_break_text_facts_and_units(self):
+        """v0.70.0：一項一項的事實整項換行、不留落單的「·」；數字和單位不拆開；最後一行不會只剩一個字。"""
+        text = "下載約 1.9 MB　·　裝好約 8.6 MB　·　時間：約 1～7 秒"
+        self.assertEqual(paint.break_text(self.measure, text, 300).split("\n"), ["下載約 1.9 MB", "裝好約 8.6 MB", "時間：約 1～7 秒"])
+        self.assertEqual(paint.break_text(self.measure, text, 420).split("\n"), ["下載約 1.9 MB　·　裝好約 8.6 MB", "時間：約 1～7 秒"])
+        for width in range(200, 420, 10):
+            for ln in paint.break_text(self.measure, "用了 3 小時又 20 分鐘，下載 18.5 MB（約 5～11 分鐘）", width).split("\n"):
+                self.assertFalse(ln.endswith("約"), (width, ln))
+                for whole in ("3 小時", "20 分鐘", "18.5 MB", "5～11 分鐘"):
+                    self.assertFalse(any(ln.endswith(whole[:n]) for n in range(1, len(whole)) if whole[n - 1] in "0123456789～"
+                                         and not ln.endswith(whole)), (width, ln))
+        out = paint.break_text(self.measure, "把看到的照片存到自己的手機或電腦裡", 320).split("\n")
+        self.assertEqual("".join(out), "把看到的照片存到自己的手機或電腦裡")
+        self.assertGreater(len(out[-1]), 1)
+        self.assertEqual(paint.break_text(self.measure, "　v1.2.3 前面的空白留著，後面換行", 200).split("\n")[0][0], "　")
+
     def test_text_on_app_colors_is_readable(self):
         from yeephub import config
         for app in config.load()["apps"]:
