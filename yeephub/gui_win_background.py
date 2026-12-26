@@ -48,6 +48,9 @@ class BackgroundMixin:
         if self._closed or self.hidden():
             return []
         done = self.hub.auto_updated_unseen()
+        if done and self.wall is not None and not self.notice_state:
+            self._auto_notice(done)
+            return done
         for aid, _name, ver, notes in done:
             card = self.cards.get(aid)
             if card is not None and not card.busy:
@@ -56,6 +59,18 @@ class BackgroundMixin:
             self.show_flash("已自動更新：" + "、".join(f"{n} v{v}" for _a, n, v, _x in done) + "（卡片上有這版改了什麼）",
                             secs=10, force=True)
         return done
+
+    def _auto_notice(self, done):
+        """首頁是封面牆（v0.83.0）：上面一條寫自動換了哪幾個，旁邊就看得到各多了什麼（以前說「卡片上有」，封面牆上沒有卡片）。"""
+        bye = lambda: self.set_notice(None)
+        if len(done) == 1:
+            aid, name, ver, notes = done[0]
+            self.set_notice(f"{name} 自動更新到 v{ver} 了" + (f"：{sources.brief(notes[0], 40)}。" if notes else "。"),
+                            ([("多了什麼", lambda: (bye(), self.open_notes(aid)), "primary")] if notes else []) + [("知道了", bye, "flat" if notes else "primary")])
+            return
+        names = "、".join(n for _a, n, _v, _x in done[:4]) + (f" 等 {len(done)} 個" if len(done) > 4 else "")
+        self.set_notice(f"不在的時候自動更新好了：{names}。點名字看多了什麼。",
+                        [(n, lambda a=a: self.open_notes(a), "flat") for a, n, _v, notes in done[:3] if notes] + [("知道了", bye, "primary")])
 
     def tell_new_apps(self):
         """清單多了新的軟體（v0.44.0）：動態島說一次它是做什麼的。第一次使用（引導會列全部軟體）只記下來、不說。"""

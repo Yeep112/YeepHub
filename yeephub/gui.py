@@ -1290,13 +1290,16 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         except tk.TclError:
             return None
 
-    def remember_dialog(self, key, top):
+    def remember_dialog(self, key, top, height=None):
+        """height：這次自己縮矮的（說明不多），記原本的高度，下一次說明多的才不會也那麼矮（v0.84.0）。"""
         if getattr(self.hub, "demo_root", None) and not getattr(self, "remember_in_demo", False):
             return
         try:
             geo = top.geometry()
         except tk.TclError:
             return
+        if height and parse_geometry(geo):
+            geo = re.sub(r"^(\d+)x\d+", lambda m: f"{m.group(1)}x{int(height)}", geo)
         if not parse_geometry(geo) or parse_geometry(geo)[0] < 50:
             return
         saved = dict(self.hub.ui_get("dlg_geo", {}) or {})

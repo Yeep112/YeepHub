@@ -140,6 +140,69 @@ class NotesTest(unittest.TestCase):
         w.notes_dlg.close()
         w.versions_dlg.close()
 
+    def test_tell_a_colleague(self):
+        """「複製給同事」（v0.84.0）：一段貼得出去的話，只有公開的說明和網址；還沒發佈的、自己加的沒有。"""
+        w = self.open()
+        self.assertIsNone(w.open_notes("notebook").share_btn)                                  # 等你收的：大家還拿不到
+        w.notes_dlg.close()
+        demo.calm(self.hub)
+        w.refresh_cards()
+        dlg = w.open_notes("magictool")
+        dlg.share_btn.invoke()
+        text = self.root.clipboard_get()
+        self.assertEqual(text.splitlines(), ["Magic Tool 更新到 v0.9.0", "・搜尋打想做的事就找得到", "・修好幾個小問題", "・停在小圖上就看得到大圖", "・按空白鍵也可以",
+                                             "・樣品可以加照片", "完整說明和下載：https://yeep112.github.io/YeepHub/#app/magictool"])
+        self.assertIn("已複製", dlg.share_btn.cget("text"))
+        self.assertNotIn(self.d, text)
+        dlg = w.open_notes("tallomi")
+        dlg.share_btn.invoke()
+        self.assertIn("https://yeep112.github.io/tallomi/", self.root.clipboard_get())          # 有自己的網站就給那一個
+        self.assertNotIn("09:10", self.root.clipboard_get())                                    # 卡片上的數字不會跟著出去
+        app = dict(self.hub.app("magpie"))
+        many = [("2.0.0", "", [f"第 {i} 件事" for i in range(9)])]
+        self.assertIn("（還有 3 項）", self.gui.share_text(self.hub, app, many))
+        w.notes_dlg.close()
+
+    def test_keyboard_scrolls_long_notes(self):
+        w = self.open()
+        pend, _ = self.hub.store.get_cache("notebook", "pending")
+        self.hub.store.put_cache("notebook", "pending", dict(pend, notes=[LONG] * 8))
+        w.refresh_cards()
+        dlg = w.open_notes("notebook")
+        self.gui._pump(self.root, 5)
+        event = mock.Mock(widget=dlg.top)
+        self.assertEqual(dlg._key_scroll(event, 1.0), "break")
+        self.assertGreater(dlg.canvas.yview()[0], 0.2)
+        self.assertEqual(dlg._key_scroll(event, 0.0), "break")
+        self.assertEqual(dlg.canvas.yview()[0], 0.0)
+        self.assertIsNone(dlg._key_scroll(mock.Mock(widget=tk.Entry(dlg.top)), (2, "units")))   # 正在打字：不搶
+        dlg.close()
+
+    def test_updated_by_itself_while_you_were_away(self):
+        """v0.83.0：自動更新裝好的，回來時上面寫一條、旁邊看得到多了什麼（以前說「卡片上有」，封面牆上沒有卡片）。"""
+        w = self.open(owner=False)
+        hub = self.hub
+        demo.calm(hub)
+        w.refresh_cards()
+        hub.note_auto_updated("magictool", "0.9.0", ["搜尋打想做的事就找得到：打「量電阻」也可以", "第二條"])
+        self.assertTrue(w.tell_auto_updated())
+        self.assertEqual(w.notice_state["text"], "Magic Tool 自動更新到 v0.9.0 了：搜尋打想做的事就找得到。")
+        say = {b[0]: b[1] for b in w.notice_state["buttons"]}
+        self.assertEqual(list(say), ["多了什麼", "知道了"])
+        say["多了什麼"]()
+        self.gui._pump(self.root, 3)
+        self.assertEqual(w.notes_dlg.aid, "magictool")
+        self.assertIsNone(w.notice_state)
+        w.notes_dlg.close()
+        self.assertEqual(w.tell_auto_updated(), [])                                            # 只說一次
+        for aid in ("magictool", "magpie", "inspectr", "notebook", "daybook"):
+            hub.note_auto_updated(aid, "0.9.0", ["好了"])
+        w.tell_auto_updated()
+        self.assertIn("等 5 個", w.notice_state["text"])
+        self.assertEqual([b[0] for b in w.notice_state["buttons"]], ["Magic Tool", "Magpie", "Inspectr", "知道了"])
+        w.notice_state["buttons"][-1][1]()
+        self.assertIsNone(w.notice_state)
+
     def test_nothing_written_opens_the_card(self):
         w = self.open(owner=False)
         self.hub.store.put_cache("magpie", "published", {"version": "0.9.0", "notes": []})
@@ -167,11 +230,27 @@ class NotesTest(unittest.TestCase):
         self.hub.store.put_cache("notebook", "pending", dict(pend, notes=[LONG] * 6, history=[["1.1.5", "2026-12-12", [LONG, "Curie–Weiss：θ 的誤差比數值還大時不寫"]]]))
         w.refresh_cards()
         dlg = w.open_notes("notebook")
+        self.gui._pump(self.root, 5)
+        tall = dlg.top.winfo_height()
+        self.assertGreater(tall, 600)
         for size in ("660x640", "400x420", "900x700"):
             dlg.top.geometry(size)
             self.gui._pump(self.root, 6)
             found, _n = layoutcheck.audit(dlg.top, size)
             self.assertEqual(found, [])
+        dlg.close()
+        self.hub.store.section("ui").pop("geo_notes_dlg", None)
+        dlg = w.open_notes("yeephub")                                                       # 只有三條短的：視窗矮一點，全部看得到、不用捲
+        self.gui._pump(self.root, 5)
+        self.assertLess(dlg.top.winfo_height(), tall - 80)
+        self.assertEqual(dlg.canvas.yview(), (0.0, 1.0))
+        self.assertEqual(layoutcheck.audit(dlg.top, "短的")[0], [])
+        w.remember_in_demo = True
+        dlg.close()
+        dlg = w.open_notes("notebook")                                                      # 縮矮的高度沒有記下來：說明多的照樣開那麼高
+        self.gui._pump(self.root, 5)
+        self.assertGreater(dlg.top.winfo_height(), tall - 40)
+        dlg.close()
 
 
 if __name__ == "__main__":

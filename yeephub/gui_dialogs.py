@@ -407,6 +407,8 @@ class _Dialog:
         top.bind("<MouseWheel>", lambda e: self._wheel(-1 if e.delta > 0 else 1))
         top.bind("<Button-4>", lambda e: self._wheel(-1))
         top.bind("<Button-5>", lambda e: self._wheel(1))
+        for key, how in (("Up", (-2, "units")), ("Down", (2, "units")), ("Prior", (-1, "pages")), ("Next", (1, "pages")), ("Home", 0.0), ("End", 1.0)):
+            top.bind(f"<{key}>", lambda e, how=how: self._key_scroll(e, how))        # 長的說明用鍵盤也捲得動（v0.84.0）
         self.foot = Flow(top, t["surface"])
         self.foot.grid(row=3, column=0, sticky="ew", padx=18, pady=12)
 
@@ -505,6 +507,13 @@ class _Dialog:
         if self._fit_job is None:
             self._fit_job = self.top.after_idle(self.fit_rows)
 
+    def _key_scroll(self, e, how):
+        """↑ ↓、PgUp PgDn、Home End 捲動內容；正在打字、選清單的時候不搶。"""
+        if isinstance(e.widget, (tk.Entry, tk.Text, tk.Listbox, ttk.Combobox)) or self.canvas.yview() == (0.0, 1.0):
+            return None
+        self.canvas.yview_scroll(*how) if isinstance(how, tuple) else self.canvas.yview_moveto(how)
+        return "break"
+
     def _wheel(self, step):
         try:
             if self.canvas.yview() != (0.0, 1.0):
@@ -512,6 +521,10 @@ class _Dialog:
         except tk.TclError:
             pass
         return "break"
+
+    def keep_height(self):
+        """關掉時要記的高度；None＝現在多高就記多高。"""
+        return None
 
     def clear(self):
         self._fold_bodies = []
@@ -567,7 +580,7 @@ class _Dialog:
     def close(self):
         if self.attr and getattr(self.win, self.attr, None) is self:
             setattr(self.win, self.attr, None)
-        self.win.remember_dialog(self.geo_key, self.top)
+        self.win.remember_dialog(self.geo_key, self.top, self.keep_height())
         try:
             if self._fit_job is not None:
                 self.top.after_cancel(self._fit_job)
@@ -926,6 +939,8 @@ class ReceiveBatchDialog(_Dialog):
             self.one_btns[card.app["id"]] = one
             if v.get("receive_fail"):
                 Btn(side, win, "看紀錄", command=card.on_receive_log).grid(row=1, column=0, sticky="e", pady=(4, 0))
+            elif ok and said:
+                Btn(side, win, "改了什麼", kind="ghost", command=lambda a=card.app["id"]: win.open_notes(a)).grid(row=1, column=0, sticky="e", pady=(2, 0))      # 先看再決定收哪幾個（v0.84.0）
         self.start_btn = Btn(self.foot, win, "開始", kind="owner", command=self.start)
         self.foot.add(self.start_btn)
         self.foot.add(Btn(self.foot, win, "收更新前檢查", command=lambda: (self.close(), win.open_receive_check())))

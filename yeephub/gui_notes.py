@@ -12,7 +12,7 @@ from .gui_preview import *  # noqa: F401,F403
 from .gui_dialogs import *  # noqa: F401,F403
 from .gui_dialogs import _Dialog
 
-__all__ = ["NotesDialog", "notes_for"]
+__all__ = ["NotesDialog", "notes_for", "share_text"]
 
 
 def notes_for(hub, app, v, ver=None):
@@ -30,6 +30,16 @@ def notes_for(hub, app, v, ver=None):
     if card_status(v) in ("update", "skipped", "paused"):
         return "update", have, [r for r in sources.notes_between(v.get("published"), have) if r[2]]
     return "now", None, hub.whats_new(app["id"], have)
+
+
+def share_text(hub, app, vers, most=6):
+    """傳給同事的一段話（v0.84.0）：更新到哪一版、多了什麼（每條一句）、去哪裡看。只有公開的更新說明和公開的網址。"""
+    lines = [sources.brief(n, 48) for _v, _d, notes in vers for n in notes][:most]
+    left = sum(len(notes) for _v, _d, notes in vers) - len(lines)
+    site = str(hub.cfg.get("hub", {}).get("site_url") or hub.cfg.get("site_url") or "")
+    url = (app.get("published") or {}).get("website") or (f"{site}#app/{app['id']}" if site and not app.get("added") == "user" else "")
+    return "\n".join([f"{app['name']} 更新到 v{vers[0][0]}"] + ["・" + x for x in lines] + ([f"（還有 {left} 項）"] if left > 0 else [])
+                     + ([f"完整說明和下載：{url}"] if url else []))
 
 
 class NotesDialog(_Dialog):
@@ -77,6 +87,30 @@ class NotesDialog(_Dialog):
             if i < n - 1:
                 tk.Frame(self.inner, bg=t["border"], height=1).grid(row=2 * i + 1, column=0, sticky="ew", padx=14)
         self._buttons(v)
+        self._fit_height()
+
+    def _fit_height(self):
+        """說明不多的時候視窗矮一點，下面不要空一大塊；多的照原本的高度，裡面捲。"""
+        try:
+            self.top.update_idletasks()
+            w, h, x, y = parse_geometry(self.top.geometry()) or (0, 0, 0, 0)
+            if w < 100:
+                return
+            self.fit_rows()
+            self.top.update_idletasks()
+            need = sum(x.winfo_reqheight() for x in (self.art, self._hero, self.sub, self.inner, self.foot)) + px(self.win, 56)
+            if need < h - 8:
+                self._short = (max(px(self.win, 300), need), h)
+                self.top.geometry(f"{w}x{self._short[0]}+{x}+{y}")
+        except tk.TclError:
+            pass
+
+    _short = None
+
+    def keep_height(self):
+        """自己縮矮的不記（除非使用者又拉過）：下一個說明很多的軟體打開才不會也那麼矮。"""
+        now = (parse_geometry(self.top.geometry()) or (0, 0))[1]
+        return self._short[1] if self._short and abs(now - self._short[0]) <= 2 else None
 
     def _on_size(self, e):
         """視窗變寬變窄：封面跟著，一張不到 20 毫秒。"""
@@ -100,6 +134,22 @@ class NotesDialog(_Dialog):
             if card.busy:
                 b.off("正在忙：等這個動作做完")
         self.foot.add(Btn(self.foot, win, "關閉", command=self.close, kind="ghost" if self.kind != "now" else "primary"))
+        if self.kind != "receive" and self.shareable():
+            self.share_btn = self.foot.add(Btn(self.foot, win, "複製給同事", command=self.share, kind="ghost"))
+
+    share_btn = None
+
+    def shareable(self):
+        """大家拿得到的那一版才有「複製給同事」：清單裡的軟體、已經發佈的。自己加的軟體沒有。"""
+        pub = (self.win.hub.view(self.app).get("published") or {}).get("version")
+        return bool(self.vers and pub and not self.app.get("local") and self.app.get("role") != "hub" and not sources.newer(self.vers[0][0], pub))
+
+    def share(self):
+        """放進剪貼簿，貼到 LINE、信裡。"""
+        self.win.root.clipboard_clear()
+        self.win.root.clipboard_append(share_text(self.win.hub, self.app, self.vers))
+        self.share_btn.configure(text="已複製 ✓")
+        self.win.show_flash("已複製：貼到 LINE 或信裡就好", force=True)
 
     go_btn = None
 
