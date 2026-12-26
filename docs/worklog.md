@@ -10,6 +10,19 @@
 
 ---
 
+## v0.66.0（2026-12-26）— 體檢提醒搬家檔｜狀態：已推 pending（v0.65.0 使用者 22:05 收了）
+
+使用者 21:50「都做」（兩件：這個，和兩個 launcher 的收更新接上「舊版檢查新版」）。
+- `Hub._move_row`：沒做過／超過 183 天沒確認／正常，三種字；`health_ok` 的一行（`button` 是新的欄位）。還原時每一個都對 → 記 `move_checked`。兩個日期都不進設定備份、不給 AI。
+- **「收更新訊息衝突」（使用者 22:02 的截圖）**：同一個畫面有四種字互相矛盾，都查到原因：
+  1. Magic Tool、Daybook 的雲端早就過了，卡片還寫「還在跑」：待收的那一版只跟 20 分鐘（`QUICK_WATCH_S`），那兩個要跑 25 分鐘以上，之後就沒有人再查。改 90 分鐘；超過 15 分鐘沒查的寫「21:42 看的時候還在跑」。
+  2. 正在收 Yeep Hub、LowTempAnalysis 的雲端也還在跑，上面卻說「現在可以收 LowTempAnalysis」：`_runner_tick` 只看 runner 停了沒。加 `_not_yet`；開始收別的就先拿掉那條，收完再提醒（`_hide_ready`）。
+  3. 「收更新沒有發佈」是上一版 v2.163.0 的，待收的已經是 v2.164.0：寫上版本，換了版本就拿掉（`fail_ver`、`drop_old_fail`）。
+  4. 動態島寫「_warnings.warn(self.warn_message, ResourceWarning)」：收更新印的最後一行原樣照抄。`plain_progress` 換成「第 3／4 步，測試中」。
+  另外標題前面多一個「：」（`worklog_points`）。
+- 不碰私鑰、不讀搬家檔。測試在 `tests/test_moving.py`。
+- Inspectr v1.6.4、Notebook Launcher v1.3.3 的 pending 各多一筆（版本號不變，只改開發用的檔）：`tools/gate_check.py`，寫在它們的 worklog。有收更新的軟體現在都接上了（Tallomi 的跟下一版發佈）。
+
 ## v0.65.0（2026-12-26）— 準備換電腦、從搬家檔還原（發佈私鑰的加密搬家檔）｜狀態：已推 pending（接在還沒收的 v0.64.0 後面，一起收）
 
 使用者 21:05：「我以後可能升級電腦硬碟或是換新的電腦 到時候我在新的電腦 可能經過手機驗證之類的繼續讓我能用擁有者介面（並且手機可能也會換）」。

@@ -507,7 +507,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
 
     # ---- 新版一發佈就通知（v0.21.0，使用者 2026-12-16「從 yeephub 上傳的更新要馬上通知使用者，還有我自己都要馬上能更新」）----
     QUICK_EVERY_S = 120          # 開著（包括藏在背景）的時候每 2 分鐘看一下每個軟體的分支／標籤清單（info/refs，不算 API 額度）
-    QUICK_WATCH_S = 20 * 60      # 變了但還沒好（Release 還在建、待收的雲端測試還在跑）：最多再跟 20 分鐘
+    QUICK_WATCH_S = 90 * 60      # 變了但還沒好（Release 還在建、待收的雲端測試還在跑）：最多再跟 90 分鐘（v0.66.0；以前 20 分鐘，Magic Tool 要跑 25 分鐘，之後就一直寫「還在跑」）
 
     QUICK_CHOICES = (("60", "每 1 分鐘"), ("120", "每 2 分鐘"), ("300", "每 5 分鐘"))   # v0.22.0 可以選
     QUICK_BATTERY_MIN_S = 300    # 筆電用電池時：至少 5 分鐘（而且是平常的 2 倍）
@@ -702,7 +702,10 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
 
     def move_restore(self, path, phrase):
         from . import moving
-        return moving.restore(self._move_list(), path, phrase)
+        res = moving.restore(self._move_list(), path, phrase)
+        if res["rows"] and all(k in (moving.PUT, moving.HAVE) for _n, k, _t in res["rows"]):
+            self.ui_set("move_checked", time.strftime("%Y-%m-%d"))          # 每一個都對：體檢半年內不再提醒
+        return res
 
     @property
     def ai_owner(self):

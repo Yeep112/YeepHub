@@ -96,7 +96,7 @@ def make(owner_mode=True, root=None, extra=0):
                                              "worklog": {"title": "示範：卡片換新樣子、修好一個問題",
                                                          "points": ["卡片加上漸層和進度條",
                                                                     "修好窄視窗時按鈕被切掉",
-                                                                    "收更新前先自動備份"]}}, now=now)
+                                                                    "收更新前先自動備份"]}}, now=time.time() - 60)
     # 「最近開過」列：示範兩個（n=0：不影響「常用的在前」的排序）
     for k, aid in enumerate(("tallomi", "magictool")):
         store.section("opens")[aid] = {"n": 0, "at": time.time() - 600 - k * 7200}

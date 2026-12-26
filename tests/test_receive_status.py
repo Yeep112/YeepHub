@@ -557,5 +557,49 @@ class ReceivableGuiTest(unittest.TestCase):
         dlg.close()
 
 
+
+class SaysTheSameThingTest(unittest.TestCase):
+    """使用者 2026-12-26 22:02 的截圖「收更新訊息衝突」（v0.66.0）。"""
+
+    def test_progress_is_words_a_person_reads(self):
+        from yeephub.gui_base import plain_progress as P
+        self.assertEqual(P("3/4 套用到你的資料夾並在你的電腦上測試…"), "3/4 套用到你的資料夾並在你的電腦上測試…")
+        self.assertEqual(P("  _warnings.warn(self.warn_message, ResourceWarning)", (3, 4)), "第 3／4 步，測試中")
+        self.assertEqual(P(".......s....... [ 45%]", (3, 4)), "第 3／4 步，測試跑到 45%")
+        self.assertEqual(P("......"), "測試中")
+        self.assertNotIn(".py", P(r"C:\Users\某某\tempfile.py:484: ResourceWarning: x"))
+
+    def test_the_title_has_no_leftover_mark(self):
+        from yeephub import sources
+        for head in ("## v2.1.0（2026-12-26）：扣掉熱擾動", "## v2.1.0（2026-12-26）— 扣掉熱擾動", "## v2.1.0: 扣掉熱擾動"):
+            self.assertEqual(sources.worklog_points(head + "\n\n- 一\n", "2.1.0")["title"], "扣掉熱擾動")
+
+    def test_an_old_look_does_not_sound_like_now(self):
+        import time
+        import tkinter as tk
+        from yeephub import demo, gui
+        hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        root = tk.Tk()
+        win = gui.HubWindow(root, hub)
+        try:
+            gui._pump(root, 3)
+            card = next(c for c in win.cards.values() if (c.v or {}).get("pending"))
+            v = dict(card.v, pending=dict(card.v["pending"], ci_state="running", ci_text="還在跑：Windows"), pending_at=time.time())
+            self.assertIn("還在跑：Windows", card.pend_line(v))
+            old = dict(v, pending_at=time.time() - 3600)
+            self.assertIn("看的時候還在跑", card.pend_line(old))
+            # 上一版沒收成的那句：寫出是哪一版；換了新的一版就拿掉
+            card.fail_ver = v["pending"]["version"]
+            card.say(f"v{card.fail_ver} 沒有發佈：原因", error=True)
+            card.drop_old_fail(v)
+            self.assertIn("沒有發佈", card.msg.cget("text"))
+            card.drop_old_fail(dict(v, pending=dict(v["pending"], version="99.0.0")))
+            self.assertEqual(card.msg.cget("text"), "")
+        finally:
+            win.close()
+            root.destroy()
+
+
 if __name__ == "__main__":
     unittest.main()

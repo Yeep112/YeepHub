@@ -222,6 +222,53 @@ class NobodyElseTest(Base):
                     self.assertNotIn(secret.encode(), raw, n)
 
 
+class ReminderTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.hub, d = demo.make(owner_mode=True)
+        self.addCleanup(demo.cleanup, d)
+        self.hub.move_apps = self.old.apps
+
+    def row(self, **kw):
+        with mock.patch.object(M, "_read", side_effect=AssertionError("體檢不能讀私鑰")):
+            return self.hub._move_row(**kw)
+
+    def test_three_ways_to_say_it(self):
+        import time
+        r = self.row()
+        self.assertEqual((r["all"], r["button"][1]), (False, "open_move"))
+        self.hub.move_make(self.file, self.phrase)
+        r = self.row()
+        self.assertEqual((r["all"], r["button"]), (True, None))
+        later = time.time() + 200 * 86400
+        r = self.row(now=later)
+        self.assertEqual((r["all"], r["button"][1]), (False, "open_restore"))
+        with mock.patch("yeephub.hub.time.strftime", return_value=time.strftime("%Y-%m-%d", time.localtime(later))):
+            self.hub.move_restore(self.file, self.phrase)                      # 檢查過：重新算半年
+        self.assertTrue(self.row(now=later)["all"])
+
+    def test_a_check_that_did_not_go_well_does_not_count(self):
+        M.make(self.old.apps, self.file, self.phrase)
+        self.assertRaises(M.MoveError, self.hub.move_restore, self.file, M.new_phrase())
+        _write(self.old.key1, b"changed")
+        self.hub.move_restore(self.file, self.phrase)
+        self.assertIsNone(self.hub.ui_get("move_checked", None))
+
+    def test_strange_dates_count_as_never(self):
+        for bad in ("", "昨天", 5, "2999-01-01", None):
+            self.hub.ui_set("move_made", bad)
+            self.assertFalse(self.row()["all"], bad)
+
+    def test_only_the_owner_sees_it_and_ai_does_not(self):
+        self.assertTrue([r for r in self.hub.health_ok() if r["name"] == "搬家檔"])
+        self.assertNotIn("搬家檔", json.dumps(self.hub.health(), ensure_ascii=False))
+        self.hub.ui_set("present", True)
+        self.assertFalse([r for r in self.hub.health_ok() if r["name"] == "搬家檔"])
+        other, d = demo.make(owner_mode=False)
+        self.addCleanup(demo.cleanup, d)
+        self.assertFalse([r for r in other.health_ok() if r["name"] == "搬家檔"])
+
+
 class DialogTest(Base):
     def setUp(self):
         super().setUp()
@@ -279,6 +326,12 @@ class DialogTest(Base):
         self.assertIn("再打開", self.words(r))
         self.assertEqual(r.typed.get(), "")
         self.assertTrue(os.path.exists(new.key1))
+
+    def test_the_health_check_has_the_button(self):
+        dlg = self.win.open_health()
+        btn = next(w for w in self.gui._descendants(dlg.top) if "text" in w.keys() and w.cget("text") == "準備換電腦…")
+        btn.invoke()
+        self.assertIsNotNone(self.win.move_dlg)
 
     def test_who_sees_which_menu(self):
         def care():

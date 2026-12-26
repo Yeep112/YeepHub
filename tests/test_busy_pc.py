@@ -236,6 +236,33 @@ class ReceiveStartTest(unittest.TestCase):
         win.notice_state["buttons"][0][1]()                                     # 按「收更新」才收
         self.assertTrue(until(self.root, lambda: self.got == [self.aid]))
 
+    # ---- 使用者 2026-12-26 22:02 的截圖「收更新訊息衝突」（v0.66.0）----
+    def test_it_does_not_say_ready_while_something_is_being_received(self):
+        win = self.win
+        win.RUNNER_EVERY_MS = 20
+        other = next(c for a, c in win.cards.items() if a != self.aid)
+        other.busy = other.bg_receiving = True
+        with mock.patch.object(self.gui.procs, "tests_running", return_value=False):
+            win.wait_for_tests([self.aid])
+            until(self.root, lambda: win.notice_state, 0.5)
+            self.assertIsNone(win.notice_state)                                # 一次只收一個：別的正在收，還不能說可以收
+            other.busy = other.bg_receiving = False
+            self.assertTrue(until(self.root, lambda: win.notice_state))
+        self.assertIn("現在可以收", win.notice_state["text"])
+        self.card.v["pending"]["ci_state"] = "running"                          # 那一版的雲端還在跑：也還不行
+        self.assertTrue(win._not_yet([self.aid]))
+
+    def test_starting_another_one_takes_the_ready_line_away_until_it_is_done(self):
+        win = self.win
+        win.tests_finished([self.aid])
+        self.assertTrue(win.notice_state["ready"])
+        other = next(c for a, c in win.cards.items() if a != self.aid and c.v.get("can_receive"))
+        with mock.patch.object(self.gui.procs, "tests_running", return_value=False):
+            win._run_receive(other)
+            self.assertIsNone(win.notice_state)
+            self.assertEqual(win._runner_wait["ids"], [self.aid])               # 收完再提醒
+        win._runner_wait = None
+
     def test_batch_waits_too_and_cancel_leaves_nothing_half_done(self):
         win = self.win
         ids = [c.app["id"] for c in win.receive_cards() if c.v.get("can_receive")]

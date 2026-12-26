@@ -92,7 +92,7 @@ class ReceiveHealthTest(unittest.TestCase):
         hub.exists = lambda p: True
         hub.owners = {a["id"]: owner.detect(a, hub.exists) for a in hub.apps(include_hub=True)}
         ok = hub.health_ok()
-        self.assertEqual(len(ok), 1)
+        self.assertEqual([r["name"] for r in ok], ["收更新", "搬家檔"])
         self.assertTrue(ok[0]["all"])
         from yeephub import receivecheck
         n = len(receivecheck.apps_with_pending(hub.cfg["apps"]))        # 照清單算：加新軟體不用改這裡（v0.44.0）

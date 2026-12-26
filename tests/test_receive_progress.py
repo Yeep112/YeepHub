@@ -277,9 +277,9 @@ class ReceiveFloodTest(unittest.TestCase):
         self.assertLessEqual(len(says), 1)                               # 3000 行：卡片只改一次
         self.assertLessEqual(len(isl), 1)
         self.assertLess(spent, 1.0)
-        self.assertIn("test_2999", card.recv_line)                        # 是最後一行
+        self.assertIn("99%", card.recv_line)                              # 是最後一行（v0.66.0 起寫成「測試跑到 99%」）
         for i in range(50):                                               # 0.4 秒內又來的：先記著
-            win.q.put(("recvline", card, f"line {i}"))
+            win.q.put(("recvline", card, f"第 {i} 行"))
         win._poll()
         self.assertLessEqual(len(says), 1)
         self.assertIsNotNone(win._recv_job)
@@ -287,9 +287,9 @@ class ReceiveFloodTest(unittest.TestCase):
         while win._recv_job is not None and time.time() < deadline:
             self.root.update()
             time.sleep(0.02)
-        self.assertEqual(card.recv_line, "line 49")                     # 到時間一起更新
+        self.assertEqual(card.recv_line, "第 49 行")                     # 到時間一起更新
         self.assertEqual(len(says), 2)
-        win.q.put(("recvline", card, "line 49"))                         # 一樣的字：不動畫面
+        win.q.put(("recvline", card, "第 49 行"))                         # 一樣的字：不動畫面
         win._recv_last = 0
         win._poll()
         self.assertEqual(len(says), 2)

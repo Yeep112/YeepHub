@@ -77,6 +77,7 @@ __all__ = [
     "Check",
     "center_on",
     "hide_from_capture",
+    "plain_progress",
     "painter",
     "forget_widths",
     "px",
@@ -1465,6 +1466,16 @@ def mouse_down():
         return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
     except Exception:  # noqa: BLE001
         return False
+
+
+def plain_progress(line, step=None):
+    """收更新程式印的一行 → 給人看的字（v0.66.0）：中文的照寫；一串點點、英文警告、檔案路徑（例如 ResourceWarning）換成現在在做什麼。"""
+    line = line.strip()
+    if re.search("[\u4e00-\u9fff]", line) and not re.search(r"Warning\b|Traceback|\.py[:\"]", line):
+        return line
+    pct = re.search(r"\[\s*(\d{1,3})%\]\s*$", line)
+    where = f"第 {step[0]}／{step[1]} 步，" if step else ""
+    return where + ("測試" + (f"跑到 {pct.group(1)}%" if pct else "中"))
 
 
 def hide_from_capture(top):

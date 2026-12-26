@@ -211,7 +211,7 @@ def worklog_points(text, version, limit=8):
         return None
     head = re.match(r"^#+\s+(.*)", lines[start]).group(1)
     title = re.split(r"[｜|]\s*狀態", head)[0]
-    title = re.sub(r"^v?" + re.escape(str(version)) + r"\s*(（[^）]*）)?\s*[—–-]*\s*", "", title).strip()
+    title = re.sub(r"^v?" + re.escape(str(version)) + r"\s*(（[^）]*）)?\s*[—–\-：:]*\s*", "", title).strip()
     points, para = [], []
     for line in lines[start + 1:]:
         m = re.match(r"^(#+)\s", line)

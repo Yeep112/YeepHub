@@ -276,7 +276,7 @@ class ReceiveMixin:
                     continue
             except tk.TclError:
                 continue
-            text = text.strip()
+            text = plain_progress(text, card.recv_step(text))
             if text == card.recv_line:
                 continue
             card.recv_line = text
@@ -358,10 +358,11 @@ class ReceiveMixin:
         self.busy_dlg = BusyPcDialog(self, "、".join(self.hub._name(i) for i in ids), go, lambda: self.wait_for_tests(ids))
         return self.busy_dlg
 
-    def wait_for_tests(self, ids):
+    def wait_for_tests(self, ids, quiet=False):
         started = self._runner_wait is None
         self._runner_wait = {"ids": list(ids), "t": time.time()}
-        self.show_flash("好，那邊的測試跑完會提醒你", secs=8, force=True)
+        if not quiet:
+            self.show_flash("好，那邊的測試跑完會提醒你", secs=8, force=True)
         if started:
             self._later(self.RUNNER_EVERY_MS, self._runner_tick)
 
@@ -376,9 +377,27 @@ class ReceiveMixin:
             if running and not err and time.time() - st["t"] < self.RUNNER_GIVE_UP_S:
                 self._later(self.RUNNER_EVERY_MS, self._runner_tick)
                 return
+            late = time.time() - st["t"] >= self.RUNNER_GIVE_UP_S
+            if not late and self._not_yet(st["ids"]):          # 正在收別的、那一版的雲端還在跑：等都好了才說「可以收」
+                self._later(self.RUNNER_EVERY_MS, self._runner_tick)
+                return
             self._runner_wait = None
             self.tests_finished(st["ids"], still=bool(running))
         self.run_bg(None, procs.tests_running, done)
+
+    def _not_yet(self, ids):
+        """現在說「可以收」會跟畫面上別的字矛盾嗎（v0.66.0）：一次只收一個，所以有任何一個正在收就還不行。"""
+        if any(c.busy and (c.bg_receiving or c.recv_note) for c in self.cards.values()) or self.hub.receiving_now():
+            return True
+        return any(((self.cards[i].v or {}).get("pending") or {}).get("ci_state") == "running" for i in ids if i in self.cards)
+
+    def _hide_ready(self):
+        """開始收任何一個：上面那條「現在可以收 …」先拿掉，收完再提醒（v0.66.0）。"""
+        st = self.notice_state or {}
+        if not st.get("ready"):
+            return
+        self.set_notice(None)
+        return st["ready"]
 
     def tests_finished(self, ids, still=False):
         """只提醒，不自己收（第 26 條）。"""
@@ -387,12 +406,13 @@ class ReceiveMixin:
             return None
         names = "、".join(self.hub._name(i) for i in ids)
         text = (f"別的測試跑了 3 小時還沒完，先不等了。要收 {names} 的話可以直接按" if still
-                else f"那邊的測試跑完了，現在可以收 {names}")
+                else f"這台電腦上的測試跑完了，現在可以收 {names}")
 
         def go():
             self.set_notice(None)
             self.start_receive(self.cards[ids[0]]) if len(ids) == 1 else self.open_receive_batch()
         self.set_notice(text, [("收更新", go, "primary"), ("稍後", lambda: self.set_notice(None), "ghost")])
+        self.notice_state["ready"] = list(ids)
         if self.hidden():
             self.notify("收更新", text, app=ids[0])
         return text
@@ -458,7 +478,8 @@ class ReceiveMixin:
                 if ok:
                     self.show_finished(card, pend.get("version"), secs, panel_h, window)
                 else:
-                    card.say(f"收更新沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
+                    card.fail_ver = pend.get("version")
+                    card.say(f"v{pend.get('version')} 沒有發佈：{why.get('title') or '原因在收更新視窗最後幾行'}"
                              + ("　（按「看紀錄」看最後幾行）" if why else "")
                              + ("　（收更新視窗還開著，看完可以關掉）" if window else ""), error=True)
                 if self.hidden() and not batch:    # 藏在背景時：跳 Windows 通知（v0.11.0）；整批收的最後只跳一個總結（v0.14.0）
@@ -493,5 +514,8 @@ class ReceiveMixin:
             card.hold_h = card.measure_pend()
         card.bg_receiving = bool(bg)
         card.recv_t0 = time.time()
+        left = [i for i in self._hide_ready() or [] if i != aid]
+        if left:
+            self.wait_for_tests(left, quiet=True)
         self._recv_note(card, "在背景跑，跑完跳通知" if bg else "在收更新視窗裡跑，跑完這裡會更新")
         self.run_bg(card, lambda: self.hub.receive(aid, **kw), done)

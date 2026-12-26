@@ -456,6 +456,7 @@ class Card(RoundFrame):
 
     def refresh(self, v):
         """整張重畫。"""
+        self.drop_old_fail(v)
         self._refresh(v)
         self._sig = self.win.card_sig(self, v)
 
@@ -482,7 +483,20 @@ class Card(RoundFrame):
         pend = v.get("pending") or {}
         ci = {"success": "✓", "failure": "✗", "running": "…", "none": "？", "no_cloud": "!"}.get(pend.get("ci_state"), "？")
         opened = self.owner_notes_open and not (self.win.compact and (self.win.list_mode or not self.tile_open))
-        return f"待收 v{pend.get('version')}　雲端 {ci} {ci_short(pend.get('ci_text', ''), opened)}"
+        text = ci_short(pend.get("ci_text", ""), opened)
+        at = v.get("pending_at")
+        if pend.get("ci_state") == "running" and at and time.time() - float(at) > self.OLD_CI_S:
+            text = f"{time.strftime('%H:%M', time.localtime(float(at)))} 看的時候還在跑"       # 很久沒查了：不要說得像是現在（v0.66.0）
+        return f"待收 v{pend.get('version')}　雲端 {ci} {text}"
+
+    OLD_CI_S = 15 * 60
+    fail_ver = None             # card.msg 寫的是哪一版沒發佈（v0.66.0）
+
+    def drop_old_fail(self, v):
+        """上一版沒收成的那句話，待收的已經換成新的一版、或都收完了 → 拿掉，不然會跟新的那一行互相矛盾（v0.66.0）。"""
+        if self.fail_ver and not self.busy and str((v.get("pending") or {}).get("version")) != str(self.fail_ver):
+            self.fail_ver = None
+            self.say("")
 
     @staticmethod
     def data_line(data, compact):

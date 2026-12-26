@@ -1952,6 +1952,8 @@ class HealthDialog(_Dialog):
                            wraplength=int(480 * win.ui_scale()))
             lbl.grid(row=0, column=1, sticky="w")
             self.ok_rows.append(lbl)
+            if ok.get("button"):                # 搬家檔（v0.66.0）：做一份，或檢查還打不打得開
+                Btn(fr, win, ok["button"][0], command=getattr(win, ok["button"][1])).grid(row=0, column=2, sticky="ne", padx=(8, 0))
             if ok.get("copy"):                  # 畫面停頓（v0.61.0）：要不要給 Claude 由你按
                 box = tk.Frame(fr, bg=fr.cget("bg"))
                 box.grid(row=0, column=2, sticky="ne", padx=(8, 0))

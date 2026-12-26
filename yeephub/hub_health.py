@@ -421,6 +421,8 @@ class HealthOps:
             out.append({"name": "收更新", "text": text, "all": not missing})
         elif self.owner_unproven:                   # v0.64.0：下載了整個 repo 的人；或擁有者自己的另一台電腦
             out.append({"name": "擁有者", "all": True, "text": "這台電腦有開發資料夾，但沒有發佈金鑰：照一般使用者的畫面顯示（開軟體、更新照常）"})
+        if self.show_owner:
+            out.append(self._move_row())
         st = self.startup_stats()
         if st:
             last, mid, n = st
@@ -434,6 +436,28 @@ class HealthOps:
                                 "只記動作名稱和毫秒、只存在這台電腦。覺得卡的時候按「複製」貼給 Claude",
                         "copy": self.stall_text(), "clear": "stalls"})
         return out
+
+    MOVE_CHECK_DAYS = 183
+
+    def _move_row(self, now=None):
+        """搬家檔做過沒、多久沒確認還打得開（v0.66.0）。只看記著的兩個日期，不讀搬家檔、不讀私鑰，不跳通知。
+        放在 health_ok 不放 health：AI 的體檢工具只看 health()，這一行不給 AI。"""
+        def day(key):
+            try:
+                return time.mktime(time.strptime(str(self.ui_get(key, "") or ""), "%Y-%m-%d"))
+            except (ValueError, OverflowError):
+                return None
+        now = now or time.time()
+        seen = [t for t in (day("move_made"), day("move_checked")) if t is not None and t <= now + 86400]
+        row = {"name": "搬家檔", "all": False, "button": ("準備換電腦…", "open_move")}
+        if not seen:
+            return dict(row, text="還沒有搬家檔。電腦突然壞掉時，要有它才救得回擁有者的身分")
+        last, late = max(seen), now - max(seen) > self.MOVE_CHECK_DAYS * 86400
+        when = time.strftime("%Y-%m-%d", time.localtime(last))
+        if late:
+            return dict(row, button=("檢查一次…", "open_restore"),
+                        text=f"搬家檔上次確認是 {when}，超過半年了。選那個檔、輸入救援密語，看還打不打得開（不會改到任何東西）")
+        return dict(row, all=True, button=None, text=f"搬家檔：{when} 確認過 ✓（半年後再提醒你檢查）")
 
     def _python_problem(self, app, folder, platform=None):
         """啟動檔是 bat 而且會用到 python／conda，但這台電腦找不到 → 一句說明；沒問題回傳 None。（只看 Windows）"""
