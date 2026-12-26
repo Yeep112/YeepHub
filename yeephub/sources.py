@@ -53,6 +53,83 @@ def notes_between(pub, installed):
     return out
 
 
+# 這幾個字開頭的說明，冒號前面不是重點（「修正：…」的重點在後面）
+_NOT_A_LEAD = ("修正", "修好", "新功能", "新的", "改進", "其他", "另外", "電腦", "手機", "網站", "注意")
+
+
+def _marks(s):
+    """一條說明裡可以斷開的地方：[(第幾個字, 標點)]。引號、括號裡面不算；「（補充）」後面接標點或結束的，記開頭那個括號和它後面的位置。"""
+    out, stack = [], []
+    for i, ch in enumerate(s):
+        if ch in "「（(":
+            stack.append(i)
+        elif ch in "」）)" and stack:
+            at = stack.pop()
+            if not stack and s[at] == "（" and (i + 1 == len(s) or s[i + 1] in "，。；："):
+                out.append((at, "（", i + 1))
+        elif not stack and ch in "，：。；":
+            out.append((i, ch, i + 1))
+    return sorted(out)
+
+
+def _half(clause):
+    """只說了一半的一段（「開著微分時」「如果電腦很慢」）：不能停在這裡。"""
+    return clause.endswith(("時", "時候", "後", "的話")) or clause.startswith(("如果", "因為", "雖然"))
+
+
+def _join(text, room):
+    """照逗號一段一段接，放得下就接；第一段就太長、或停下來只說了一半的，斷在頓號、後面寫「…」。"""
+    out, was = "", 0
+    for i in [i for i, ch, _e in _marks(text) if ch == "，"] + [len(text)]:
+        if i > room:
+            break
+        if not _half(text[was:i].strip("，")) or i == len(text):
+            out = text[:i]
+        was = i
+    if out:
+        return out
+    cut = text[:room].rfind("、")
+    return text[:cut if cut >= max(8, was + 2) else room] + "…"
+
+
+def brief(text, most=30):
+    """一條更新說明縮成一小段（v0.73.0；v0.78.0 重寫）：只留第一句、拿掉括號裡的補充；冒號前面自己就說完了的只留前面。不會切在半句話。"""
+    s = str(text or "").strip()
+    end = next((i for i, ch, _e in _marks(s) if ch in "。；"), len(s))
+    s = s[:end]
+    for i, ch, e in reversed(_marks(s)):
+        if ch == "（" and i >= 4:
+            s = s[:i] + s[e:]
+    colon = next((i for i, ch, _e in _marks(s) if ch == "："), None)
+    if colon is None or colon >= len(s) - 1:
+        return s if len(s) <= most else _join(s, most)
+    head, tail = s[:colon], s[colon + 1:].strip()
+    if len(head) > 5 and head not in _NOT_A_LEAD:
+        return head if len(head) <= most else _join(head, most)
+    return f"{head}：{tail if len(tail) + colon < most else _join(tail, max(8, most - colon - 1))}"
+
+
+def lead(text, most=44):
+    """一條說明拆成（開頭那句, 後面的）（v0.78.0）：開頭那句用粗的，掃過去就知道有哪幾件，後面的是細節。引號、括號裡面不拆。"""
+    s = str(text or "").strip()
+    marks = _marks(s)
+    end = next((i for i, ch, _e in marks if ch in "。；"), len(s))
+    for i, ch, e in marks:
+        if i > end:
+            break
+        if ch == "：" and 3 <= i <= most and s[:i] not in _NOT_A_LEAD:
+            return s[:i], s[e:].strip()
+        if ch == "（" and 8 <= i <= most:                         # 後面整段都是括號裡的補充：括號拿掉
+            return s[:i], (s[i + 1:-1] if e == len(s) else s[i:]).strip()
+    if end > most:                                               # 第一句很長：斷在逗號（不停在「…時」這種只說了一半的地方）
+        commas = [i for i, ch, _e in marks if ch == "，" and i < end]
+        good = [i for k, i in enumerate(commas) if i >= 8 and not _half(s[(commas[k - 1] + 1 if k else 0):i])]
+        near = [i for i in good if i <= most] or good[:1]
+        if near:
+            return s[:near[-1]], s[near[-1] + 1:].strip()
+    return s[:end], s[end + 1:].strip()
+
+
 def _clean_notes(lines, limit=20):
     out = []
     for line in lines:
@@ -268,23 +345,23 @@ def pending_versions(pend, latest):
 def pending_line(pend, latest=None):
     """這版多了什麼，一句話；一次好幾版的前面寫幾版（latest：現在發佈到哪一版）。沒有說明 → ""。"""
     said = pending_said(pend)
-    line = said["title"] or (said["points"] or [""])[0]
+    line = brief(said["title"] or (said["points"] or [""])[0], 48)
     n = len(pending_versions(pend, latest)) if latest else 1
     return f"{n} 版一起收：{line}" if n > 1 and line else line
 
 
-OLDER_VERSIONS, OLDER_NOTES = 14, 2
+OLDER_VERSIONS, OLDER_NOTES, OLDER_CHARS = 14, 5, 300
 
 
 def _release_in(text):
-    """release.json 的文字 → (這一版的更新說明, 前面幾版 [[版本, 日期, [說明]]])；讀不懂、沒有 → 空的。前面的每版只留兩句（存在這台電腦的檔不要變大）。"""
+    """release.json 的文字 → (這一版的更新說明, 前面幾版 [[版本, 日期, [說明]]])；讀不懂、沒有 → 空的。前面的每版只留五條、每條三百字（存在這台電腦的檔不要變大）。"""
     try:
         rel = json.loads(text)
         notes = rel.get("notes")
     except (TypeError, ValueError, AttributeError):
         return [], []
     try:
-        old = [[str(v), str(d or ""), [_plain(x) for x in _clean_notes(n, OLDER_NOTES)]] for v, d, n in UB.all_notes(rel)[1:OLDER_VERSIONS + 1] if isinstance(n, list)]
+        old = [[str(v), str(d or ""), [_plain(x, OLDER_CHARS) for x in _clean_notes(n, OLDER_NOTES)]] for v, d, n in UB.all_notes(rel)[1:OLDER_VERSIONS + 1] if isinstance(n, list)]
     except (TypeError, AttributeError):                    # history 寫壞了：這一版的說明照樣有
         old = []
     return (_clean_notes(notes, 8) if isinstance(notes, list) else []), old

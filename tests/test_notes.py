@@ -1,0 +1,154 @@
+"""「改了什麼」（gui_notes.NotesDialog，v0.78.0）：一版一段，每一條先講重點、細節在下面；說明怎麼縮成一句（sources.brief、lead）。"""
+import json
+import unittest
+from unittest import mock
+
+from yeephub import demo, sources
+
+try:
+    import tkinter as tk
+    _r = tk.Tk()
+    _r.destroy()
+    HAVE_TK = True
+except Exception:  # noqa: BLE001
+    HAVE_TK = False
+
+LONG = "開著「微分」「正規化」時，電阻、過剩電流、轉折點、指定位置切線這些功能以前會拿微分過的當成原本的去算，數字是錯的；現在先不套用"
+
+
+class ShortTest(unittest.TestCase):
+    """縮短的時候不能停在半句話、不能斷在括號或引號裡面。"""
+
+    def test_brief(self):
+        for text, want in (
+                ("快速預覽：滑鼠停在小圖上，旁邊跳出大圖和一句話（「電阻在 7.2 K 附近掉到 0」），不用打開；按空白鍵也可以", "快速預覽：滑鼠停在小圖上，旁邊跳出大圖和一句話，不用打開"),
+                ("背景在讀檔、擬合的時候畫圖也不會被拖慢（上一版反而變慢，最長停 1.2 秒；現在 0.2 秒）", "背景在讀檔、擬合的時候畫圖也不會被拖慢"),     # 以前會變成「背景在讀檔」
+                ("開軟體快一倍：從按下去到看到視窗，1.8 → 0.9 秒", "開軟體快一倍"),                                                           # 冒號前面自己就說完了
+                ("修正：處理流程的格子變少時下面留一塊空白；另外", "修正：處理流程的格子變少時下面留一塊空白"),
+                (LONG, "開著「微分」「正規化」時，電阻、過剩電流、轉折點…"),
+                ("新功能「正負對折（疊在一起：同一張）」：把負的那一半翻過來", "新功能「正負對折（疊在一起：同一張）」"),
+                ("", ""), (None, "")):
+            self.assertEqual(sources.brief(text, 36), want)
+
+    def test_lead(self):
+        for text, want in (
+                ("快速預覽：滑鼠停在小圖上，旁邊跳出大圖", ("快速預覽", "滑鼠停在小圖上，旁邊跳出大圖")),
+                ("背景在讀檔的時候畫圖也不會被拖慢（上一版反而變慢）", ("背景在讀檔的時候畫圖也不會被拖慢", "上一版反而變慢")),
+                ("微分過的資料再微分，寫成 d²V/dI²（以前寫錯）。單位跟著橫軸走", ("微分過的資料再微分，寫成 d²V/dI²", "（以前寫錯）。單位跟著橫軸走")),
+                ("短的一句", ("短的一句", "")), ("第一句。第二句。", ("第一句", "第二句。")), (None, ("", ""))):
+            self.assertEqual(sources.lead(text), want)
+        first, rest = sources.lead(LONG)
+        self.assertFalse(first.endswith("時"))                                                # 不停在「開著…時」
+        self.assertTrue(LONG.startswith(first))
+        for note in (LONG, "一" * 200, "（只有括號）", "：開頭就是冒號", "「沒有關起來的引號，後面還有", "a" * 90 + "，" + "b" * 90):      # 一個字都不能不見
+            first, rest = sources.lead(note)
+            keep = "".join(ch for ch in note if ch not in "，：。；（） ")
+            self.assertEqual("".join(ch for ch in first + rest if ch not in "，：。；（） "), keep)
+
+    def test_the_file_on_disk_stays_small(self):
+        """每個軟體多存的那幾版不能讓狀態檔變很大。"""
+        rel = {"version": "9.0.0", "notes": ["新"], "history": [{"version": f"8.{i}.0", "date": "2026-12-01", "notes": ["字" * 900] * 9} for i in range(60, 0, -1)]}
+        _notes, older = sources._release_in(json.dumps(rel))
+        self.assertLess(len(json.dumps(older, ensure_ascii=False)), 25000)
+
+
+@unittest.skipUnless(HAVE_TK, "沒有 Tk")
+class NotesTest(unittest.TestCase):
+    def open(self, owner=True, home="wall"):
+        from yeephub import gui, wallcheck
+        self.gui = gui
+        self.hub, self.d = demo.make(owner_mode=owner, home=home)
+        self.root = tk.Tk()
+        self.win = gui.HubWindow(self.root, self.hub)
+        wallcheck.sized(self.root, self.win, 1100, 760, at="+0+0")
+        return self.win
+
+    def tearDown(self):
+        if not self.win._closed:
+            self.win.close()
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+        demo.cleanup(self.d)
+
+    def text(self, dlg):
+        self.gui._pump(self.root, 3)
+        return "\n".join(self.gui._all_text(dlg.top))
+
+    def test_waiting_versions(self):
+        w = self.open()
+        pend, _ = self.hub.store.get_cache("notebook", "pending")
+        self.hub.store.put_cache("notebook", "pending", dict(pend, notes=[LONG, "修好閃退"]))
+        w.refresh_cards()
+        dlg = w.open_notes("notebook")
+        said = self.text(dlg)
+        self.assertEqual((dlg.kind, [v for v, _d, _n in dlg.vers]), ("receive", ["1.1.6", "1.1.5", "1.1.4"]))
+        first, rest = sources.lead(LONG)
+        for x in ("版一起收", "Notebook Launcher　v1.0.6 → v1.1.6", "v1.1.5", "12/12", first, rest, "修好閃退"):
+            self.assertIn(x, said)
+        self.assertTrue(dlg.go_btn.cget("text").startswith("收更新"))
+        with mock.patch.object(w, "start_receive") as go:
+            w.set_view_mode("fridge")                                                       # 開著的時候換過首頁：小視窗關掉，卡片是新的
+            self.assertIsNone(w.notes_dlg)
+            w.open_notes("notebook").go_btn.invoke()
+            self.assertIs(go.call_args[0][0], w.cards["notebook"])
+        self.assertIsNone(w.notes_dlg)
+        dlg = w.open_notes("magictool")                                                     # 雲端還在跑：收更新會自己等，照樣能按
+        self.assertFalse(dlg.go_btn.instate(["disabled"]))
+        dlg = w.open_notes("magpie")                                                        # 雲端沒過：不能按，寫為什麼
+        self.assertTrue(dlg.go_btn.instate(["disabled"]))
+        self.assertIn("雲端測試沒有通過", dlg.go_btn.reason)
+        self.assertIn("v1.1.4 多了什麼", self.text(dlg))
+        w.set_theme("dark")                                                                 # 換顏色：主視窗重建，小視窗先關掉
+        self.assertIsNone(w.notes_dlg)
+
+    def test_updates_for_everyone_else(self):
+        w = self.open(owner=False)
+        pub, _ = self.hub.store.get_cache("magpie", "published")
+        self.hub.store.put_cache("magpie", "published", dict(pub, history=[["1.0.0", "2026-12-01", ["能抓影片了"]], ["0.9.0", "", ["本來的"]]]))
+        w.refresh_cards()
+        row = next(r for r in w.side_rows()[2] if r.get("aid") == "magpie")
+        self.assertTrue(row["text"].startswith("2 版一起換："))
+        dlg = dict((b[0], b[3]) for b in row["btns"])["what"]()
+        said = self.text(dlg)
+        self.assertEqual(dlg.kind, "update")
+        self.assertIn("能抓影片了", said)
+        self.assertNotIn("本來的", said)
+        self.assertEqual(dlg.go_btn.cget("text"), "更新")
+        dlg.close()
+
+    def test_nothing_written_opens_the_card(self):
+        w = self.open(owner=False)
+        self.hub.store.put_cache("magpie", "published", {"version": "0.9.0", "notes": []})
+        w.refresh_cards()
+        self.assertIsNone(w.open_notes("magpie"))
+        self.assertEqual(w.side_aid, "magpie")
+
+    def test_same_in_the_card_layouts(self):
+        w = self.open(home="cards")
+        card = w.cards["notebook"]
+        card.toggle_owner_notes()
+        self.gui._pump(self.root, 4)
+        said = "\n".join(self.gui._all_text(card.body))
+        self.assertIn("3 版一起收，收一次就好", said)
+        self.assertIn("看全部…", said)
+        self.assertEqual(w.open_notes("notebook").kind, "receive")
+
+    def test_words_always_fit(self):
+        """字多、視窗窄、放大的螢幕：都不能被切掉。"""
+        from yeephub.yeep_core import layoutcheck
+        w = self.open()
+        pend, _ = self.hub.store.get_cache("notebook", "pending")
+        self.hub.store.put_cache("notebook", "pending", dict(pend, notes=[LONG] * 6, history=[["1.1.5", "2026-12-12", [LONG, "Curie–Weiss：θ 的誤差比數值還大時不寫"]]]))
+        w.refresh_cards()
+        dlg = w.open_notes("notebook")
+        for size in ("660x640", "400x420", "900x700"):
+            dlg.top.geometry(size)
+            self.gui._pump(self.root, 6)
+            found, _n = layoutcheck.audit(dlg.top, size)
+            self.assertEqual(found, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

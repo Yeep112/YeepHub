@@ -395,13 +395,29 @@ class UpdateOps:
         if old and new and sources.newer(new, old):
             self.store.section("jumps")[app_id] = [str(old), str(new)]
 
+    def _version_before(self, app_id, version):
+        """換到這一版之前是哪一版（v0.78.0）：沒有記到的（舊版 Yeep Hub 收的、在資料夾收的）從動態裡找上一次成功的那一筆；找不到 → None。"""
+        found = False
+        for e in self.events(app_id=app_id, kinds=("receive", "update")):
+            text = str(e.get("text"))
+            m = re.search(r"v(\d+(?:\.\d+)+)", text)
+            if not m or ("已發佈" not in text if e.get("kind") == "receive" else any(w in text for w in FAILED_WORDS)):
+                continue
+            if m.group(1) == str(version):
+                found = True
+            elif found:
+                return m.group(1) if sources.newer(version, m.group(1)) else None
+            else:
+                return None
+        return None
+
     def whats_new(self, app_id, version):
         """這台電腦的這一版多了什麼，連同這次一起換過來的前面幾版：[(版本, 日期, [說明])]，新的在前；不知道 → []。只讀存下來的更新說明。"""
         pub, _ts = self.store.get_cache(app_id, "published")
         if not pub or not version:
             return []
         jump = self.store.section("jumps").get(app_id)
-        old = jump[0] if isinstance(jump, list) and len(jump) == 2 and jump[1] == str(version) else None
+        old = jump[0] if isinstance(jump, list) and len(jump) == 2 and jump[1] == str(version) else self._version_before(app_id, version)
         rows = [r for r in sources.notes_between(pub, old or "0") if not sources.newer(r[0], version)]
         if not rows or rows[0][0] != str(version):              # 網站還沒跟上：不要把上一版的說明當成這一版的
             return []

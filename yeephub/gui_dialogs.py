@@ -519,8 +519,10 @@ class _Dialog:
 
     def fit_rows(self, width=None):
         """每一列中間那一欄的字照真的寬度換行（v0.50.0）：以前寫死 380、480，視窗窄一點右邊就被切掉、寬了又空一大塊。"""
-        self._fit_job = None
+        job, self._fit_job = self._fit_job, None
         try:
+            if job is not None:                    # 現在就排：排著的那次不用了（不然視窗關掉以後它還會跑）
+                self.top.after_cancel(job)
             width = width or self.canvas.winfo_width()
             if width <= 1:
                 return

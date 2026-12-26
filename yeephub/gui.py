@@ -41,13 +41,14 @@ from .taskbar import set_app_id, set_dpi_aware, window_dpi
 from .hub import Hub
 
 # ---- 拆檔（v0.33.0）：小元件在 gui_base、小視窗在 gui_dialogs、卡片在 gui_cards；名字全部帶進來，對外照舊用 yeephub.gui ----
-from . import gui_ai, gui_base, gui_cards, gui_coverpick, gui_dialogs, gui_fridge, gui_preview, gui_progress, gui_wall, gui_welcome  # noqa: E402
+from . import gui_ai, gui_base, gui_cards, gui_coverpick, gui_dialogs, gui_fridge, gui_notes, gui_preview, gui_progress, gui_wall, gui_welcome  # noqa: E402
 from .gui_base import *  # noqa: E402,F401,F403
 from .gui_preview import *  # noqa: E402,F401,F403
 from .gui_dialogs import *  # noqa: E402,F401,F403
 from .gui_progress import *  # noqa: E402,F401,F403
 from .gui_ai import *  # noqa: E402,F401,F403
 from .gui_welcome import *  # noqa: E402,F401,F403
+from .gui_notes import *  # noqa: E402,F401,F403
 from .gui_coverpick import *  # noqa: E402,F401,F403
 from .gui_cards import *  # noqa: E402,F401,F403
 from .gui_wall import *  # noqa: E402,F401,F403
@@ -61,7 +62,7 @@ from .gui_win_layout import LayoutMixin  # noqa: E402
 from .gui_win_keys import KeysMixin, Palette  # noqa: E402
 from .gui_win_wall import WallMixin  # noqa: E402
 
-_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_ai, gui_welcome, gui_coverpick, gui_cards, gui_wall, gui_fridge, gui_win_receive, gui_win_background, gui_win_menu,
+_PARTS = (gui_base, gui_preview, gui_dialogs, gui_progress, gui_ai, gui_welcome, gui_notes, gui_coverpick, gui_cards, gui_wall, gui_fridge, gui_win_receive, gui_win_background, gui_win_menu,
           gui_win_layout, gui_win_keys, gui_win_wall)
 
 
@@ -125,7 +126,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         self.ai = None                  # AI 連線（ai/bridge.py）；預設關閉，按標題列的「AI」開
         self.ai_events = []             # 最近 AI 做了什麼：[(時間, 文字)]
         self.ai_dlg = None
-        self.palette = self.versions_dlg = None
+        self.palette = self.versions_dlg = self.notes_dlg = None
         self.hotkey = None              # Ctrl+Alt+Y（只有 Windows、只在 Yeep Hub 開著時；hotkey.py）
         self._focus_job = None          # 專注模式到時間自動結束（只排一次，不輪詢）
         self.log_dlgs = []
@@ -182,7 +183,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
 
     # ---- 建畫面（換主題時整個重建） ----
     DIALOGS = ("palette", "versions_dlg", "settings_dlg", "looks_dlg", "welcome_dlg", "rollback_dlg", "plugins_dlg", "activity_dlg",
-               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg", "stall_dlg", "move_dlg", "restore_dlg", "ai_dlg", "cover_dlg")
+               "health_dlg", "receive_dlg", "check_dlg", "summary_dlg", "busy_dlg", "stall_dlg", "move_dlg", "restore_dlg", "ai_dlg", "cover_dlg", "notes_dlg")
 
     def build(self, first_screen=False):
         """整個畫面重建。first_screen（v0.53.0，換外觀、換排法用）：先畫看得到的卡片，其他的一次幾張接著畫，不用等全部好。"""
@@ -1848,6 +1849,17 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             self.versions_dlg.close()
         self.versions_dlg = VersionsDialog(self, tab)
 
+    def open_notes(self, aid):
+        """「改了什麼」（v0.78.0）：這次多了什麼，一版一段。沒有說明可以看的 → 打開那張卡片。"""
+        app = self.hub.app(aid)
+        if not notes_for(self.hub, app, self.hub.view(app))[2]:
+            self.jump_to(aid)
+            return None
+        if self.notes_dlg is not None:
+            self.notes_dlg.close()
+        self.notes_dlg = NotesDialog(self, aid)
+        return self.notes_dlg
+
     SAMPLE_RE = re.compile(r"^[A-Za-z]{0,8}[-_]?\d[A-Za-z0-9_\-]{0,23}$")
     SAMPLE_WHERE = {"magictool": "樣品頁", "lowtempanalysis": "資料庫裡這顆的量測", "notebook": "這顆的 Notebook",
                     "daybook": "有這個編號的日誌"}
@@ -2509,6 +2521,18 @@ def selftest_run(shot_dir, scales, many, light):
                                                                    "-log.png"), dlg.top)
                             if dlg is not None:
                                 dlg.close()
+                            # v0.78.0：改了什麼（一次好幾版的、一版的）：字不能被切掉
+                            from .yeep_core import layoutcheck as _LC
+                            for aid in ("magictool", "magpie"):
+                                dn = win.open_notes(aid)
+                                _pump(root)
+                                if dn is None:
+                                    problems.append(f"{theme}：「改了什麼」打不開（{aid}）")
+                                    continue
+                                if shot_dir:
+                                    _shot(root, os.path.join(shot_dir, f"{'owner' if owner_mode else 'user'}-{theme}-notes-{aid}.png"), dn.top)
+                                problems += _LC.audit(dn.top, f"{theme} 改了什麼")[0]
+                                dn.close()
                             # v0.7.0：動態、體檢、外掛、迷你列都打得開、關得掉
                             for opener in (win.open_activity, win.open_health, win.open_plugins, win.open_stall_share):
                                 d2 = opener()
@@ -2558,7 +2582,6 @@ def selftest_run(shot_dir, scales, many, light):
                                 _pump(root)
                                 if shot_dir:
                                     _shot(root, os.path.join(shot_dir, f"owner-{theme}-batch_summary.png"), d5.top)
-                                from .yeep_core import layoutcheck as _LC
                                 found5, _b = _LC.audit(d5.top, f"{theme} 一個一個收的總結")
                                 problems += found5
                                 d5.close()
@@ -2700,7 +2723,7 @@ def shot_main(argv):
         win.hide_detail()
         for name, fn in (("health", win.open_health), ("receive", win.open_receive_batch), ("settings", win.open_settings), ("looks", win.on_looks),
                          ("welcome", lambda: WelcomeDialog(win)), ("ai", lambda: win.on_ai() or win.ai_dlg), ("activity", win.open_activity),
-                         ("cover", lambda: win.open_cover("magpie")), ("versions", lambda: win.open_versions("pending") or win.versions_dlg), ("palette", lambda: win.open_palette() and win.palette)):
+                         ("cover", lambda: win.open_cover("magpie")), ("versions", lambda: win.open_versions("pending") or win.versions_dlg), ("notes", lambda: win.open_notes("notebook")), ("palette", lambda: win.open_palette() and win.palette)):
             try:
                 take(name, fn())
             except (tk.TclError, AttributeError) as e:                       # 一張拍不到不影響其他的

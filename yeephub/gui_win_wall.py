@@ -533,7 +533,7 @@ class WallMixin:
                 self._pending_row(c, v, pend, row, receiving, ready, testing, fix, later)
             if card_status(v) == "update" and not v["dev_folder"] and not (c.busy and c.stage) and not self.focus_active():
                 pub = v.get("published") or {}
-                note = (pub.get("notes") or [""])[0]
+                note = sources.brief((pub.get("notes") or [""])[0], 36)
                 n = len(sources.notes_between(pub, v["installed"]))
                 if n > 1 and note:
                     note = f"{n} 版一起換：{note}"
@@ -639,7 +639,7 @@ class WallMixin:
                 continue
             pub = card.v.get("published") or {}
             vers = self.hub.whats_new(aid, card.v.get("installed"))
-            said = vers[0][2][0] if vers else (pub.get("notes") or [""])[0]
+            said = sources.brief(vers[0][2][0] if vers else (pub.get("notes") or [""])[0], 36)
             if len(vers) > 1:
                 said = f"{len(vers)} 版一起：{said}"
             rows.append({"kind": "fresh", "aid": aid, "app": card.app, "title": card.app["name"], "lines": 2, "btns": [],
@@ -647,16 +647,15 @@ class WallMixin:
         return [{"kind": "section", "title": "剛換好的"}] + rows if rows else []
 
     def show_what(self, aid):
-        """「改了什麼」：打開那張卡片，說明直接展開。"""
-        card = self.cards.get(aid)
-        if card is not None:
-            card.owner_notes_open = card.notes_open = True
-            card.unfilled = True
-            self.show_detail(aid)
-            self._later(30, lambda: self._see_what(aid))
+        """「改了什麼」「剛換好的」：打開寫得下的小視窗（v0.78.0；以前塞在右邊窄窄的那一塊）。"""
+        return self.open_notes(aid)
+
+    def see_what(self, card):
+        """右邊的詳細按了「▾ 改了什麼」：展開的字在下面看不到的話捲過去（v0.77.0；放得下就不動）。"""
+        if self.wall is not None and self.side_aid == card.app["id"] and card.what_at is not None:
+            self._later(30, lambda: self._see_what(card.app["id"]))
 
     def _see_what(self, aid):
-        """「改了什麼」在卡片下面、一打開看不到的話捲過去（v0.77.0；按鈕照樣留在畫面上，放得下就不動）。"""
         card, canvas = self.cards.get(aid), self.scroll.canvas
         spot = card.what_at if card is not None and self.side_aid == aid else None
         if spot is None or not spot.winfo_exists():

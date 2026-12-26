@@ -811,7 +811,7 @@ class Card(RoundFrame):
                         row=rr, column=0, sticky="ew", pady=(4, 0))
                     rr += 1
                 self.what_at = p
-                rr = self.draw_versions(p, rr, vers, older=3)
+                rr = self.draw_versions(p, rr, vers, full=len(vers) < 2 and not self.beside)
                 size = estimate.fmt_bytes(v["download_size"]) if v["download_size"] else "?"
                 if v["download_size"] and not v["download_size_exact"]:
                     size = "約 " + size
@@ -835,6 +835,8 @@ class Card(RoundFrame):
             if self.busy:
                 self.update_btn.off("正在忙：等這個動作做完")
             if opened:
+                if self.beside or len(vers) > 1:
+                    fl.add(self.flow_link(fl, "看全部…", lambda: self.win.open_notes(self.app["id"])))
                 fl.add(Btn(fl, self.win, "稍後", command=self.on_later))
                 fl.add(Btn(fl, self.win, "先不要這一版", command=self.on_skip))
                 fl.add(Btn(fl, self.win, "暫停更新 1 週", command=self.on_pause))
@@ -919,7 +921,7 @@ class Card(RoundFrame):
                 if opened:
                     if len(vers) > 1:
                         self.label(p, f"{len(vers)} 版一起收，收一次就好", "body").grid(row=rr, column=0, sticky="ew", pady=(6, 0))
-                    rr = self.draw_versions(p, rr + 1, vers if len(vers) > 1 else [("", "", pts)])
+                    rr = self.draw_versions(p, rr + 1, vers if len(vers) > 1 else [("", "", pts)], full=len(vers) < 2 and not self.beside)
                 q = v.get("queued")
                 if q:
                     qr = tk.Frame(p, bg=p.cget("bg"))
@@ -964,6 +966,8 @@ class Card(RoundFrame):
                         # 中間「先看看網路…」那一下字不一樣，Windows 上那一塊會暫時高一點，照它撐的話卡片反而變高
                         tk.Frame(p, bg=p.cget("bg"), width=1, height=max(1, self.hold_h - 22)).grid(row=0, column=1, rowspan=rr + 1)
                 elif not compact:                      # 收的時候「重點」的位置讓給「看進度」（v0.57.0）：窄的卡片才不會多一排
+                    if opened and (self.beside or len(vers) > 1):
+                        fl.add(self.flow_link(fl, "看全部…", lambda: self.win.open_notes(self.app["id"])))
                     fl.add(self.flow_link(fl, "▴ 收起" if opened else self.WHAT_OPEN if pts else "▾ 詳細",
                                           self.toggle_owner_notes))
             elif not compact:
@@ -1301,14 +1305,16 @@ class Card(RoundFrame):
 
     what_at = None               # 「改了什麼」展開的那一塊：從右邊的總覽點進來時捲到那裡（v0.77.0）
 
-    def draw_versions(self, p, r, vers, most=6, first=8, older=2):
-        """更新說明，一次好幾版的每一版一行版本號、下面是說明；最新的全部列，前面的每版最重要的一兩條（v0.77.0）。回傳下一列。"""
+    def draw_versions(self, p, r, vers, most=6, first=4, older=2, full=False):
+        """更新說明，一次好幾版的每一版一行版本號、下面是說明；最新的多列幾條，前面的每版最重要的一兩條（v0.77.0）。
+        每條只寫開頭那句（v0.78.0；一條一兩百字，塞在右邊窄窄的那一塊要捲好幾頁），全文按「看全部」。full：照原樣全部寫出來。回傳下一列。"""
         shown = [x for x in vers if x[2]][:most]
         for i, (ver, _date, notes) in enumerate(shown):
             if len(shown) > 1:
                 self.label(p, f"v{ver}", "sub", font=self.f.bold).grid(row=r, column=0, sticky="ew", pady=(8, 0))
             # 項目符號後面不放空白：tk 只在空白斷行，中文長句會讓符號自己留在一行
-            self.label(p, "\n".join("・" + n for n in notes[:older if i else first]), "body").grid(row=r + 1, column=0, sticky="ew", pady=(2, 0))
+            said = notes if full else [sources.brief(n, 36) for n in notes[:older if i else first]]
+            self.label(p, "\n".join("・" + n for n in said), "body").grid(row=r + 1, column=0, sticky="ew", pady=(2, 0))
             r += 2
         left = len([x for x in vers if x[2]]) - len(shown)
         if left > 0:
@@ -1331,6 +1337,8 @@ class Card(RoundFrame):
             rr = self.draw_versions(box, rr, vers)
         fl = Flow(box, self.t["surface"])
         fl.grid(row=rr, column=0, sticky="ew", pady=(4 if self.notes_open else 0, 0))
+        if self.notes_open:
+            fl.add(self.flow_link(fl, "看全部…", lambda: self.win.open_notes(self.app["id"])))
         self.new_btn = fl.add(self.flow_link(fl, "▴ 收起" if self.notes_open else "▾ 這一版多了什麼", self.toggle_notes))
         return r + 1
 
@@ -1438,6 +1446,7 @@ class Card(RoundFrame):
     def toggle_notes(self):
         self.notes_open = not self.notes_open
         self.refresh(self.v)
+        self.win.see_what(self)
 
     UPDATE_MENU = (("稍後", "on_later"), ("先不要這一版", "on_skip"), ("暫停更新 1 週", "on_pause"))
 
@@ -1460,6 +1469,7 @@ class Card(RoundFrame):
     def toggle_owner_notes(self):
         self.owner_notes_open = not self.owner_notes_open
         self.refresh(self.v)
+        self.win.see_what(self)
 
     def on_unqueue(self):
         self.win.hub.unqueue_receive(self.app["id"])

@@ -482,8 +482,8 @@ class SideTest(_WallCase):
         self.assertNotEqual(bars.find_all(), drawn)
         rows[2]["open"]()
         self.pump(6)
-        self.assertEqual(w.side_aid, "magictool")
-        w.hide_detail()
+        self.assertEqual(w.notes_dlg.aid, "magictool")
+        w.notes_dlg.close()
         hub.store.put_cache("magpie", "pending", {"version": "1.0.9", "sha": "x", "ci_state": "running", "ci_text": "還在跑（2/3）"})
         w.refresh_cards()
         rows = w.side_rows()[2]
@@ -491,7 +491,7 @@ class SideTest(_WallCase):
         self.assertIn(("fresh", "magictool"), [(r["kind"], r.get("aid")) for r in rows])
 
     def test_a_row_opens_the_whole_story(self):
-        """v0.77.0：點「剛換好的」以前打開的卡片裡找不到那一句的下文；一次換了三版的，三版都列出來，而且捲到看得到的地方。"""
+        """v0.77.0：點「剛換好的」以前打開的卡片裡找不到那一句的下文；一次換了三版的，三版都列得出來（v0.78.0 起開寫得下的小視窗）。"""
         from yeephub import demo
         w, hub = self.win, self.hub
         demo.calm(hub)
@@ -501,37 +501,55 @@ class SideTest(_WallCase):
         rows = [r for r in w.side_rows()[2] if r["kind"] == "fresh"]
         self.assertEqual((rows[0]["aid"], rows[0]["text"]), ("magictool", "3 版一起：搜尋打想做的事就找得到"))
         self.assertNotIn("版一起", rows[1]["text"])
-        w.scroll.canvas.yview_moveto(0)
-        rows[0]["open"]()
-        self.pump(8)
-        card = w.cards["magictool"]
-        self.assertTrue(card.v["dev_folder"])
-        said = "\n".join(self.gui._all_text(card.body))
-        for x in ("這次 3 版一起換過來", "v0.9.0", "v0.8.0", "停在小圖上就看得到大圖", "樣品可以加照片"):
+        dlg = rows[0]["open"]()
+        self.pump()
+        self.assertIs(w.notes_dlg, dlg)
+        said = "\n".join(self.gui._all_text(dlg.top))
+        for x in ("版一起換過來的", "v0.9.0", "v0.8.0", "停在小圖上就看得到大圖", "樣品可以加照片"):
             self.assertIn(x, said)
         self.assertNotIn("第一版", said)                                                      # 本來就在用的那一版不列
-        canvas = w.scroll.canvas
-        top = card.what_at.winfo_rooty() - canvas.winfo_rooty()
-        self.assertGreaterEqual(top, 0)
-        self.assertLess(top, canvas.winfo_height() - 60)                                     # 一打開就看得到，不用自己往下找
-        card.new_btn.invoke()                                                                # 收起
+        self.assertNotIn("收更新", said)                                                      # 已經在用了：沒有要按的
+        dlg.close()
+        self.assertIsNone(w.notes_dlg)
+
+    def test_the_detail_card_has_it_too(self):
+        """右邊的詳細：平常收成一行，展開後捲到看得到的地方；回總覽時回到原本捲到的位置。"""
+        from yeephub import demo
+        w, hub = self.win, self.hub
+        demo.calm(hub)
+        os.makedirs(os.path.join(hub.store.section("dirs")["magictool"], ".git"))
+        w.refresh_cards()
         self.pump()
+        w.show_detail("magictool")
+        self.pump(6)
+        card, canvas = w.cards["magictool"], w.scroll.canvas
+        self.assertEqual((card.v["dev_folder"], card.new_btn.cget("text")), (True, "▾ 這一版多了什麼"))
         self.assertNotIn("v0.8.0", "\n".join(self.gui._all_text(card.body)))
+        card.new_btn.invoke()
+        self.pump(8)
+        said = "\n".join(self.gui._all_text(card.body))
+        for x in ("這次 3 版一起換過來", "v0.9.0", "v0.8.0", "看全部…"):
+            self.assertIn(x, said)
+        top = card.what_at.winfo_rooty() - canvas.winfo_rooty()
+        self.assertTrue(0 <= top < canvas.winfo_height() - 60, top)                           # 一展開就看得到，不用自己往下找
         w.hide_detail()
         self.pump()
         self.assertLess(canvas.yview()[0], 0.02)                                             # 回總覽：不會停在捲到一半的地方
-        rows[1]["open"]()
+        w.show_detail("daybook")
         self.pump(6)
-        self.assertIn("這一版多了什麼", "\n".join(self.gui._all_text(w.cards[rows[1]["aid"]].body)))
+        w.cards["daybook"].new_btn.invoke()
+        self.pump()
+        self.assertIn("這一版多了什麼", "\n".join(self.gui._all_text(w.cards["daybook"].body)))
 
     def test_waiting_versions_stacked_together(self):
         w = self.win
         row = next(r for r in w.side_rows()[2] if r.get("aid") == "notebook")
         self.assertTrue(row["text"].startswith("3 版一起收："), row["text"])
-        w.show_what("notebook")
+        w.show_detail("notebook")
+        w.cards["notebook"].toggle_owner_notes()
         self.pump(8)
         said = "\n".join(self.gui._all_text(w.cards["notebook"].body))
-        for x in ("3 版一起收，收一次就好", "v1.1.6", "v1.1.5", "v1.1.4", "停在小圖上就看得到大圖"):
+        for x in ("3 版一起收，收一次就好", "v1.1.6", "v1.1.5", "v1.1.4", "停在小圖上就看得到大圖", "看全部…"):
             self.assertIn(x, said)
 
     def test_headline_matches_the_list(self):
@@ -680,8 +698,7 @@ class SideTest(_WallCase):
         aid = next(r["aid"] for r in w.side_rows()[2] if r["kind"] == "ready")
         w.side.button(aid, "what").invoke()
         self.pump(6)
-        self.assertEqual(w.side_aid, aid)
-        self.assertTrue(w.cards[aid].winfo_ismapped())
+        self.assertEqual((w.notes_dlg.aid, w.notes_dlg.kind), (aid, "receive"))
 
     def test_check_button_cannot_run_twice(self):
         w = self.win

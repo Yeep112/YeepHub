@@ -220,6 +220,13 @@ class HubTest(unittest.TestCase):
             self.assertEqual([v for v, _d, _n in hub.whats_new("magictool", "1.3.0")], ["1.3.0"])     # 還原回去的那一版：只說它自己
             self.assertEqual(hub.whats_new("magictool", "1.5.0"), [])                                  # 網站還沒跟上：不拿上一版的來充數
             self.assertEqual(hub.whats_new("magictool", None), [])
+            # 沒有記到從哪一版來的（舊版 Yeep Hub 收的、在資料夾收的）：從動態裡找上一次成功的（v0.78.0）
+            hub.store.section("jumps").clear()
+            hub.store.section("events")["items"] = []
+            self.assertEqual([v for v, _d, _n in hub.whats_new("magictool", "1.4.0")], ["1.4.0"])
+            for text in ("收更新 v1.1.0：已發佈", "收更新 v1.2.0：沒有發佈（測試沒過）", "Magic Tool：12:40 從資料夾收了 v1.4.0（已發佈）", "收更新 v1.5.0：沒有發佈"):
+                hub.log_event("receive", "magictool", text)
+            self.assertEqual([v for v, _d, _n in hub.whats_new("magictool", "1.4.0")], ["1.4.0", "1.3.0", "1.2.0"])
         with tempdir() as d:
             net = github("1.4.0")
             net.raw_[(REPO, SHA2, "release.json")] = body("1.4.0", "1.3.0", "1.2.0", "1.1.0", "1.0.0", "0.9.0")

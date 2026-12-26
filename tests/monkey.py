@@ -128,9 +128,9 @@ class Monkey:
             note(("顏色", theme))
             win.set_theme(theme)
         elif r < 0.88:
-            name = rnd.choice(DIALOGS)
+            name = rnd.choice(DIALOGS + ("open_notes",))
             note(("視窗", name))
-            getattr(win, name, lambda: None)()
+            win.open_notes(rnd.choice(list(win.cards))) if name == "open_notes" else getattr(win, name, lambda: None)()
         elif r < 0.93:
             self.change_state()
         elif r < 0.97 and self.menus:
