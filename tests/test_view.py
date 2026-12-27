@@ -59,6 +59,17 @@ class ViewModeTest(unittest.TestCase):
             pass
         demo.cleanup(self.d)
 
+    def test_the_bottom_line_wraps_after_a_new_look(self):
+        """最下面那一行（離線、檢查過的時間）：換外觀、換首頁之後是新的，也要跟著視窗寬度換行，不能右邊被切掉（v0.90.0）。"""
+        self.root.geometry("640x640")
+        self.gui._pump(self.root, 6)
+        self.win.show_status({"*": "離線中，連上網路再自動檢查；這一句特別長，在這麼窄的視窗裡一定要換行才放得下"})
+        for change in (lambda: self.win.set_theme("dark"), lambda: self.win.set_view_mode("list"), lambda: self.win.set_theme("korean")):
+            change()
+            self.gui._pump(self.root, 6)
+            self.assertLessEqual(self.win.status.winfo_reqwidth(), self.root.winfo_width())
+            self.assertIn("離線中", self.win.status.cget("text"))
+
     def test_view_modes(self):
         win, g = self.win, self.gui
         self.assertEqual(win.view_mode(), "normal")

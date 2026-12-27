@@ -317,6 +317,9 @@ class Monkey:
         """讓還在跑的跑完：都要寫得回畫面，沒有一張卡片一直忙著。回傳還卡著的。"""
         self.quick, end = True, time.time() + secs
         win = self.win
+        for aid, card in win.cards.items():                # change_state 假裝在忙的：不會有人來說做完了，排著隊的會一直等它
+            if card.busy and aid not in self.working and card.cancel is None and not card.bg_receiving:
+                card.busy, card.opening, card.stage = False, False, None
         stuck = lambda: [a for a, c in win.cards.items() if c.busy and (c.bg_receiving or c.cancel is not None)]
         while not win._closed and time.time() < end and (self.working or win._batch or not win.q.empty() or stuck()):
             self.root.update()

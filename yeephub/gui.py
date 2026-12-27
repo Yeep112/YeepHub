@@ -197,7 +197,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
     @contextlib.contextmanager
     def _swap(self):
         """整個視窗先蓋著原本的樣子，新的排好、看得到的都畫好了才拿掉（stillpaint）。
-        以前是全部拆掉 → 一片空白 → 標題列 → 封面或卡片一塊一塊補：在 Windows 上拍下來，中間有兩到四個畫到一半的樣子。"""
+        以前是全部拆掉 → 一片空白 → 標題列 → 封面或卡片一塊一塊補：在 Windows 上拍下來，中間有兩到四個畫到一半的樣子。
+        剛打開、藏在右下角時沒有畫面可以蓋，照原本的順序排：這時候先趕著排的話，封面會排兩三次，軟體多的時候打開慢三成（v0.90.0）。"""
+        if not self.root.winfo_viewable():
+            yield
+            return
         if self._whole is None:
             self._whole = stillpaint.Hold(self.root, self.root, ready=self._painted)
         self._whole_at = self._spot()
@@ -2039,6 +2043,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             parts.append("讀不到：" + "、".join(names) + "（" + str(errors[bad[0]]) + "）")
         parts.append("沒有網路也能開軟體、看上次的資料")
         self.status.configure(text="　·　".join(parts))
+        self._wrap_status()                 # 換外觀、換首頁之後這一行是新的，還不知道視窗多寬（v0.90.0）
         self.wall_status()
 
     # ---- 背景工作 ----
