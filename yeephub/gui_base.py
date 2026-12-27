@@ -90,6 +90,10 @@ __all__ = [
     "drop_timers",
     "remove",
     "_wheel_to",
+    "scroll_with",
+    "empty_top",
+    "unmapped",
+    "Settled",
     "ScrollFrame",
     "_wrap",
     "_descendants",
@@ -1661,6 +1665,54 @@ def remove(w):
         tk._default_root = None
 
 
+def empty_top(top):
+    """把一個小視窗清成空的、留著接著用（v0.89.0）：裡面的東西、綁定、排著的計時都拿掉。視窗本身不動：不會消失再出現。"""
+    for w in top.winfo_children():
+        remove(w)
+    for seq in top.bind():
+        top.unbind(seq)
+    for name in top._tclCommands or ():
+        try:
+            top.tk.deletecommand(name)
+        except tk.TclError:
+            pass
+    top._tclCommands = []
+    drop_timers(top._root())
+
+
+def unmapped(w):
+    """裡面沒有收起來、但還沒真的出現的有幾個（Windows 上是一層一層出現的）。"""
+    return sum(unmapped(c) if c.winfo_ismapped() else 1 for c in w.winfo_children() if c.winfo_manager() in ("grid", "pack", "place"))
+
+
+class Settled:
+    """「看得到的都出現了沒」（stillpaint 的 ready）：count() 還少幾個。
+    視窗太矮、被擠到沒有位置的永遠不會出現：一直少同樣幾個（連看 STILL 次都一樣）就不等了（v0.89.0）。"""
+    STILL = 4
+
+    def __init__(self, count):
+        self.count, self.last, self.same = count, None, 0
+
+    def __call__(self):
+        n = self.count()
+        self.same = self.same + 1 if n == self.last else 0
+        self.last = n
+        return not n or self.same >= self.STILL
+
+
+def scroll_with(canvas, inner):
+    """捲動的範圍跟著裡面的內容（inner）有多高。
+    捲到很下面時內容忽然變短（都收完了、搜尋找不到、視窗放大變成好幾欄），整塊就跑到看得到的範圍上面：Tk 會把它藏起來，
+    也不說「大小變了」，範圍一直是舊的 → 整塊空白，捲也捲不回來（v0.89.0；以前就有）。所以被藏起來時也重算一次，Tk 會自己捲回看得到的地方。"""
+    def fit(_e=None):
+        try:
+            canvas.configure(scrollregion=canvas.bbox("all"))
+        except tk.TclError:                      # 已經拆掉了
+            pass
+    inner.bind("<Configure>", fit)
+    inner.bind("<Unmap>", lambda _e: canvas._root().after_idle(fit))
+
+
 def _wheel_to(frame):
     """滾輪歸哪一塊捲動區：整個視窗只綁一次，之後只記「現在是哪一塊」（v0.87.0）。
     以前每次換外觀都再綁一次；tkinter 不會把舊的丟掉，舊的那一整塊（右邊每張卡片和它們的圖）就一直留在記憶體裡。"""
@@ -1701,7 +1753,7 @@ class ScrollFrame(tk.Frame):
         self.columnconfigure(0, weight=1)
         self.columnconfigure(1, minsize=thin)
         self.rowconfigure(0, weight=1)
-        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        scroll_with(self.canvas, self.inner)
         self.on_width = None            # 寬度變了：有的話交給它決定什麼時候 fit_width（v0.48.0：拖曳中先不動）
         self.canvas.bind("<Configure>", self._on_width)
         # 整個視窗只有這一塊會捲：滑鼠在哪裡滾都捲它（游標在卡片上也可以）

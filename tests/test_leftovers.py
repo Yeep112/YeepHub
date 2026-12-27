@@ -88,6 +88,18 @@ class LeftoversTest(unittest.TestCase):
             self.assertLessEqual(sizes[3][0], sizes[1][0] + 5, (mode, sizes))             # 一樣是淺色，隔了兩次
             self.assertLessEqual(sizes[3][1], sizes[1][1], (mode, sizes))
 
+    def test_trying_looks_does_not_pile_up(self):
+        """「換樣子」開著一直試：那個視窗是同一個（v0.89.0），以前那幾次裡面的圖、卡片都要放掉。"""
+        self.win.on_looks()
+        sizes = []
+        for _round in range(3):
+            for change in (lambda d: d.pick("dark"), lambda d: d.pick_home("normal"), lambda d: d.pick("light"), lambda d: d.pick_home("wall")):
+                change(self.win.looks_dlg)
+                self.pump()
+            sizes.append((self.pictures(), sum(type(o) in (self.gui.Card, self.gui.LooksDialog) for o in gc.get_objects())))
+        self.assertLessEqual(sizes[2][0], sizes[0][0] + 5, sizes)
+        self.assertLessEqual(sizes[2][1], sizes[0][1], sizes)
+
     def test_wheel_goes_to_the_new_page(self):
         """滾輪只綁一次：換了外觀以後，捲的是新的那一塊，不是拆掉的。"""
         self.root.geometry("760x420")

@@ -10,7 +10,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
-from . import ROOT, __version__, bundled, config, estimate, localapps, moving, procs, sources, textfix
+from . import ROOT, __version__, bundled, config, estimate, localapps, moving, procs, sources, stillpaint, textfix
 from .gui_base import *  # noqa: F401,F403
 from .gui_preview import *  # noqa: F401,F403
 from .hub_util import FAILED_WORDS
@@ -448,13 +448,19 @@ class _Dialog:
         self._hero, self.folds, self._fold_bodies = None, {}, []
         root, t, f = win.root, win.t, win.f
         self.t, self.f = t, f
-        self.top = top = tk.Toplevel(root, bg=t["surface"])
-        top.title(f"{win.hub.name}：{title}")
-        top.transient(root)
         self.geo_key = attr or type(self).__name__
-        geo = win.dialog_geometry(self.geo_key)     # 記住上次的大小和位置（v0.15.0）；第一次開在主視窗中間（v0.50.0）
-        top.geometry(geo) if geo else center_on(win, top, size)
-        top.minsize(380, 260)
+        top, win.spare_top = win.spare_top, None
+        if top is not None:                         # 換樣子：接著用同一個視窗，大小、位置都不動（redo）
+            empty_top(top)
+            top.configure(bg=t["surface"])
+        else:
+            top = tk.Toplevel(root, bg=t["surface"])
+            top.transient(root)
+            geo = win.dialog_geometry(self.geo_key)     # 記住上次的大小和位置（v0.15.0）；第一次開在主視窗中間（v0.50.0）
+            top.geometry(geo) if geo else center_on(win, top, size)
+            top.minsize(380, 260)
+        self.top = top
+        top.title(f"{win.hub.name}：{title}")
         top.columnconfigure(0, weight=1)
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
@@ -480,7 +486,7 @@ class _Dialog:
         box.columnconfigure(1, minsize=bar.winfo_reqwidth())          # 捲軸的位置一直留著：出現、不見時裡面的字不會跟著重新換行
         self.canvas.configure(yscrollcommand=lambda a, b: self._yset(bar, a, b))
         self.inner.columnconfigure(0, weight=1)
-        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        scroll_with(self.canvas, self.inner)
         self.canvas.bind("<Configure>", lambda e: (self.canvas.itemconfigure(self._win_id, width=e.width),
                                                    self.fit_rows(e.width)))
         self._fit_job = None
@@ -493,20 +499,24 @@ class _Dialog:
         self.foot.grid(row=3, column=0, sticky="ew", padx=18, pady=12)
 
     def redo(self, fn, again):
-        """fn 會把整個主視窗重建（換首頁、換顏色），小視窗會跟著被拆掉：記住大小、位置、捲到哪，做完用 again() 打開一樣的。"""
-        geo, y = None, 0.0
-        try:
-            geo, y = self.top.geometry(), self.canvas.yview()[0]
-        except tk.TclError:
-            pass
-        self.close()
-        fn()
-        new = again()
-        if geo and parse_geometry(geo):
-            new.top.geometry(geo)
-        if y:
+        """fn 會把整個主視窗重建（換首頁、換顏色），小視窗裡面也要跟著重做：視窗留在原地、先蓋著原本的樣子，做好了才換過去（v0.89.0）。
+        以前是關掉再開一個一樣的：在 Windows 上拍下來，中間有 0.3 秒看不到它。again()：打開一樣的，會接著用這個視窗。"""
+        win, top = self.win, self.top
+        y = self.canvas.yview()[0]
+        with stillpaint.Hold(top, win.root, ready=Settled(lambda: unmapped(top))):
+            if self.attr and getattr(win, self.attr, None) is self:
+                setattr(win, self.attr, None)
+            win.spare_top = top
+            try:
+                fn()
+                new = again()
+            finally:
+                left, win.spare_top = win.spare_top, None
+                if left is not None:                # 中間出錯，沒有人接著用
+                    remove(left)
             new.top.update_idletasks()
-            new.canvas.yview_moveto(y)
+            if y:
+                new.canvas.yview_moveto(y)
         return new
 
     # ---- 先講一個重點、細節收起來（v0.68.0）----

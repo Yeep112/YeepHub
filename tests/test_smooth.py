@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from yeephub import demo, stillpaint
-from tests.helpers import until
+from tests.helpers import FakeWindows, strays, until
 
 try:
     import tkinter as tk
@@ -393,6 +393,74 @@ class ResizeTest(_Win):
                     self.assertTrue(until(self.root, self.win._painted, secs=10, settle=0), (size, mode, aid))
                     self.win.hide_detail()
                 self.assertTrue(until(self.root, self.win._painted, secs=10), (size, mode))
+
+    def test_the_look_window_stays_where_it_is(self):
+        """v0.89.0：在「換樣子」裡點顏色、點首頁：那個視窗留在原地、裡面換成新的（以前關掉再開，中間 0.3 秒看不到它）。"""
+        tops = lambda: [w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)]
+        dlg = self.win.on_looks()
+        self.settle()
+        dlg.canvas.yview_moveto(0.2)
+        top, geo, y = dlg.top, dlg.top.geometry(), round(dlg.canvas.yview()[0], 2)
+        for change in (lambda d: d.pick("dark"), lambda d: d.pick_home("wall"), lambda d: d.pick("light"), lambda d: d.pick_home("normal"),
+                       lambda d: d.pick_home("list")):
+            old = self.win.looks_dlg
+            change(old)
+            new = self.win.looks_dlg
+            self.assertIsNot(new, old)
+            self.assertIs(new.top, top)
+            self.assertEqual(tops(), [top])
+            self.assertIsNone(self.win.spare_top)
+            self.assertEqual((new.top.cget("bg"), new.canvas.cget("bg")), (self.win.t["surface"],) * 2)                # 裡面真的是新的樣子
+            self.assertTrue(until(self.root, lambda: self.gui.unmapped(top) == 0))
+            self.assertEqual(strays(self.root), ([], []))
+            self.assertAlmostEqual(new.canvas.yview()[0], y, delta=0.12)
+        self.assertEqual(top.geometry(), geo)
+        self.assertTrue(top.bind("<Escape>"))
+        self.root.tk.call(top.protocol("WM_DELETE_WINDOW"))                                                          # 按 ✕ 關掉的是現在的這一個
+        self.settle()
+        self.assertEqual((tops(), self.win.looks_dlg), ([], None))
+
+    def test_the_look_window_is_covered_while_it_changes(self):
+        """小視窗和主視窗各蓋一張，兩邊都好了才拿掉。"""
+        fake = FakeWindows()
+        with mock.patch.object(stillpaint, "_api", fake):
+            dlg = self.win.on_looks()
+            self.settle()
+            dlg.pick("dark")
+            self.assertEqual(len(fake.on), 2)
+            self.assertTrue(until(self.root, lambda: not fake.on, secs=5))
+            self.win.looks_dlg.close()
+
+    def test_nothing_is_left_when_changing_fails(self):
+        dlg = self.win.on_looks()
+        with mock.patch.object(self.win, "set_theme", side_effect=RuntimeError("x")), self.assertRaises(RuntimeError):
+            dlg.pick("dark")
+        self.assertEqual((self.win.looks_dlg, self.win.spare_top), (None, None))
+        self.assertFalse([w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)])
+        self.assertIsNotNone(self.win.on_looks())                                                                 # 再按一次照樣打得開
+        self.win.looks_dlg.close()
+
+    def test_squeezed_out_pieces_are_not_waited_for(self):
+        """視窗太矮，右邊那一塊被擠到沒有位置：永遠不會出現的不等（v0.88.0 每按一次都要等滿一秒）。"""
+        counts = [5, 3, 3, 3, 2, 2, 2, 2, 2, 2]
+        ready = self.gui.Settled(lambda: counts.pop(0))
+        self.assertEqual([ready() for _ in range(9)], [False] * 8 + [True])
+        self.win.set_view_mode("wall")
+        self.root.geometry("760x420")
+        self.settle()
+        self.win.show_detail("magictool")
+        self.win.notice.grid(row=1, column=0, sticky="ew")
+        tall = tk.Label(self.win.notice)
+        tall.grid()
+        for lines in range(4, 60, 4):                                    # 提醒越來越長，直到右邊那一塊被擠到沒有位置（每種系統的字高不一樣）
+            tall.configure(text="提醒\n" * lines)
+            self.settle()
+            if self.win._missing():
+                break
+        self.assertGreater(self.win._missing(), 0)
+        t = time.monotonic()
+        self.assertTrue(until(self.root, self.win._painted, secs=3))
+        self.assertLess(time.monotonic() - t, 0.6)
 
     def test_dragging_the_window_away_lifts_it(self):
         """換到一半視窗被拖走：蓋著的那張不會跟著走，馬上拿掉。"""
