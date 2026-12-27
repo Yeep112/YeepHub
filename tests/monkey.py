@@ -299,10 +299,19 @@ class Monkey:
         """拆掉的東西有沒有留下計時、有沒有誰的命令被別人刪掉（tests.helpers.strays）。"""
         if self.win._closed:
             return
-        for what, names in zip(("命令被別人刪掉", "沒有人要的計時"), strays(self.root)):
+        for what, names in zip(("命令被別人刪掉", "沒有人要的計時", "整塊空白"), strays(self.root) + (self.blank(),)):
             if names:
                 name = names[0].split("：")[-1].lstrip("0123456789")
                 self.errors.setdefault((f"{what}：{name}", ""), (f"{what}：{names[:4]}\n", list(self.log[-self.LOOK - 2:])))
+
+    def blank(self):
+        """捲動區的內容整塊跑到看不到的地方（v0.89.0）。"""
+        win, out = self.win, []
+        for box in [win.scroll] + [getattr(win, n, None) for n in win.DIALOGS]:
+            c, inner = getattr(box, "canvas", None), getattr(box, "inner", None)
+            if c is not None and inner is not None and c.winfo_viewable() and c.winfo_height() > 4 and inner.winfo_reqheight() > 4 and not inner.winfo_ismapped():
+                out.append(f"{type(box).__name__} 捲到 {c.canvasy(0):.0f}，內容高 {inner.winfo_reqheight()}")
+        return out
 
     def finish(self, secs=12):
         """讓還在跑的跑完：都要寫得回畫面，沒有一張卡片一直忙著。回傳還卡著的。"""
@@ -313,11 +322,12 @@ class Monkey:
             self.root.update()
             time.sleep(0.01)
         win.resizing, end = False, time.time() + 6
-        while not win._closed and time.time() < end and (self.windows.on or not win._painted()):
+        drawn = lambda: not self.root.winfo_viewable() or win._painted()                       # 亂按時藏起來了（迷你列、縮到背景）：沒有畫面可以等
+        while not win._closed and time.time() < end and (self.windows.on or not drawn()):
             self.root.update()
             time.sleep(0.01)
         self.leftovers()
-        return [] if win._closed else self.working + win._batch + stuck() + [f"蓋著的畫面沒拿掉 {n}" for n in self.windows.on] + ([] if win._painted() else ["一直沒有畫好"])
+        return [] if win._closed else self.working + win._batch + stuck() + [f"蓋著的畫面沒拿掉 {n}" for n in self.windows.on] + ([] if drawn() else ["一直沒有畫好"])
 
     def close(self):
         self.quick = True

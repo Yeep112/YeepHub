@@ -279,7 +279,7 @@ class WelcomeDialog(_Dialog):
         self.refresh_installed()
 
     def pick_theme(self, key):
-        """換顏色會整個重畫主視窗（卡片是新的），所以這個視窗關掉再開一次，大小、位置、捲到哪都一樣。"""
+        """換顏色會整個重畫主視窗（卡片是新的），這個視窗也在原地重做一次（redo）：大小、位置、捲到哪都一樣。"""
         folds = dict(self.folds)
         return self.redo(lambda: self.win.set_theme(key), lambda: self.win.open_welcome(folds))
 
