@@ -6,6 +6,9 @@
 
 （開始做之前在這裡寫一行：哪個對話、做什麼、佔了哪個版本號（`claim/<版本>` 分支）、會改哪些檔案。推 pending 之後搬到下面。）
 
+- **`claude/rules` 分支，等下一版合進來一起收**（2026-12-27，Tallomi 對話；使用者 21:58 從建議清單選的「只改規則時，不要單獨出一版」）：`CLAUDE.md` 新的一節「只改規則，不單獨出一版」（唯一的原稿）；
+  `tools/privacy_rule.py`：那一節也放進每個 repo（`MORE`），`--github` 看到 `claude/rules` 分支上已經是最新的就不提醒；`tests/test_privacy_rule.py`；`docs/rules.md` 第 95 條。給使用者的程式沒有改。
+
 ---
 
 ## v0.90.2（2026-12-27，Tallomi 對話）— 讀不到 GitHub 時不會變成「沒有待收」、自動再試｜狀態：已推 pending（接在 v0.90.1 後面，一起收）

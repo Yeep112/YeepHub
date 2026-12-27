@@ -6,7 +6,8 @@
     python tools/privacy_rule.py --private            旁邊資料夾裡的私人 repo（tallomi-dev、yeep-core；tools/prepush.py 會跑）
 
 --github、--private 只提醒、結束碼一定是 0：別的軟體漏了規則，不該擋住 Yeep Hub 發佈。Claude 看到提醒就去那個 repo 補。
-只改規則的版本：那一版 worklog 的標題要寫「（只改規則）」，Yeep Hub 的卡片才會寫「沒有功能改變，可以晚點收」。
+只改規則不單獨出一版（使用者 2026-12-27）：放在那個 repo 的 claude/rules 分支，跟著下一個有功能的版本收；--github 也看那個分支，放好了就不提醒。
+隱私、更新的保護這幾種照舊馬上出一版，那一版 worklog 的標題要寫「（只改規則）」，Yeep Hub 的卡片才會寫「沒有功能改變，可以晚點收」。
 
 那個軟體自己多寫的行（v0.58.0）：不算「不是最新的」，--write 也不會蓋掉，只提醒「共用的規則沒有這幾行」——
 常常是使用者在那個對話說的（2026-12-24 Daybook 的「規則和詢問不算保障」），看要不要放進共用的。
@@ -26,10 +27,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 PRIVATE = (("tallomi-dev", "Tallomi"), ("yeep-core", "yeep-core"))       # 私人 repo：雲端讀不到
 KEEP = "先看是不是使用者在那個對話說的：每個軟體都該有的話，加進 Yeep Hub 的 CLAUDE.md 那一節，再放到每個 repo；不要刪掉"
-FIX = "到那個 repo 跑 python <YeepHub>/tools/privacy_rule.py <資料夾> --write，跟著它的下一版推"
+RULES = "claude/rules"           # 只改規則放的分支，等下一個有功能的版本一起收
+FIX = "到那個 repo 的 claude/rules 分支跑 python <YeepHub>/tools/privacy_rule.py <資料夾> --write，跟著它的下一版收（隱私的馬上出一版）"
 TITLE = "## 會涉及使用者隱私的改動"
 SHORT = "- **會涉及使用者隱私的改動**：先在對話寫「這樣做會涉及我的隱私」，再三確認（至少兩次）；沒有明確同意就略過不做；修改時用自己編的測試檔測、用完刪掉（詳見 CLAUDE.md 那一節）。"
-MORE = ("## 測試：通過的不重跑",)         # 其他每個軟體都一樣的節（標題的開頭）；原稿也在 Yeep Hub 的 CLAUDE.md
+MORE = ("## 測試：通過的不重跑", "## 只改規則，不單獨出一版")         # 其他每個軟體都一樣的節（標題的開頭）；原稿也在 Yeep Hub 的 CLAUDE.md
 
 
 def _section_re(title):
@@ -169,9 +171,12 @@ def _problem(read, rule, more=()):
     return "少了共用的規則，或不是最新的：" + "、".join(f"「{t}」" for t in late) if late else ""
 
 
-def _look(name, where, read, rule, out, others=()):
-    """看一個 repo → 要提醒的 [(名字, 說明, 怎麼做)]。"""
-    why, more = _problem(read, rule, others), extra_text(extras(read, rule))
+def _look(name, where, read, rule, out, others=(), waiting=None):
+    """看一個 repo → 要提醒的 [(名字, 說明, 怎麼做)]。waiting：讀 claude/rules 分支的 read（有那個分支才給）；最新的在那裡等下一版，就不用提醒。"""
+    why = _problem(read, rule, others)
+    if why and waiting and not _problem(waiting, rule, others):
+        read, where, why = waiting, f"{RULES}，等下一版一起收", ""
+    more = extra_text(extras(read, rule))
     out(f"{'⚠' if why else '✓'} {name}（{where}）：{why or '隱私規則是最新的'}" + (f"；{more}" if more else ""))
     return ([(name, why, FIX)] if why else []) + ([(name, more, KEEP)] if more else [])
 
@@ -187,15 +192,17 @@ def check_github(apps, net, rule, out=print, more=()):
             refs = net.refs(app["repo"])
             branch = "pending" if refs.get("pending") else "main"
 
-            def read(name, repo=app["repo"], sha=refs.get(branch)):
-                try:
-                    return net.raw(repo, sha, name).decode("utf-8-sig", "replace")
-                except NetError as e:
-                    if e.status == 404:
-                        return None
-                    raise
+            def reader(sha, repo=app["repo"]):
+                def read(name):
+                    try:
+                        return net.raw(repo, sha, name).decode("utf-8-sig", "replace")
+                    except NetError as e:
+                        if e.status == 404:
+                            return None
+                        raise
+                return read
             lines = []
-            got = _look(app["name"], branch, read, rule, lines.append, more)
+            got = _look(app["name"], branch, reader(refs.get(branch)), rule, lines.append, more, reader(refs[RULES]) if refs.get(RULES) else None)
         except NetError as e:
             out(f"… {app['name']}：讀不到 GitHub（{e}），這次不比")
             continue
@@ -270,13 +277,13 @@ def main(argv=None, root=ROOT, out=print, net=None):
         for line in _diff(_section(read(name) or "") or [], rule.strip().split("\n"))[1]:
             out(f"  {name} 會換成最新寫法的：{_short(line, 60)}")
     if not a.write:
-        out("✗ 沒有共用的規則（隱私、測試），或不是最新的：" + "、".join(files) + "（加 --write 放進去）")
+        out("✗ 沒有共用的規則，或不是最新的：" + "、".join(files) + "（加 --write 放進去）")
         return 1
     for name, text in files.items():
         with open(os.path.join(a.folder, name), "w", encoding="utf-8", newline="") as f:
             f.write(text)
     out("✓ 放好了：" + "、".join(files))
-    out("  只改規則的版本：那一版 worklog 的標題要寫「（只改規則）」")
+    out(f"  只改規則：推到 {RULES} 分支，不要單獨出一版（隱私、更新的保護這幾種照舊馬上出，worklog 的標題寫「（只改規則）」）")
     return 0
 
 

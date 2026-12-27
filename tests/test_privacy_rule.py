@@ -53,7 +53,7 @@ class PrivacyRuleTest(unittest.TestCase):
         mine = "\n".join(lines[:at]) + "\n" + self.MORE + "\n".join(lines[at:])
         with tempdir() as d:
             path, said = os.path.join(d, "CLAUDE.md"), []
-            rest = "\n" + P.more_blocks()[0][1] + "\n## 別的\n- 乙\n"
+            rest = "\n" + "\n".join(sec for _t, sec in P.more_blocks()) + "\n## 別的\n- 乙\n"
             write(path, "# 工具\n\n" + mine + rest)
             self.assertEqual(P.main([d], out=said.append), 0)                   # 多寫的不算「不是最新的」
             self.assertIn("多寫了 2 行", said[0])
@@ -84,7 +84,11 @@ class PrivacyRuleTest(unittest.TestCase):
     def test_other_shared_sections_go_along(self):
         """v0.90.1：「通過的不重跑」那一節和隱私那一節一起放、一起檢查；自己的規則、只有重點的 AGENTS.md 不動。"""
         from tests.helpers import FakeNet
-        (title, sec), = P.more_blocks()
+        more = P.more_blocks()
+        self.assertEqual([t for t, _sec in more], list(P.MORE))
+        (title, sec), (_t2, alone) = more
+        for word in ("claude/rules", "不推 `pending`、不加版本號", "合進這一版", "照舊馬上出一版**：隱私"):
+            self.assertIn(word, alone)
         for word in ("--failed", "檔案一模一樣", "有測試沒過不算被打斷", "不能為了這一條加跳過的方法"):
             self.assertIn(word, sec)
         with tempdir() as d:
@@ -94,7 +98,7 @@ class PrivacyRuleTest(unittest.TestCase):
             self.assertEqual(P.main([d], out=lambda s: None), 1)
             self.assertEqual(P.main([d, "--write"], out=lambda s: None), 0)
             text = read(d, "CLAUDE.md")
-            self.assertEqual(text, own.replace("## 好幾個對話", sec + "\n## 好幾個對話"))
+            self.assertEqual(text, own.replace("## 好幾個對話", sec + "\n" + alone + "\n## 好幾個對話"))
             self.assertNotIn(title, read(d, "AGENTS.md"))
             self.assertEqual(P.main([d], out=lambda s: None), 0)
             write(os.path.join(d, "CLAUDE.md"), text.replace("log 裡真的看得到通過", "log 裡通過"))
@@ -104,6 +108,19 @@ class PrivacyRuleTest(unittest.TestCase):
                       raw={("Y/甲", "m", "CLAUDE.md"): text.encode(), ("Y/乙", "m", "CLAUDE.md"): own.encode()})
         got = P.check_github([{"name": n, "repo": "Y/" + n} for n in ("甲", "乙")], net, P.block(), lambda s: None, P.more_blocks())
         self.assertEqual([(n, P.MORE[0].lstrip("# ") in w) for n, w, _fix in got], [("乙", True)])
+
+    def test_a_rule_waiting_in_its_branch_is_not_a_reminder(self):
+        """2026-12-27：只改規則不單獨出一版：放在 claude/rules 分支等下一版的，--github 說在那裡，不提醒；那裡也不是最新的照樣提醒。"""
+        from tests.helpers import FakeNet
+        old = "# 工具\n\n## 固定規則\n- 甲\n\n" + P.block() + "\n## 好幾個對話同時更新\n- 乙\n"
+        new = P.changes({"CLAUDE.md": old}.get, P.block(), P.more_blocks())["CLAUDE.md"]
+        apps, said = [{"name": n, "repo": "Y/" + n} for n in ("甲", "乙", "丙")], []
+        net = FakeNet(refs={"Y/甲": {"main": "m", P.RULES: "r"}, "Y/乙": {"main": "m", P.RULES: "r"}, "Y/丙": {"main": "m"}},
+                      raw={("Y/甲", "m", "CLAUDE.md"): old.encode(), ("Y/甲", "r", "CLAUDE.md"): new.encode(),
+                           ("Y/乙", "m", "CLAUDE.md"): old.encode(), ("Y/乙", "r", "CLAUDE.md"): old.encode(), ("Y/丙", "m", "CLAUDE.md"): new.encode()})
+        got = P.check_github(apps, net, P.block(), said.append, P.more_blocks())
+        self.assertEqual([n for n, _w, _fix in got], ["乙"])
+        self.assertIn("✓ 甲（claude/rules，等下一版一起收）", "\n".join(said))
 
     def test_new_app_is_told_first(self):
         with tempdir() as d:
