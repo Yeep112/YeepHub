@@ -69,7 +69,7 @@ def main(argv=None, net=None, out=print):
             worst = 3
     if not argv and hasattr(net, "probe"):                 # 測試用的假 net 沒有 probe：不查
         from tools import privacy_rule
-        privacy_rule.remind(privacy_rule.check_github(cfg["apps"], net, privacy_rule.block(), lambda s: None), out)
+        privacy_rule.remind(privacy_rule.check_github(cfg["apps"], net, privacy_rule.block(), lambda s: None, privacy_rule.more_blocks()), out)
     if ready and pc is None:
         out("（只看了 GitHub。連得到使用者電腦的 Yeep Hub 時，加 --state 確認這一版沒有在那台電腦收失敗過）")
     return worst

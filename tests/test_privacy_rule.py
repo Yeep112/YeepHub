@@ -53,7 +53,8 @@ class PrivacyRuleTest(unittest.TestCase):
         mine = "\n".join(lines[:at]) + "\n" + self.MORE + "\n".join(lines[at:])
         with tempdir() as d:
             path, said = os.path.join(d, "CLAUDE.md"), []
-            write(path, "# 工具\n\n" + mine + "\n## 別的\n- 乙\n")
+            rest = "\n" + P.more_blocks()[0][1] + "\n## 別的\n- 乙\n"
+            write(path, "# 工具\n\n" + mine + rest)
             self.assertEqual(P.main([d], out=said.append), 0)                   # 多寫的不算「不是最新的」
             self.assertIn("多寫了 2 行", said[0])
             self.assertIn("這個軟體自己多寫的一條", said[0])
@@ -62,7 +63,7 @@ class PrivacyRuleTest(unittest.TestCase):
             self.assertEqual(P.main([d], out=said.append), 1)
             self.assertTrue(any("會換成最新寫法的" in x and "問一下" in x for x in said))
             self.assertEqual(P.main([d, "--write"], out=said.append), 0)
-            self.assertEqual(read(path), "# 工具\n\n" + mine + "\n## 別的\n- 乙\n")     # 多寫的還在原本的位置
+            self.assertEqual(read(path), "# 工具\n\n" + mine + rest)     # 多寫的還在原本的位置
         from tests.helpers import FakeNet
         net = FakeNet(refs={"Y/甲": {"main": "m"}}, raw={("Y/甲", "m", "CLAUDE.md"): mine.encode()})
         got = P.check_github([{"name": "甲", "repo": "Y/甲"}], net, rule, said.append)
@@ -79,6 +80,30 @@ class PrivacyRuleTest(unittest.TestCase):
         self.assertNotEqual(old, rule)
         self.assertEqual(P.put("# x\n\n" + old, rule), "# x\n\n" + rule)
         self.assertEqual(P.extras({"CLAUDE.md": old}.get, rule), [])
+
+    def test_other_shared_sections_go_along(self):
+        """v0.90.1：「通過的不重跑」那一節和隱私那一節一起放、一起檢查；自己的規則、只有重點的 AGENTS.md 不動。"""
+        from tests.helpers import FakeNet
+        (title, sec), = P.more_blocks()
+        for word in ("--failed", "檔案一模一樣", "有測試沒過不算被打斷", "不能為了這一條加跳過的方法"):
+            self.assertIn(word, sec)
+        with tempdir() as d:
+            own = "# 工具\n\n## 固定規則\n- 甲\n\n" + P.block() + "\n## 好幾個對話同時更新\n- 乙\n"
+            write(os.path.join(d, "CLAUDE.md"), own)
+            write(os.path.join(d, "AGENTS.md"), "# AGENTS\n\n- 甲\n" + P.SHORT + "\n")
+            self.assertEqual(P.main([d], out=lambda s: None), 1)
+            self.assertEqual(P.main([d, "--write"], out=lambda s: None), 0)
+            text = read(d, "CLAUDE.md")
+            self.assertEqual(text, own.replace("## 好幾個對話", sec + "\n## 好幾個對話"))
+            self.assertNotIn(title, read(d, "AGENTS.md"))
+            self.assertEqual(P.main([d], out=lambda s: None), 0)
+            write(os.path.join(d, "CLAUDE.md"), text.replace("log 裡真的看得到通過", "log 裡通過"))
+            self.assertEqual(P.main([d, "--write"], out=lambda s: None), 0)
+            self.assertEqual(read(d, "CLAUDE.md"), text)
+        net = FakeNet(refs={"Y/甲": {"main": "m"}, "Y/乙": {"main": "m"}},
+                      raw={("Y/甲", "m", "CLAUDE.md"): text.encode(), ("Y/乙", "m", "CLAUDE.md"): own.encode()})
+        got = P.check_github([{"name": n, "repo": "Y/" + n} for n in ("甲", "乙")], net, P.block(), lambda s: None, P.more_blocks())
+        self.assertEqual([(n, P.MORE[0].lstrip("# ") in w) for n, w, _fix in got], [("乙", True)])
 
     def test_new_app_is_told_first(self):
         with tempdir() as d:

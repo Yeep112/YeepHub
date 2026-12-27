@@ -10,7 +10,7 @@
 會做：docs/apps.json 加在最後一個（示範資料照順序，插中間會讓一堆測試跟著變）、docs/icons/<id>.png（128×128）、
 docs/covers/<id>.svg（封面牆上的那張圖：它自己的 cover，或先用自動圖樣）、docs/交接.md 一列、README 和 CLAUDE.md 第一段的軟體名單。
 測試裡的軟體數量照清單算，不用改。
-不會做（印出來）：那個軟體的隱私規則（tools/privacy_rule.py）、截圖和 tools/capture_shots.py 的一步、更新說明、版本號、worklog。不 commit、不 push。
+不會做（印出來）：那個軟體的共用規則（隱私、測試；tools/privacy_rule.py）、截圖和 tools/capture_shots.py 的一步、更新說明、版本號、worklog。不 commit、不 push。
 yeep.json 是別人寫的資料：用 localapps.validate 檢查過才用，不執行那個資料夾裡的任何東西。
 """
 import argparse
@@ -236,7 +236,7 @@ def plan(folder, root=ROOT, **kw):
         src = None
         todo.append(f"圖示：yeep.json 沒有寫 PNG 圖示 → 自己放一張 128×128 的 docs/icons/{app['id']}.png")
     if privacy_rule.plan(folder):
-        todo.insert(0, "那個軟體的 repo 還沒有（最新的）隱私規則：在它的開發資料夾跑 python tools/privacy_rule.py <資料夾> --write，"
+        todo.insert(0, "那個軟體的 repo 還沒有（最新的）共用規則（隱私、測試）：在它的開發資料夾跑 python tools/privacy_rule.py <資料夾> --write，"
                        "跟著它的下一版推 pending（使用者 2026-12-24：每個軟體都要有，新加的也是）")
     todo += [f"截圖：tools/capture_shots.py 加一步 {app['id']}()（用假資料），commit 第一行加 [shots] 拍，再用 tools/shots_from_log.py 放進來",
              "release.json（版本號、給使用者看的說明）、docs/worklog.md",

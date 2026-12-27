@@ -8,6 +8,13 @@
 
 ---
 
+## v0.90.1（2026-12-27，Tallomi 對話）— 共用規則加「測試：通過的不重跑，被打斷只補跑剩下的」（只改規則）｜狀態：已推 pending
+
+- 使用者 19:22「把剩下沒跑完的繼續跑就可以了」、19:23「如果之前全部通過 就不用重跑了？」、19:36「對於其他軟體也是如此 一起放入repo吧」。起因：Tallomi 1.81.114 的完整測試在他電腦上跑完 2,409 項後 Windows 重開機，只剩最後 122 項，我卻整套重跑。
+- `CLAUDE.md` 新的一節（**唯一的原稿**）；`tools/privacy_rule.py` 的 `MORE`：和隱私那一節一起放進每個 repo、一起檢查（`--github`、`--private`、`add_app.py`、`check_receive.py`）；`docs/rules.md` 第 94 條；`tests/test_privacy_rule.py`。程式沒有改。
+- 同一天也放進：Tallomi（`tallomi-dev`）、yeep-core、Magpie、Daybook、Inspectr、Notebook Launcher。Magic Tool、LowTempAnalysis 的 `pending` 有做好還沒收的版本，等使用者收了再疊上去，免得那兩版要重測（之前這裡的檢查會提醒它們少這一節，是正常的）。
+- 看到的問題，還沒改：使用者電腦偶爾讀不到 raw.githubusercontent.com。`sources.pending` 讀 release.json 失敗時 `version` 會變成 `None`、蓋掉上次讀到的，那張卡片就變成「沒有待收」（12-27 19:39 的 Magic Tool，實際上 v0.122.0 在等）。
+
 ## v0.90.0（2026-12-27）— 軟體多的時候打開不會變慢；最下面那一行不會被切掉｜狀態：已推 pending
 
 - v0.89.0 的雲端測試（Windows Python 3.9）沒過：「第一次就要排對」那一項看到封面用兩種大小各排了一次。不是偶然，是 v0.88.0 自己的：
