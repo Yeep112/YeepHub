@@ -3,6 +3,7 @@
 那天晚上使用者電腦上的 Magic Tool、LowTempAnalysis、Daybook、Magpie 都有做好的版本在等，卡片卻寫「沒有待收」：
 讀 release.json 失敗一次，版本就變成「不知道」，蓋掉上次讀到的。全部用假的 GitHub，不連網。"""
 import email.message
+import errno
 import json
 import os
 import time
@@ -18,6 +19,7 @@ from yeephub.ai import tools
 OLD, NEW, MAIN = "a" * 40, "b" * 40, "c" * 40
 PASSED = [{"name": "Windows", "status": "completed", "conclusion": "success"}]
 RAW, API = "https://raw.githubusercontent.com", "https://api.github.com"
+NO_NET = OSError(errno.ENETUNREACH, "Network is unreachable")            # 代碼每個系統不一樣
 
 
 class Body:
@@ -66,7 +68,7 @@ class SecondWayTest(unittest.TestCase):
             self.net((RAW, 404), (API, 500)).raw("Y/x", OLD, "a")
         self.assertEqual(cm.exception.status, 500)                          # 一個說沒有、一個沒回答：不能當成沒有
         with self.assertRaises(N.NetError) as cm:
-            self.net((RAW, OSError(101, "Network is unreachable")), (API, OSError(101, "Network is unreachable"))).raw("Y/x", OLD, "a")
+            self.net((RAW, NO_NET), (API, NO_NET)).raw("Y/x", OLD, "a")
         self.assertTrue(cm.exception.offline)
 
     def test_same_commit_is_read_once(self):
@@ -86,7 +88,7 @@ class SecondWayTest(unittest.TestCase):
         rows = json.dumps([{"ref": "refs/heads/main", "object": {"sha": MAIN}}, {"ref": "refs/heads/claude/x", "object": {"sha": OLD}}]).encode()
         n = self.net(("info/refs", 429), ("/git/matching-refs/heads?", rows))
         self.assertEqual(n.refs("Y/x"), {"main": MAIN, "claude/x": OLD})
-        n = self.net(("info/refs", OSError(101, "Network is unreachable")))
+        n = self.net(("info/refs", NO_NET))
         with self.assertRaises(N.NetError) as cm:
             n.refs("Y/x")
         self.assertTrue(cm.exception.offline)
