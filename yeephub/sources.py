@@ -379,54 +379,68 @@ def _plain(s, n=140):
     return s if len(s) <= n else s[:n - 1] + "…"
 
 
-def pending(app, net, worklogs=None):
+def pending(app, net, worklogs=None, before=None):
     """Claude 準備好、還沒收的版本：None（沒有）或 {version, sha, ci_state, ci_text, ci_seconds}。
-    ci_state：success（全部通過）/ running / failure / none（還沒紀錄）/ no_cloud（雲端額度用完，只有本機測過）。"""
+    ci_state：success（全部通過）/ running / failure / none（還沒紀錄）/ no_cloud（雲端額度用完，只有本機測過）。
+    before（v0.90.2）：上次看到的那一份。讀不到的時候，還是同一個 commit 就用上次的（內容不會變）；已經換了一版 → NetError（newer = True），
+    呼叫的人留著上次的。以前讀不到會變成「版本不知道」蓋過去，畫面就寫「沒有待收」，其實有一版在等（2026-12-27 使用者電腦上四個軟體）。"""
     spec = (app.get("owner") or {}).get("pending")
-    if not spec:
+    if not spec or spec["kind"] not in ("branch", "tallomi_update_json"):
         return None
+    refs = net.refs(app["repo"])
+    sha = refs.get("pending")
+    if not sha:
+        return None
+    before = before or {}
+    try:
+        return _read_pending(app["repo"], spec, net, refs, sha, worklogs, before if before.get("sha") == sha and before.get("version") else None)
+    except NetError as e:
+        e.newer = bool(before.get("version")) and before.get("sha") != sha
+        raise
+
+
+def _read_pending(repo, spec, net, refs, sha, worklogs, same):
+    """same：上次讀過同一個 commit 的那一份（沒有 → None）。"""
     if spec["kind"] == "branch":
-        repo = app["repo"]
-        refs = net.refs(repo)
-        sha = refs.get("pending")
-        if not sha:
-            return None
         src = spec["version_from"]
         try:
             text = net.raw(repo, sha, src["file"]).decode("utf-8", "replace")
         except NetError:
+            if same is None:
+                raise
             text = None
         state, text_ci, secs = summarize_runs(net.check_runs(repo, sha))
-        version = read_version_from(text, src)
         rel = main_relation(net, repo, refs.get("main"), sha)
-        notes, older = _release_in(text) if src.get("json") else ([], [])
+        if text is None:
+            version, notes, older = same["version"], same.get("notes") or [], same.get("history") or []
+        else:
+            version = read_version_from(text, src)
+            notes, older = _release_in(text) if src.get("json") else ([], [])
         return {"version": version, "sha": sha, "ci_state": state, "ci_text": text_ci,
                 "ci_seconds": secs, "same_as_main": rel in ("behind", "identical"), "main_relation": rel,
-                "notes": notes, "history": older, "worklog": _worklog(net, repo, sha, version, worklogs)}
-    if spec["kind"] == "tallomi_update_json":
-        repo = app["repo"]
-        refs = net.refs(repo)
-        sha = refs.get("pending")
-        if not sha:
-            return None
+                "notes": notes, "history": older, "worklog": _worklog(net, repo, sha, version, worklogs) or (same or {}).get("worklog")}
+    try:
         info = net.raw_json(repo, sha, spec.get("file", "update.json"))
-        ci = info.get("ci") if isinstance(info.get("ci"), dict) else {}
-        result = ci.get("result")
-        if result == "passed":
-            where = "在你電腦的 runner 上" if ci.get("runner") == "self-hosted" else "雲端"
-            tier = "（快速那一套，完整的在你電腦上跑）" if ci.get("tier") == "quick" else ""
-            state, text_ci = "success", f"{where}測試通過（{ci.get('passed', '?')} 項）{tier}"
-        elif result == "no_cloud":
-            state, text_ci = "no_cloud", no_cloud_text(ci.get("reason"))
-        elif result:
-            state, text_ci = "failure", f"雲端測試沒有通過（{result}）"
-        else:
-            state, text_ci = "none", "還沒有雲端測試紀錄"
-        notes = _clean_notes(info.get("notes") or [], 8) if isinstance(info.get("notes"), list) else []
-        return {"version": str(info.get("version", "")), "sha": sha, "ci_state": state, "ci_text": text_ci,
-                "ci_seconds": 0.0, "same_as_main": False, "notes": notes,
-                "worklog": {"title": "", "points": notes} if notes else None}
-    return None
+    except NetError:
+        if same is None:
+            raise
+        return dict(same)                      # 更新包是同一個 commit：測試結果也寫在裡面，整份都不會變
+    ci = info.get("ci") if isinstance(info.get("ci"), dict) else {}
+    result = ci.get("result")
+    if result == "passed":
+        where = "在你電腦的 runner 上" if ci.get("runner") == "self-hosted" else "雲端"
+        tier = "（快速那一套，完整的在你電腦上跑）" if ci.get("tier") == "quick" else ""
+        state, text_ci = "success", f"{where}測試通過（{ci.get('passed', '?')} 項）{tier}"
+    elif result == "no_cloud":
+        state, text_ci = "no_cloud", no_cloud_text(ci.get("reason"))
+    elif result:
+        state, text_ci = "failure", f"雲端測試沒有通過（{result}）"
+    else:
+        state, text_ci = "none", "還沒有雲端測試紀錄"
+    notes = _clean_notes(info.get("notes") or [], 8) if isinstance(info.get("notes"), list) else []
+    return {"version": str(info.get("version", "")), "sha": sha, "ci_state": state, "ci_text": text_ci,
+            "ci_seconds": 0.0, "same_as_main": False, "notes": notes,
+            "worklog": {"title": "", "points": notes} if notes else None}
 
 
 def _worklog(net, repo, sha, version, cache=None):
@@ -435,7 +449,9 @@ def _worklog(net, repo, sha, version, cache=None):
         return cache[sha]
     try:
         text = net.raw(repo, sha, WORKLOG).decode("utf-8", "replace")
-    except NetError:
+    except NetError as e:
+        if cache is not None and e.status == 404:      # 這個 commit 真的沒有這個檔（兩條路都說沒有）：不用每次再問（v0.90.2）
+            cache[sha] = None
         return None
     out = worklog_points(text, version)
     if out:

@@ -844,6 +844,10 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         return None
 
     # ---- 查版本 ----
+    pending_miss = None          # {軟體: {"newer": …}}：最近一次檢查時待收的讀不到、畫面上是上次看到的（v0.90.2）；只在記憶體
+    unread = frozenset()         # 最近一次檢查 GitHub 沒給的軟體：「新版一發佈就通知」那一輪（每 2 分鐘）再試，最多 UNREAD_RETRY_S
+    UNREAD_RETRY_S = 20 * 60
+
     def refresh(self, auto=True, only=None):
         """查 GitHub。auto=True（打開時）且離線模式 → 不連網。回傳 {軟體: 錯誤訊息}（成功的不列）。"""
         errors = {}
@@ -851,28 +855,35 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             return {"*": "離線模式：按「檢查更新」才會連網"}
         self.last_offline = False
         sizes = self.store.section("sizes")
+        miss = self.pending_miss = dict(self.pending_miss or {})
+        unread = self.unread = set(self.unread)
         for app in self.apps():
             if only and app["id"] not in only:
                 continue
             if app["published"].get("kind") == "local":
                 continue                     # 自己加的軟體：沒有發佈的地方，不檢查
+            unread.discard(app["id"])
             try:
                 self.store.put_cache(app["id"], "published", sources.published(app, self.net, self.platform, sizes))
             except NetError as e:
                 errors[app["id"]] = str(e)
+                self._unread(app["id"], e)
                 if e.offline:
                     self.last_offline = True
                     break                    # 沒網路：其他軟體也不用試了
             if self.owners.get(app["id"]):
                 try:
-                    pend = sources.pending(app, self.net, self.store.section("worklogs"))
+                    pend = sources.pending(app, self.net, self.store.section("worklogs"), self.store.get_cache(app["id"], "pending")[0])
                     self.store.put_cache(app["id"], "pending", pend)
                     self.note_pending(app["id"], pend)
+                    miss.pop(app["id"], None)
                 except NetError as e:
                     errors[app["id"] + ":pending"] = str(e)
                     if e.offline:
                         self.last_offline = True
                         break
+                    miss[app["id"]] = {"newer": bool(getattr(e, "newer", False))}       # 上次看到的留著，畫面寫幾點看的
+                    self._unread(app["id"], e)
         if self.last_offline:
             errors["*"] = netstate.OFFLINE_MSG
         if len(sizes) > 50:
@@ -880,6 +891,12 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
                 sizes.pop(k, None)
         self.store.save()
         return errors
+
+    def _unread(self, aid, e):
+        """GitHub 有回應、但沒給（429、剛推上去的 404…）：等一下自己再試。沒網路、本來就沒有發佈過的不算。"""
+        if not e.offline and e.status is not None:
+            self.unread.add(aid)
+            self.store.section("quick_watch").setdefault(aid, time.time() + self.UNREAD_RETRY_S)
 
     # ---- 每張卡片要顯示的東西 ----
     _views = None
@@ -916,6 +933,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
              "is_installed": installer.looks_installed(app, folder), "dev_folder": dev,
              "published": pub, "checked_at": pub_at, "owner": self.owners.get(aid),
              "pending": pend if self.owners.get(aid) else None, "pending_at": pend_at,
+             "pending_miss": (self.pending_miss or {}).get(aid) if self.owners.get(aid) else None,
              "rollback": self.inst.rollback_info(aid), "backups": self.inst.backups(aid), "staged": self.store.section("staged").get(aid),
              "skipped": self.store.section("skip").get(aid), "website_only": False}
         if v["is_installed"]:
@@ -943,6 +961,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         v["time"] = estimate.update_range(size, v["unpacked_size"], self.store.timings(aid, "download_bps")
                                           or self.store.all_timings("download_bps"),
                                           self.store.timings(aid, "install_s"))
+        newer_miss = bool((v["pending_miss"] or {}).get("newer"))
         own = self.owners.get(aid) if self.marks else None
         if own:                              # 兩邊收更新互相提醒（v0.9.0，yeep-core receivemark）
             mark = RM.read(own["clone"])
@@ -953,6 +972,8 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             v["receive_last"] = RM.describe(mark) if mark and not busy else ""
         if v["pending"]:
             ok, why = owner.can_receive(v["pending"])
+            if ok and newer_miss:                      # v0.90.2：GitHub 上已經換了一版，只是讀不到是哪一版 → 不能照舊的那一版說可以收、或說要請 Claude 修
+                ok, why = False, self.NEWER_MISS
             if ok and v.get("receive_busy"):
                 ok, why = False, f"{v['receive_busy']}：等它跑完再收，不要同時收"
             newer_than_pub = sources.newer(v["pending"].get("version"), latest) or not latest
@@ -971,7 +992,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         v["just_published"] = jp if v["ahead"] else None     # 網站跟上了的那一筆，just_published 會順便刪掉
         if v["just_published"]:
             v["ahead"] = False
-        v["receive_fail"] = self.receive_fail(aid, v["pending"]) if self.owners.get(aid) else None
+        v["receive_fail"] = self.receive_fail(aid, v["pending"]) if self.owners.get(aid) and not newer_miss else None
         # v0.31.0（使用者 2026-12-22：「確定可以收再顯示能收，不行就顯示原因或紀錄」）：同一版上次在這台電腦沒收成、
         # 而且原因要 Claude 修（測試沒過、版本號、沒接在 main 後面…）→ 不算「可以收」，等那個對話推新的一版
         v["receive_blocked"] = False
@@ -984,11 +1005,12 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
             v["receive_note"] = "電腦忙，等一下再收一次"
         v["pending_since"] = self.pending_since(aid, v["pending"]) if v["pending"] else None
         if self.present:                     # 展示模式（v0.26.0）：卡片上不出現擁有者的東西
-            v.update(owner=None, pending=None, queued=None, receive_fail=None, pending_since=None,
+            v.update(owner=None, pending=None, pending_miss=None, queued=None, receive_fail=None, pending_since=None,
                      receive_busy="", receive_last="", can_receive=False, rules_only=False)
         return v
 
     FAIL_BLOCKS = ("tests", "tests_local", "version", "diverged", "changed", "missing", "cloud_fail")
+    NEWER_MISS = "有新的一版，剛才讀不到 GitHub，還不知道是哪一版。過幾分鐘再檢查一次就會出現"
 
     def installed_size(self, app):
         folder = self.folder(app)

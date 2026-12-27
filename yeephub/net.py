@@ -2,7 +2,7 @@
 
   NetError.offline     True = 沒有網路（找不到主機、逾時…），False = GitHub 有回應但出錯（404、403…）
   Net.refs(repo)       各分支最新的 commit（git 的 info/refs，不算 GitHub API 的每小時 60 次額度）
-  Net.raw(repo, ref, path)        分支或 commit 上的某個檔案（raw.githubusercontent.com，也不算額度）
+  Net.raw(repo, ref, path)        分支或 commit 上的某個檔案（raw.githubusercontent.com，也不算額度；讀不到換 API 再試一次）
   Net.releases(repo)              GitHub Releases（API）
   Net.check_runs(repo, sha)       雲端測試結果（API）→ summarize_runs
   Net.compare(repo, base, head)   head 跟 base 比是 ahead / behind / identical / diverged（API；同一組只問一次）
@@ -47,6 +47,7 @@ class Net:
         self.user_agent = user_agent
         self.api_calls = 0
         self._compare = {}
+        self._files = {}                       # 用 commit 讀過的檔案（內容不會變）：只在記憶體，開著的時候再檢查就不用再讀（v0.90.2）
         # 跑完的雲端測試結果不會再變：記住（Hub 傳 state.json 的一節進來，下次打開也不用再問；v0.9.0）。
         # 沒登入的 GitHub API 一小時只有 60 次，Yeep Hub 和各軟體的收更新一起用，省下來收更新才不會「讀不到測試結果」。
         self.done = done if done is not None else {}
@@ -105,9 +106,22 @@ class Net:
 
     # ---- GitHub ----
     def refs(self, repo):
-        """{分支名稱: sha}；repo 不存在或私人 → NetError。"""
-        data = self.get(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", timeout=15)
+        """{分支名稱: sha}；repo 不存在或私人 → NetError。GitHub 有回應但不給（429、5xx）→ 換 API 再試一次（v0.90.2）。"""
+        try:
+            data = self.get(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", timeout=15)
+        except NetError as e:
+            if e.offline or e.status in (None, 401, 404):
+                raise
+            rows = self._again(e, f"{API}/repos/{repo}/git/matching-refs/heads?per_page=100", "application/vnd.github+json")
+            return {r["ref"][len("refs/heads/"):]: r["object"]["sha"] for r in json.loads(rows.decode("utf-8"))}
         return parse_refs(data)
+
+    def _again(self, first, url, accept, timeout=15):
+        """第一條路讀不到（first）→ 換這條再試一次。也不行 → 照第一次的原因說；第一次說「沒有」、這次不知道的 → 照這次的（不能當成真的沒有）。"""
+        try:
+            return self.get(url, timeout, accept=accept)
+        except NetError as e:
+            raise e if first.status == 404 and e.status != 404 else first
 
     def heads_and_tags(self, repo):
         """({分支: sha}, {標籤: sha})，一次 info/refs（不算 API 額度）。v0.21.0：新版一發佈就通知用。"""
@@ -119,8 +133,23 @@ class Net:
         data = self.get(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack", timeout=15)
         return parse_default_branch(data)
 
+    FILES_KEEP, FILE_MAX = 60, 400_000
+
     def raw(self, repo, ref, path, timeout=15):
-        return self.get(f"{RAW}/{repo}/{ref}/{urllib.parse.quote(path)}", timeout)
+        """raw.githubusercontent.com 有時候讀不到：沒登入的有次數限制（429），剛推上去的那幾分鐘會說沒有（404）。
+        → 馬上換 GitHub API 讀同一個檔再試一次（v0.90.2；使用者電腦 2026-12-27 一晚上好幾次）。"""
+        key, name = (repo, ref, path), urllib.parse.quote(path)
+        if key in self._files:
+            return self._files[key]
+        try:
+            data = self.get(f"{RAW}/{repo}/{ref}/{name}", timeout)
+        except NetError as e:
+            data = self._again(e, f"{API}/repos/{repo}/contents/{name}?ref={ref}", "application/vnd.github.raw+json", timeout)
+        if is_sha(ref) and len(data) <= self.FILE_MAX:
+            self._files[key] = data
+            while len(self._files) > self.FILES_KEEP:
+                self._files.pop(next(iter(self._files)))
+        return data
 
     def raw_json(self, repo, ref, path, timeout=15):
         try:
@@ -156,7 +185,7 @@ class Net:
         """head 跟 base 比：ahead / behind / identical / diverged。sha 不會變，所以同一組只問 GitHub 一次。"""
         key = (repo, base, head)
         pkey = f"cmp:{repo}@{base}...{head}"
-        both_sha = all(len(x) == 40 and all(c in "0123456789abcdef" for c in x) for x in (base, head))
+        both_sha = is_sha(base) and is_sha(head)
         if key not in self._compare and both_sha and pkey in self.done:
             self._compare[key] = self.done[pkey]
         if key not in self._compare:
@@ -248,6 +277,11 @@ def _silent_remove(path):
 
 
 _REF_RE = re.compile(rb"([0-9a-f]{40}) refs/heads/([^\x00\n]+)")
+
+
+def is_sha(ref):
+    """是 commit（內容不會變），不是分支名稱。"""
+    return len(str(ref)) == 40 and all(c in "0123456789abcdef" for c in str(ref))
 
 
 def parse_refs(data):

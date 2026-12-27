@@ -20,6 +20,7 @@ from .gui_progress import *  # noqa: F401,F403
 __all__ = [
     "Card",
     "ci_short",
+    "seen_at",
 ]
 
 
@@ -38,6 +39,13 @@ def ci_short(text, full=False):
         depth += (ch in "（(") - (ch in "）)")
         n += ch == "、" and depth <= 0
     return f"{m.group(1)}（{'剩 ' if m.group(1) == '還在跑' else ''}{n} 項）"
+
+
+def seen_at(at, now=None):
+    """這次檢查讀不到、畫面上是上次看到的（v0.90.2）→「19:13 看的，剛才讀不到 GitHub」；不是今天看的加日期。"""
+    then = time.localtime(float(at))
+    same = then[:3] == time.localtime(now or time.time())[:3]
+    return time.strftime("%H:%M" if same else "%m/%d %H:%M", then) + " 看的，剛才讀不到 GitHub"
 
 
 class Card(RoundFrame):
@@ -525,7 +533,9 @@ class Card(RoundFrame):
         opened = self.owner_notes_open and not (self.win.compact and (self.win.list_mode or not self.tile_open))
         text = ci_short(pend.get("ci_text", ""), opened)
         at = v.get("pending_at")
-        if pend.get("ci_state") == "running" and at and time.time() - float(at) > self.OLD_CI_S:
+        if v.get("pending_miss") and at:                                                               # 這次讀不到，寫的是上次看到的（v0.90.2）
+            text = seen_at(at)
+        elif pend.get("ci_state") == "running" and at and time.time() - float(at) > self.OLD_CI_S:
             text = f"{time.strftime('%H:%M', time.localtime(float(at)))} 看的時候還在跑"       # 很久沒查了：不要說得像是現在（v0.66.0）
         return f"待收 v{pend.get('version')}　雲端 {ci} {text}"
 
@@ -989,7 +999,8 @@ class Card(RoundFrame):
                     fl.add(self.flow_link(fl, "▴ 收起" if opened else self.WHAT_OPEN if pts else "▾ 詳細",
                                           self.toggle_owner_notes))
             elif not compact:
-                txt = "擁有者：目前沒有 Claude 準備好、還沒收的版本"          # 幾點查的在最下面那一行；寫在這裡每查一次每張都要重畫（v0.56.0）
+                txt = "擁有者：剛才讀不到 GitHub，不知道有沒有還沒收的版本" if v.get("pending_miss") else \
+                    "擁有者：目前沒有 Claude 準備好、還沒收的版本"            # 幾點查的在最下面那一行；寫在這裡每查一次每張都要重畫（v0.56.0）
                 if v.get("receive_busy") or v.get("receive_last"):       # 兩邊收更新互相提醒（v0.9.0）
                     txt += "\n" + (v["receive_busy"] or "上次收更新：" + v["receive_last"])
                 self.label(self.body, txt, "muted").grid(row=r, column=0, sticky="ew", pady=(4, 0))

@@ -395,13 +395,14 @@ class ReceiveOps:
             if not v.get("owner"):
                 continue
             pend = v.get("pending") or {}
+            miss = v.get("pending_miss")
             if not pend or pend.get("same_as_main"):
-                rows.append({"app": app["name"], "id": app["id"], "pending": None})
+                rows.append({"app": app["name"], "id": app["id"], "pending": None, "miss": bool(miss)})
                 continue
-            fail = self.receive_fail(app["id"], pend)
+            fail = v.get("receive_fail")
             rows.append({"app": app["name"], "id": app["id"], "pending": pend.get("version"),
                          "stack": v.get("pending_stack") or [], "ci": pend.get("ci_state"), "ci_text": pend.get("ci_text", ""),
-                         "can_receive": bool(v.get("can_receive")), "at": v.get("pending_at"),
+                         "can_receive": bool(v.get("can_receive")), "at": v.get("pending_at"), "miss": bool(miss),
                          "why_not": "" if v.get("can_receive") else (v.get("receive_busy") or v.get("receive_note", "")),
                          "quiet": bool(v.get("rules_only")), "last_failed": RL.describe(fail["why"]) if fail else ""})
         return rows

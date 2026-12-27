@@ -8,12 +8,22 @@
 
 ---
 
+## v0.90.2（2026-12-27，Tallomi 對話）— 讀不到 GitHub 時不會變成「沒有待收」、自動再試｜狀態：已推 pending（接在 v0.90.1 後面，一起收）
+
+- 使用者 20:15 從建議清單選的。看到的：19:33～20:07 他電腦上的 Magic Tool、LowTempAnalysis、Daybook、Magpie 都有做好的版本在等，`get_app` 的 `pending.version` 是 `null`、卡片寫「沒有待收」；
+  Tallomi 推了 1.81.114，卡片還是 1.81.113「再收也會一樣，請它修好、推新的一版」。
+- 原因：`sources.pending` 讀 pending 的 release.json 失敗時當成「版本不知道」，`refresh` 照樣存起來，蓋掉上次讀到的。為什麼讀不到他那邊看不出來（沒有紀錄）；最可能是次數限制：
+  沒登入讀 raw.githubusercontent.com 也有次數限制，等雲端測試時每 2 分鐘查一次、每次都重讀同一個檔案。
+- 改了：`net.py`（`raw`／`refs` 換 API 再試、`_files`、`is_sha`）、`sources.py`（`pending(before)`、`_read_pending`、沒有 worklog 的只問一次）、`hub.py`（`pending_miss`、`unread`、`NEWER_MISS`）、
+  `hub_update.py`（`quick_after`）、`hub_receive.py`、`gui_cards.py`（`seen_at`）、`gui_win_wall.py`、`ai/tools.py`、`receivecheck.py`（看得懂新的那一句；讀不到＝「查不到」，不是「可以收 v?」）。`docs/rules.md` 第 116 條。
+- 測試：`tests/test_unread.py` 17 個（舊的程式 15 個不過）。另外拿真的 GitHub 試過：擋住 raw 和 info/refs，八個軟體從 API 讀到的和平常的一模一樣；第二次檢查起一個軟體從 4 個請求變 2 個，讀 raw 從 2 個變 0 個。
+
 ## v0.90.1（2026-12-27，Tallomi 對話）— 共用規則加「測試：通過的不重跑，被打斷只補跑剩下的」，放規則的開發工具一起改｜狀態：已推 pending
 
 - 使用者 19:22「把剩下沒跑完的繼續跑就可以了」、19:23「如果之前全部通過 就不用重跑了？」、19:36「對於其他軟體也是如此 一起放入repo吧」。起因：Tallomi 1.81.114 的完整測試在他電腦上跑完 2,409 項後 Windows 重開機，只剩最後 122 項，我卻整套重跑。
 - `CLAUDE.md` 新的一節（**唯一的原稿**）；`tools/privacy_rule.py` 的 `MORE`：和隱私那一節一起放進每個 repo、一起檢查（`--github`、`--private`、`add_app.py`、`check_receive.py`）；`docs/rules.md` 第 94 條；`tests/test_privacy_rule.py`。給使用者的程式沒有改；因為動到 `tools/`、`tests/`，標題不寫「只改規則」（第 95 條）。
 - 同一天也放進：Tallomi（`tallomi-dev`）、yeep-core、Magpie、Daybook、Inspectr、Notebook Launcher。Magic Tool、LowTempAnalysis 的 `pending` 有做好還沒收的版本，等使用者收了再疊上去，免得那兩版要重測（之前這裡的檢查會提醒它們少這一節，是正常的）。
-- 看到的問題，還沒改：使用者電腦偶爾讀不到 raw.githubusercontent.com。`sources.pending` 讀 release.json 失敗時 `version` 會變成 `None`、蓋掉上次讀到的，那張卡片就變成「沒有待收」（12-27 19:39 的 Magic Tool，實際上 v0.122.0 在等）。
+- 看到的問題（v0.90.2 改好了）：使用者電腦偶爾讀不到 raw.githubusercontent.com。`sources.pending` 讀 release.json 失敗時 `version` 會變成 `None`、蓋掉上次讀到的，那張卡片就變成「沒有待收」（12-27 19:39 的 Magic Tool，實際上 v0.122.0 在等）。
 
 ## v0.90.0（2026-12-27）— 軟體多的時候打開不會變慢；最下面那一行不會被切掉｜狀態：已推 pending
 

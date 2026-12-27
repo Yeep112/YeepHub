@@ -193,7 +193,7 @@ def parse_pc(text):
     return rows
 
 
-PC_LINE = re.compile(r"^(?P<name>[^：]+)：(?:沒有待收|待收 v(?P<ver>[0-9][^\s（　]*)(?P<rest>.*))$")
+PC_LINE = re.compile(r"^(?P<name>[^：]+)：(?:沒有待收|剛才讀不到 GitHub.*|待收 v(?P<ver>[0-9][^\s（　]*)(?P<rest>.*))$")
 
 
 def with_pc(remote, app, rows, version=None):

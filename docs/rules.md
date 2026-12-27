@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（115 條，照主題分節）
+# Yeep Hub 的規則：完整版（116 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -68,6 +68,12 @@
     和 `quick_refs` 比 → 有變的才 `refresh(only=)`，`quick_after`：標籤有了 Release 還沒建好、待收的雲端測試還在跑 → `quick_watch` 繼續跟最多 `QUICK_WATCH_S`（20 分鐘）。
     第一次只記下來（打開時本來就完整查過）；沒網路一次就停。查完 `tell_news`：藏在背景跳通知，**視窗開著時動態島說一句**（v0.21.0 起）；同一版只說一次（`notified`）。
     `QUICK_EVERY_S` = 120。「⋯」和設定視窗（`switch_rows` 的 `quick_check`）都能關；`ui.quick_check` 放進設定備份。不要把這個改成每輪都打 API（60 次／小時的限制、別人的電腦沒有登入）。
+116. **讀不到 GitHub 時不能變成「沒有待收」**（v0.90.2，使用者 2026-12-27 選的）：
+    - 讀不到＝不知道，不是「沒有」。`sources.pending(..., before)`：還是同一個 commit 就用上次的內容（不會變），雲端結果照樣是現在的；換了一版才丟 `NetError`（`newer`），`Hub.refresh` 留著上次的、記在 `pending_miss`。
+      畫面和 AI 都寫「19:13 看的，剛才讀不到 GitHub」（`gui_cards.seen_at`）；`newer` 時不說可以收、也不說「上次沒收成，請 Claude 修」（那是舊的那一版的事）。
+    - 自動再試：`Net.raw`、`Net.refs` 第一條路 GitHub 不給（429、剛推上去的 404、5xx）馬上換 `api.github.com` 讀同一個東西（`_again`；沒有多連網站，登入照第 43 條只給 API）；
+      兩條都不行的記在 `Hub.unread`，「新版一發佈就通知」那一輪再試，最多 20 分鐘。沒網路（`offline`）照舊馬上停。
+    - 用 commit 讀的檔案內容不會變：開著的時候只讀一次（`Net._files`，只在記憶體）。等雲端測試的那 90 分鐘每 2 分鐘查一次，以前每次都重讀，沒登入的次數限制（GitHub 2025 年 5 月起 raw 也算）就是這樣用完的。
 68. **點通知就更新、發佈後自動更新、間隔、網站 🆕**（v0.22.0）：`notify(update=True)` 記在 `_last_note["update"]`，點氣球（`on_tray("balloon")`）＝那張卡片的 `start_update`（開著的照舊 `ask_running`）；
     只有「一個軟體有新版」才加（好幾個只跳到「有新版」列，不一次全部更新）。Windows 的氣球通知放不了按鈕（只用標準函式庫），所以點通知本身就是按鈕。
     `ui.auto_update`（預設關；`Hub.auto_update_on`、`HubWindow.auto_update`／`toggle_auto_update`，「⋯」和設定視窗都有）：`tell_news` 裡 update 的那幾個走 `auto_update`，和按「更新」同一條路

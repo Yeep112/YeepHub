@@ -577,7 +577,7 @@ class WallMixin:
         if n:
             return n, "個更新等你收" if receiving is None else f"個更新，正在收 {receiving.app['name']}", rows
         if testing and not update:
-            return "", "新版還在雲端測，好了會告訴你", rows
+            return "", "有新版，剛才讀不到 GitHub" if all(r.get("miss") for r in testing) else "新版還在雲端測，好了會告訴你", rows
         if update:
             if rows and rows[0].get("kind") == "section":
                 rows = rows[1:]
@@ -608,7 +608,12 @@ class WallMixin:
         aid, state = c.app["id"], pend.get("ci_state")
         fail = v.get("receive_fail") or {}
         text = sources.pending_line(pend, (v.get("published") or {}).get("version")) or f"v{pend.get('version')}"
-        if v.get("receive_busy"):
+        miss = v.get("pending_miss")                            # 這次讀不到 GitHub，寫的是上次看到的（v0.90.2）
+        if miss and v.get("pending_at"):
+            text = f"{seen_at(v['pending_at'])}。{text}"
+        if miss and miss.get("newer"):
+            testing.append(dict(row, kind="testing", miss=True, lines=2, text="有新的一版，剛才讀不到 GitHub，過幾分鐘再檢查一次", btns=[]))
+        elif v.get("receive_busy"):
             testing.append(dict(row, kind="folder", lines=2, text=v["receive_busy"], btns=[]))
         elif v.get("can_receive") and v.get("rules_only"):
             later.append(dict(row, kind="line", btns=[("receive", "收更新", "side", c.on_receive)]))

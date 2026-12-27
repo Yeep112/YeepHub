@@ -162,6 +162,8 @@ class UpdateOps:
                 waiting = True                                # 標籤推了、GitHub 還在建 Release
             if (v.get("pending") or {}).get("ci_state") == "running":
                 waiting = True                                # 待收的雲端測試還在跑
+            if aid in self.unread:
+                waiting = True                                # GitHub 剛才沒給：下一輪再試（v0.90.2）
             if waiting:
                 watch.setdefault(aid, now + self.QUICK_WATCH_S)
             else:

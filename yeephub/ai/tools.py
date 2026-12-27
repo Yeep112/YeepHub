@@ -255,12 +255,12 @@ def t_pending_summary(ctx, args):
         out = []
         for r in rows:
             if not r["pending"]:
-                out.append(f"{r['app']}：沒有待收")
+                out.append(f"{r['app']}：剛才讀不到 GitHub，不知道有沒有待收（上次看的時候沒有）" if r.get("miss") else f"{r['app']}：沒有待收")
                 continue
             line = f"{r['app']}：待收 v{r['pending']}"
             if len(r["stack"]) > 1:
                 line += f"（疊了 {len(r['stack'])} 版，從 v{r['stack'][0]}）"
-            seen = f"（{_when(r['at'])} 看的）" if r.get("at") else ""
+            seen = f"（{_when(r['at'])} 看的{'，剛才讀不到 GitHub' if r.get('miss') else ''}）" if r.get("at") else ""
             line += f"　雲端 {r['ci']} {r['ci_text']}{seen}　"
             if not r["can_receive"]:
                 line += f"不能收：{r['why_not']}"
