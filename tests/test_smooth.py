@@ -458,9 +458,9 @@ class ResizeTest(_Win):
             if self.win._missing():
                 break
         self.assertGreater(self.win._missing(), 0)
-        t = time.monotonic()
-        self.assertTrue(until(self.root, self.win._painted, secs=3))
-        self.assertLess(time.monotonic() - t, 0.6)
+        looks = []                                                       # 數看了幾次，不量幾秒：雲端的 Mac 忙的時候看一次就要很久（v0.90.2 在那裡 0.69 秒，沒過）
+        self.assertTrue(until(self.root, lambda: (looks.append(1), self.win._painted())[1], secs=3))
+        self.assertLess(len(looks), 30)
 
     def test_dragging_the_window_away_lifts_it(self):
         """換到一半視窗被拖走：蓋著的那張不會跟著走，馬上拿掉。"""

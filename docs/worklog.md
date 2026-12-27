@@ -16,6 +16,7 @@
   沒登入讀 raw.githubusercontent.com 也有次數限制，等雲端測試時每 2 分鐘查一次、每次都重讀同一個檔案。
 - 改了：`net.py`（`raw`／`refs` 換 API 再試、`_files`、`is_sha`）、`sources.py`（`pending(before)`、`_read_pending`、沒有 worklog 的只問一次）、`hub.py`（`pending_miss`、`unread`、`NEWER_MISS`）、
   `hub_update.py`（`quick_after`）、`hub_receive.py`、`gui_cards.py`（`seen_at`）、`gui_win_wall.py`、`ai/tools.py`、`receivecheck.py`（看得懂新的那一句；讀不到＝「查不到」，不是「可以收 v?」）。`docs/rules.md` 第 116 條。
+- 雲端兩次沒過，都是測試自己的：「沒有網路」的代碼每個系統不一樣；`test_squeezed_out_pieces_are_not_waited_for` 量秒數，雲端 Mac 忙的時候 0.69 秒 → 改成數看了幾次（平常 5 次）。
 - 測試：`tests/test_unread.py` 17 個（舊的程式 15 個不過）。另外拿真的 GitHub 試過：擋住 raw 和 info/refs，八個軟體從 API 讀到的和平常的一模一樣；第二次檢查起一個軟體從 4 個請求變 2 個，讀 raw 從 2 個變 0 個。
 
 ## v0.90.1（2026-12-27，Tallomi 對話）— 共用規則加「測試：通過的不重跑，被打斷只補跑剩下的」，放規則的開發工具一起改｜狀態：已推 pending
