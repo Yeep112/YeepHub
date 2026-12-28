@@ -48,7 +48,7 @@ class VersionsDialog:
         top.title(f"{win.hub.name}：版本紀錄")
         top.transient(root)
         center_on(win, top, "680x620")
-        top.minsize(420, 300)
+        top.minsize(px(win, 420), px(win, 300))
         top.columnconfigure(0, weight=1)
         top.rowconfigure(2, weight=1)
         top.protocol("WM_DELETE_WINDOW", self.close)
@@ -458,7 +458,7 @@ class _Dialog:
             top.transient(root)
             geo = win.dialog_geometry(self.geo_key)     # 記住上次的大小和位置（v0.15.0）；第一次開在主視窗中間（v0.50.0）
             top.geometry(geo) if geo else center_on(win, top, size)
-            top.minsize(380, 260)
+            top.minsize(px(win, 420), px(win, 260))                 # 跟著螢幕縮放（v0.91.0）：以前固定 380 像素，150% 時字會被切掉
         self.top = top
         top.title(f"{win.hub.name}：{title}")
         top.columnconfigure(0, weight=1)
@@ -621,6 +621,36 @@ class _Dialog:
         for w in self.inner.winfo_children():
             w.destroy()
 
+    @staticmethod
+    def _gap(w):
+        gap = w.grid_info().get("padx", 0)
+        return sum(gap) if isinstance(gap, tuple) else 2 * int(gap)
+
+    def _fit_one(self, fr, width):
+        """fr 有 width 這麼寬：裡面的字照著換行。旁邊有別的東西 → 換中間那一欄；只有一欄的（這七天那一塊、單獨一行說明，v0.91.0）→ 每一行都換。"""
+        if isinstance(fr, Para):
+            if fr.winfo_manager() == "grid" and fr.cget("text"):
+                fr.configure(wraplength=max(140, width - self._gap(fr) - 4))
+            return
+        kids = [w for w in fr.winfo_children() if w.winfo_manager() == "grid"]
+        pad = int(str(fr.cget("padx"))) if fr.winfo_class() == "Frame" else 0
+        if kids and all(int(w.grid_info()["column"]) == 0 for w in kids):
+            for w in kids:
+                if isinstance(w, Para) or type(w) is tk.Frame:
+                    self._fit_one(w, width - 2 * pad - 6)
+            return
+        cols, texts = {}, []
+        for w in kids:
+            info, gap = w.grid_info(), self._gap(w)
+            if int(info["column"]) == 1:
+                if isinstance(w, Para) and w.cget("text"):
+                    texts.append((w, gap))                # 自己往裡面縮的（單選鈕下面的說明）也要扣掉
+            elif int(info.get("columnspan", 1)) == 1:     # 旁邊那一欄多寬看最寬的那一個（v0.76.0；以前只看第一列，下面的「看紀錄」比較寬時字會被切掉）
+                col = int(info["column"])
+                cols[col] = max(cols.get(col, 0), w.winfo_reqwidth() + gap)
+        for w, gap in texts:
+            w.configure(wraplength=max(140, width - 2 * pad - sum(cols.values()) - gap - 10), justify="left")
+
     def fit_rows(self, width=None):
         """每一列中間那一欄的字照真的寬度換行（v0.50.0）：以前寫死 380、480，視窗窄一點右邊就被切掉、寬了又空一大塊。"""
         job, self._fit_job = self._fit_job, None
@@ -630,23 +660,9 @@ class _Dialog:
             width = width or self.canvas.winfo_width()
             if width <= 1:
                 return
-            for fr in [w for host in (self.inner, *self._fold_bodies) for w in host.winfo_children()]:
-                pad = int(str(fr.cget("padx"))) if fr.winfo_class() == "Frame" else 0
-                cols, texts = {}, []
-                for w in fr.winfo_children():
-                    if w.winfo_manager() != "grid":
-                        continue
-                    info = w.grid_info()
-                    gap = info.get("padx", 0)
-                    gap = sum(gap) if isinstance(gap, tuple) else 2 * int(gap)
-                    if int(info["column"]) == 1:
-                        if isinstance(w, Para) and w.cget("text"):
-                            texts.append((w, gap))            # 自己往裡面縮的（單選鈕下面的說明）也要扣掉
-                    elif int(info.get("columnspan", 1)) == 1:      # 旁邊那一欄多寬看最寬的那一個（v0.76.0；以前只看第一列，下面的「看紀錄」比較寬時字會被切掉）
-                        col = int(info["column"])
-                        cols[col] = max(cols.get(col, 0), w.winfo_reqwidth() + gap)
-                for w, gap in texts:
-                    w.configure(wraplength=max(140, width - 8 - 2 * pad - sum(cols.values()) - gap - 10), justify="left")
+            for host in (self.inner, *self._fold_bodies):
+                for w in host.winfo_children():
+                    self._fit_one(w, width - 8)
         except (tk.TclError, ValueError):
             pass
 
@@ -1100,7 +1116,7 @@ class BusyPcDialog(_Dialog):
 
     def __init__(self, win, names, go, wait):
         super().__init__(win, "這台電腦正在跑別的測試", "560x190", attr="busy_dlg")
-        self.top.minsize(380, 170)             # 只有兩行字，沒有清單
+        self.top.minsize(px(win, 420), px(win, 170))             # 只有兩行字，沒有清單
         self.canvas.master.grid_remove()
         self.on_leave = None
         self.sub.configure(text=f"例如 Tallomi 的自動測試。兩邊一起跑都會變慢，{names} 也可能只因為電腦太忙而沒收成。\n"

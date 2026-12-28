@@ -877,6 +877,7 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
                     self.store.put_cache(app["id"], "pending", pend)
                     self.note_pending(app["id"], pend)
                     miss.pop(app["id"], None)
+                    self.note_release(app)
                 except NetError as e:
                     errors[app["id"] + ":pending"] = str(e)
                     if e.offline:
@@ -1004,8 +1005,9 @@ class Hub(ReceiveOps, UpdateOps, HealthOps):
         elif v.get("can_receive") and fail_key == "pc_busy" and not v["receive_note"]:      # v0.55.0：不是程式的問題，按鈕照樣能按
             v["receive_note"] = "電腦忙，等一下再收一次"
         v["pending_since"] = self.pending_since(aid, v["pending"]) if v["pending"] else None
+        v["unreleased"] = self.unreleased(aid) if self.owners.get(aid) else None
         if self.present:                     # 展示模式（v0.26.0）：卡片上不出現擁有者的東西
-            v.update(owner=None, pending=None, pending_miss=None, queued=None, receive_fail=None, pending_since=None,
+            v.update(owner=None, unreleased=None, pending=None, pending_miss=None, queued=None, receive_fail=None, pending_since=None,
                      receive_busy="", receive_last="", can_receive=False, rules_only=False)
         return v
 

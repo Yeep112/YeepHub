@@ -35,7 +35,7 @@ class GuiTest(unittest.TestCase):
     def test_the_cloud_runs_every_combination_once(self):
         """上面那個測試在雲端的 Windows、Mac 只跑一部分，靠的是 workflow 後面那一步跑全部：那一步不能不見。"""
         flow = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
-        self.assertRegex(flow, r"if: runner\.os != 'Linux'\n\s+run: python YeepHub\.pyw --selftest")
+        self.assertRegex(flow, r"if: runner\.os != 'Linux' && matrix\.part == '2/2'\n\s+run: python YeepHub\.pyw --selftest")
 
     def test_light_layout_selftest_still_finds_problems(self):
         """收更新用的那一種：跑得起來、這台螢幕的縮放、真的還會抓到被切掉的東西。"""

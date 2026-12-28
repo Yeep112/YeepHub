@@ -99,7 +99,7 @@
 
 ## Yeep Hub 自己的規則：30 條原則
 
-**完整的 116 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
+**完整的 117 條在 [`docs/rules.md`](docs/rules.md)，一樣有效**：改到哪一塊，先讀那裡的那一節（清單和外掛／更新和還原／收更新／畫面／Windows 和背景執行／AI 連線／網站／測試）。
 括號裡是那邊的編號。這裡只留「違反了會出事」的；新規則寫進 `docs/rules.md`（接著編號），夠重要才加到這裡，**這裡不超過 30 條**（v0.40.0 起，測試會數）。
 
 ### 更新、還原、連網
@@ -165,37 +165,11 @@
 
 ## 架構
 
-- `yeephub/config.py` 讀 apps.json；`sources.py` 查各軟體已發佈的版本和待收的版本；`net.py` 連 GitHub（info/refs、raw 不算 API 額度）。
-- `installer.py` 驗證、安裝、還原；`signing.py` Ed25519 驗證（從 LowTempAnalysis 複製，之後要搬進 yeep-core）。
-- **畫面拆成十二個檔**（v0.33.0、v0.67.0～v0.78.0）：`gui_base.py`（Btn、Flow、ScrollFrame、Switch、Tip、`_Dialog` 以外的小元件和小函式）← `gui_preview.py`（換樣子的預覽圖）←
-  `gui_dialogs.py`（所有小視窗、`_Dialog`、MiniBar）← `gui_progress.py`（收更新進度）← `gui_ai.py`（AI 連線）← `gui_welcome.py`（第一次使用）← `gui_notes.py`（改了什麼）← `gui_coverpick.py`（換封面）← `gui_cards.py`（Card）← `gui_wall.py`（封面牆 Wall、右邊那一塊 Side）← `gui_fridge.py`（冰箱）← `gui.py`（HubWindow、Palette、selftest、main）。
-  **只能往左 import**（`tests/test_gui_split.py` 檢查）；小視窗、卡片要用主視窗的東西一律走 `win`／`self.win`。
-  對外照舊 `from yeephub import gui`：gui.py 用 `import *` 把名字全部帶進來（每個檔的 `__all__` 要列出新加的最上層名字，底線開頭的也要），
-  `patch.object(gui, "名字")` 會同步到各個檔（gui.py 最下面的 `_Facade`）。新的小視窗放 gui_dialogs、新的小元件放 gui_base；
-  **HubWindow 的三個 mixin**（v0.36.0）：`gui_win_receive.py`（ReceiveMixin：收更新、一個一個收、排隊、互相提醒）、
-  `gui_win_background.py`（BackgroundMixin：右下角圖示、通知、自動檢查、新版通知、自動更新、關掉時更新）、
-  `gui_win_menu.py`（MenuMixin：「⋯」選單、設定開關、外觀、專注／展示、設定備份、第一次使用）。它們只 import base／dialogs／cards、彼此不 import；
-  v0.37.0 再兩個：`gui_win_layout.py`（LayoutMixin：今天／常用／組合幾列、欄數、分組、篩選、自訂順序、拖曳）、
-  `gui_win_keys.py`（KeysMixin：方向鍵、快捷鍵、指令面板的項目；`Palette` 類別也在這裡）。
-  方法裡照舊用 `self.…`。**同一個方法只能在一個地方**（測試會檢查）；新方法照主題放，拿不準就放 gui.py 的 HubWindow。
-- `hub.py` 是大腦（畫面以外的全部），`gui.py` 只呼叫它。v0.40.0 起 `Hub` 拆出三個 mixin：`hub_receive.py`（ReceiveOps：收更新、紀錄、互相提醒）、
-  `hub_update.py`（UpdateOps：新版通知、自動更新、下載、安裝、還原）、`hub_health.py`（HealthOps：小結、動態、體檢、錯誤紀錄、回報）；共用的 `HubError` 和小函式在 `hub_util.py`。
-  三個 mixin 只 import `hub_util`、彼此不 import、不 import `hub`；類別屬性（常數）留在 `Hub`，方法裡照舊用 `self.…`（`tests/test_hub_split.py` 檢查）。
-- `procs.py` 看軟體是不是開著；`owner.py` 擁有者模式；`estimate.py` 估時間；`store.py` 存狀態。
-- `receivelog.py` 收更新為什麼沒成、`openwhy.py` 軟體為什麼打不開（v0.86.0）：都是看最後幾行翻成白話。
-- `scrub.py` 給 AI 看的文字先遮掉路徑、使用者名稱、信箱（v0.59.0）；`docs/隱私.md` 誰看得到什麼。
-- `stalls.py` 畫面停頓的紀錄（v0.61.0）：只有動作名稱和毫秒、只存在這台電腦；預設**不給 AI**，使用者自己開才給、24 小時自動關（v0.63.0）。多給一種資料要先問兩次。
-- `hang.py` 整個視窗停住、突然不見時記下停在哪裡（v0.87.0，只在這台電腦的 `logs/`）。
-- `stillpaint.py` 重排時先不畫、蓋著剛剛的畫面，排好才換過去（v0.62.0，只有 Windows 有作用；`HubWindow.still()`）。
-- `moving.py` 搬家檔（v0.65.0）：發佈私鑰加密後存到使用者選的位置、還原；只有畫面上的按鈕能叫。
-- `housekeep.py` 整理空間；`prefs.py` 設定備份（匯出／匯入）。
-- **首頁「封面牆」**（v0.67.0，`docs/rules.md` 第 105～107 條）：`covers.py` 把 `docs/covers/<id>.svg` 畫成圖（純計算）、`wallplan.py` 排法（純計算）、`gui_wall.py` 畫、
-  `gui_win_wall.py`（WallMixin）決定寫什麼、`wallcheck.py` 排版自我測試。首頁樣子存在 `ui["home"]`（"wall"／"cards"）和 `ui["wall_style"]`（"covers"／"fridge"，冰箱在 `fridgeplan.py`、`gui_fridge.py`，第 110 條）；每個軟體照舊有一張 `Card`，平常藏著，更新、收更新、AI 連線都還是走它。
-- `localapps.py` yeep.json；`plugins.py` 外掛；`status.py` 即時數據；`portable.py` 整包搬家；`docs/integration.md` 給軟體作者看的格式說明。
-- `paint.py` 圓角、圖示、按鈕底圖、中文換行、對比（v0.50.0）；`looks.py` 動態島、圖片、漸層、裝飾；`media.py` 使用者自己的圖片；`jumplist.py` 工作列最近用過；`shortcuts.py` 舊捷徑檢查；
-  `ai/` AI 連線（bridge、tools、mcp_server；`python -m yeephub mcp`）；`hotkey.py` 全域快捷鍵（Windows）。
-- `docs/` 是網站（`app.js` 的純函式在 `tests/site.test.js` 測）。
-- 資料放在 `%LOCALAPPDATA%\YeepHub`（state.json、rollback/、downloads/、logs/、media/、ai_bridge.json）。
+**哪個檔案做什麼寫在 [`docs/架構.md`](docs/架構.md)**：動手前先看那裡，新的檔案也寫在那裡。最常用的幾句：
+- `hub.py`（和 `hub_receive.py`、`hub_update.py`、`hub_health.py`）是大腦，畫面以外的全部；`gui*.py` 是畫面，只呼叫它。
+- 畫面的檔案只能往左 import：gui_base ← gui_preview ← gui_dialogs ← gui_progress ← gui_ai ← gui_welcome ← gui_notes ← gui_coverpick ← gui_cards ← gui_wall ← gui_fridge ← gui（測試會檢查）；
+  新加的最上層名字要寫進每個檔的 `__all__`；同一個方法只能在一個地方。
+- `docs/` 是網站；資料放在 `%LOCALAPPDATA%\YeepHub`。
 
 ## 發佈流程
 

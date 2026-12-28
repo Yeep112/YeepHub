@@ -160,9 +160,10 @@ class Net:
     def releases(self, repo, n=10):
         return self.get_json(f"{API}/repos/{repo}/releases?per_page={n}")
 
-    def check_runs(self, repo, sha):
+    def check_runs(self, repo, sha, fresh=False):
+        """fresh：不用記住的。同一個 commit 後來又多跑了別的（發佈時做安裝檔的那一次），記住的裡面沒有（v0.91.0）。"""
         key = f"runs:{repo}@{sha}"
-        if key in self.done:
+        if key in self.done and not fresh:
             return list(self.done[key])
         data = self.get_json(f"{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100")
         runs = data.get("check_runs", [])

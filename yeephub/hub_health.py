@@ -48,11 +48,11 @@ class HealthOps:
             elif k == "receive":
                 out["receives"] += 1
                 txt = str(e.get("text", ""))
-                out["published"] += "已發佈" in txt
+                out["published"] += was_sent(txt)
                 m = re.search(r"v([0-9][0-9A-Za-z.\-]*)", txt)
                 why = re.search(r"沒有發佈（(.+?)）", txt)
                 out["receive_list"].append({"t": t, "app": aid, "version": m.group(1) if m else "",
-                                            "published": "已發佈" in txt, "reason": why.group(1) if why else ""})
+                                            "published": was_sent(txt), "reason": why.group(1) if why else ""})
             elif k == "clean":
                 out["cleaned"] += 1
             elif k == "openfail":
@@ -565,7 +565,7 @@ class HealthOps:
             for r in reversed(rows):
                 why = r.get("why") or {}
                 lines.append(f"- {when(r.get('at'))} {self._name(r.get('app'))} v{r.get('version')}："
-                             + ("已發佈" if r.get("done") else f"沒有發佈（{why.get('title') or '原因不明'}）")
+                             + (PUSHED if r.get("pushed") else "已發佈" if r.get("done") else f"沒有發佈（{why.get('title') or '原因不明'}）")
                              + (f"，下一步：{why['next']}" if not r.get("done") and why.get("next") else ""))
             lines.append("")
         evs = self.events()[:events]

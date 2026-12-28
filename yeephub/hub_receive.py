@@ -10,6 +10,7 @@ import time
 from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, scrub, sources, status
 from .yeep_core import receivemark as RM
 from . import receivelog as RL
+from .net import NetError, summarize_runs
 from .hub_util import *  # noqa: F401,F403
 
 __all__ = ["ReceiveOps"]
@@ -30,7 +31,7 @@ class ReceiveOps:
             if not aid:
                 continue
             txt = str(e.get("text", ""))
-            ok = "已發佈" in txt
+            ok = was_sent(txt)
             m = re.search(r"沒有發佈（(.+?)）", txt)
             cat = "" if ok else group.get(title_code.get(m.group(1) if m else "", ""), "其他")
             rows.setdefault(aid, []).append((float(e.get("t", 0) or 0), ok, cat))
@@ -118,6 +119,49 @@ class ReceiveOps:
             self.store.save()
         return out
 
+    # ---- 推上去了，GitHub 卻沒做出安裝檔（v0.91.0） ----
+    # 兩個 launcher 收完只是推標籤，安裝檔（Release）由 GitHub 做。2026-12-28 Notebook Launcher v1.3.4 那一步停住六小時被取消，
+    # 網站一直是 v1.3.3，這裡卻寫「已發佈」，隔了一天都沒有人知道。
+    RELEASE_LATE_S = 30 * 60               # 做安裝檔平常 5～7 分鐘
+    RELEASE_STUCK_S = 60 * 60
+
+    def note_release(self, app, now=None):
+        """檢查完一個軟體之後叫：main 已經是新的一版、Release 還是舊的 → 記下來，問 GitHub 做到哪裡。跟上了就刪掉。"""
+        aid, sec = app["id"], self.store.section("unreleased")
+        pub, pend = self.store.get_cache(aid, "published")[0] or {}, self.store.get_cache(aid, "pending")[0] or {}
+        if app["published"].get("kind") != "github_release" or not pend.get("same_as_main") or not pub.get("version") \
+                or not sources.newer(pend.get("version"), pub["version"]):
+            sec.pop(aid, None)
+            return None
+        now = time.time() if now is None else now
+        rec = sec.get(aid)
+        if not isinstance(rec, dict) or rec.get("version") != pend["version"]:
+            rec = sec[aid] = {"version": pend["version"], "t": now}
+        rec["seen"] = now
+        try:
+            rec["state"] = summarize_runs(self.net.check_runs(app["repo"], pend["sha"], fresh=True))[0]
+        except NetError:
+            pass                               # 這次問不到：照上次的
+        return rec
+
+    def unreleased(self, app_id):
+        """要告訴使用者的 → {version, latest, text, state}；沒事、還在正常的時間裡 → None。只看存著的，不連網。"""
+        rec = self.store.section("unreleased").get(app_id)
+        latest = (self.store.get_cache(app_id, "published")[0] or {}).get("version")
+        if not isinstance(rec, dict) or not sources.newer(rec.get("version"), latest):
+            return None
+        waited, state = float(rec.get("seen") or 0) - float(rec.get("t") or 0), rec.get("state")
+        if state == "failure":
+            why = "GitHub 做安裝檔的時候沒有完成"
+        elif state == "running" and waited >= self.RELEASE_STUCK_S:
+            why = "GitHub 做安裝檔做了一個多小時，可能停住了"
+        elif state != "running" and waited >= self.RELEASE_LATE_S:
+            why = "GitHub 沒有做出安裝檔"
+        else:
+            return None
+        return {"version": rec["version"], "latest": latest, "state": state, "why": why,
+                "text": f"v{rec['version']} 還沒有真的發佈：{why}，別人拿到的還是 v{latest}"}
+
     def tell_updated(self, app_id, version):
         """收更新發佈了新版：跟那個軟體說一聲（它開著的話，下次回到前面時說「關掉再打開就是新版」）。同一版只說一次。"""
         if not version or app_id == "yeephub":
@@ -174,6 +218,9 @@ class ReceiveOps:
                                         f"用 GitHub Desktop 把 {app.get('repo', '這個 repo')} Clone 到這裡"})
                 continue
             info = self.owners.get(aid)
+            late = self.unreleased(aid) if info else None
+            if late:
+                out.append({"app": aid, "name": app["name"], "level": "warn", "fix": "card", "text": late["text"]})
             if not info:
                 bat = os.path.join(clone, own.get("receive", "收更新.bat"))
                 why = (f"找不到收更新：{bat}" if not self.exists(bat)
@@ -295,6 +342,10 @@ class ReceiveOps:
         app = self.app(app_id)
         v = self.view(app)
         pend = v.get("pending") or {}
+        late = v.get("unreleased")
+        if late:
+            return (f"{app['name']} {late['text']}。\n進度：https://github.com/{app['repo']}/actions\n\n"
+                    "請看 Release 那一次停在哪裡、為什麼，修好之後推新的 pending（版本號往上加）；不要替我發佈。")
         if not pend or v.get("can_receive"):
             return ""
         why = v.get("receive_busy") or v.get("receive_note") or {
@@ -397,7 +448,8 @@ class ReceiveOps:
             pend = v.get("pending") or {}
             miss = v.get("pending_miss")
             if not pend or pend.get("same_as_main"):
-                rows.append({"app": app["name"], "id": app["id"], "pending": None, "miss": bool(miss)})
+                rows.append({"app": app["name"], "id": app["id"], "pending": None, "miss": bool(miss),
+                             "unreleased": (v.get("unreleased") or {}).get("text", "")})
                 continue
             fail = v.get("receive_fail")
             rows.append({"app": app["name"], "id": app["id"], "pending": pend.get("version"),
@@ -517,6 +569,7 @@ class ReceiveOps:
         self.refresh(auto=False, only={app_id})
         after, _ = self.store.get_cache(app_id, "pending")
         done = bool(before) and (not after or bool(after.get("same_as_main")))
+        pushed = done and app_id in self.store.section("unreleased")       # 推上去了，安裝檔還沒好（v0.91.0）
         # 花多久：收更新程式自己記的「收完」時間（v0.29.0），不算視窗停在「按任意鍵」等你的那一段
         if mark and mark.get("finished") and self._started_after(mark, launched):
             secs = max(1.0, min(secs, float(mark["finished"]) - launched))
@@ -527,10 +580,10 @@ class ReceiveOps:
         items = self.store.section("receive_log").setdefault("items", [])
         items.append({"app": app_id, "version": (before or {}).get("version"), "at": time.time(), "done": done,
                       "secs": round(secs, 1), "still_pending": bool(after and not after.get("same_as_main")),
-                      "why": why, "tail": tail})
+                      "why": why, "tail": tail, **({"pushed": True} if pushed else {})})
         del items[:-20]
         self.log_event("receive", app_id, f"收更新 v{(before or {}).get('version')}："
-                       + ("已發佈" if done else "沒有發佈" + (f"（{why['title']}）" if why else "")), save=False)
+                       + (PUSHED if pushed else "已發佈" if done else "沒有發佈" + (f"（{why['title']}）" if why else "")), save=False)
         self.store.save()
         if done:                               # 開著的那個軟體下次回到前面時會說「關掉再打開就是新版」（v0.17.0）
             self.tell_updated(app_id, (before or {}).get("version"))

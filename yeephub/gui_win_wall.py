@@ -540,6 +540,8 @@ class WallMixin:
                     ("what", "多了什麼", "soft", lambda a=aid: self.show_what(a)), ("ok", "知道了", "ghost", lambda a=aid: self.clear_finished(a))]))
             elif has_pending(v) and self.hub.show_owner and v.get("owner"):
                 self._pending_row(c, v, pend, row, receiving, ready, testing, fix, later)
+            elif v.get("unreleased"):                           # 推上去了，GitHub 卻沒做出安裝檔（v0.91.0）
+                fix.append(dict(row, kind="fix", lines=4, text=v["unreleased"]["text"], btns=[("ask", "複製原因", "side_line", c.on_copy_ask)]))
             if card_status(v) == "update" and not v["dev_folder"] and not (c.busy and c.stage) and not self.focus_active():
                 pub = v.get("published") or {}
                 note = sources.brief((pub.get("notes") or [""])[0], 36)

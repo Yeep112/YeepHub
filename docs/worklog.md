@@ -6,10 +6,21 @@
 
 （開始做之前在這裡寫一行：哪個對話、做什麼、佔了哪個版本號（`claim/<版本>` 分支）、會改哪些檔案。推 pending 之後搬到下面。）
 
-- **`claude/rules` 分支，等下一版合進來一起收**（2026-12-27，Tallomi 對話；使用者 21:58 從建議清單選的「只改規則時，不要單獨出一版」）：`CLAUDE.md` 新的一節「只改規則，不單獨出一版」（唯一的原稿）；
-  `tools/privacy_rule.py`：那一節也放進每個 repo（`MORE`），`--github` 看到 `claude/rules` 分支上已經是最新的就不提醒；`tests/test_privacy_rule.py`；`docs/rules.md` 第 95 條。給使用者的程式沒有改。
-
 ---
+
+## v0.91.0（2026-12-28，Yeep Hub 對話）— GitHub 沒做出安裝檔時會說、小視窗縮到最小不切字、雲端測試分兩半｜狀態：已推 pending
+
+- 使用者 12-28 22:33「不用擔心我更新太頻繁，持續給我更多建議」。先看他的電腦再找，這版三件都是看到的真問題。
+- **推上去了，別人卻拿不到**：Notebook Launcher v1.3.4 12-28 01:30 收完，Yeep Hub 寫「已發佈」，到晚上網站還是 v1.3.3。GitHub 做安裝檔時 Mac 測試停住六小時被取消；
+  收更新視窗最後一行其實有說「超過 15 分鐘還沒好」，但是在背景收，沒有人看得到。
+  改了：`hub_receive.py`（`note_release`、`unreleased`、`ask_text`）、`hub_util.py`（`PUSHED`、`was_sent`）、`net.py`（`check_runs(fresh)`）、`hub.py`、`hub_health.py`、`hub_update.py`、`gui_win_wall.py`、`gui_cards.py`、`gui_win_receive.py`、`ai/tools.py`、`receivecheck.py`。`docs/rules.md` 第 117 條。
+  給 AI 的只多一句「哪一版還沒真的發佈」（本來就給的版本和更新狀態），沒有多給別的。
+- 那邊的原因也修了：notebook-launcher v1.3.5 每個工作加時間上限（已推 pending，收了就會補上 v1.3.4 沒發佈的）；inspectr-launcher 一樣的改動放在 `claude/rules`，等它的下一版。MagicTool 的 `weekly.yml` 也沒有上限，只是每週的檢查、不影響發佈，跟那個對話說就好。
+- **小視窗**：最小的寬度固定 380 像素，螢幕放大 150% 時字會被切掉；改成跟著縮放（`px`）。單獨一行的說明、「這七天」那一塊也照寬度換行（`_Dialog._fit_one`）。
+- **雲端測試分兩半**（`tests/part.py`）：Windows、Windows 3.9、Mac 各兩台同時跑。以前 15～16 分鐘，收更新最多只等 15 分鐘。測的東西一樣多，公開 repo 不花錢。
+- 合進 `claude/rules`：共用規則「只改規則，不單獨出一版」（Tallomi 對話；使用者 12-27 21:58 選的），`tools/privacy_rule.py`、第 95 條。那個分支雲端沒過是因為 `CLAUDE.md` 超過 200 行：「架構」搬到 `docs/架構.md`，內容沒改。
+- 看過、不用做的：收完新版但舊的視窗還開著 → LowTempAnalysis、Magic Tool 自己已經會說。
+- 測試：`tests/test_unreleased.py`、`tests/test_part.py`、`test_small_windows.py`（舊的程式不過）。
 
 ## v0.90.2（2026-12-27，Tallomi 對話）— 讀不到 GitHub 時不會變成「沒有待收」、自動再試｜狀態：已推 pending（接在 v0.90.1 後面，一起收）
 

@@ -403,7 +403,7 @@ class UpdateOps:
         for e in self.events(app_id=app_id, kinds=("receive", "update")):
             text = str(e.get("text"))
             m = re.search(r"v(\d+(?:\.\d+)+)", text)
-            if not m or ("已發佈" not in text if e.get("kind") == "receive" else any(w in text for w in FAILED_WORDS)):
+            if not m or (not was_sent(text) if e.get("kind") == "receive" else any(w in text for w in FAILED_WORDS)):
                 continue
             if m.group(1) == str(version):
                 found = True

@@ -28,7 +28,7 @@ class AiDialog(_Dialog):
 
     def __init__(self, win):
         super().__init__(win, "AI 連線", "600x620", attr="ai_dlg")
-        self.top.minsize(420, 320)
+        self.top.minsize(px(win, 420), px(win, 320))
         t, f, owner = self.t, self.f, win.hub.ai_owner
         # 開關
         fr = self.row_frame(0, t["surface2"])

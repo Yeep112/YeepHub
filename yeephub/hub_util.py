@@ -7,11 +7,20 @@ import time
 from . import config, estimate, fsutil, installer, localapps, owner, plugins, procs, receivecheck, sources, status
 from .sources import brief
 
-__all__ = ["HubError", "FAILED_WORDS", "brief", "_fmt_at", "_remove", "_find_python"]
+__all__ = ["HubError", "FAILED_WORDS", "PUSHED", "was_sent", "brief", "_fmt_at", "_remove", "_find_python"]
 
 
 # 動態裡這幾種字＝那一次沒成功（動態視窗、這七天的長條、「剛換好的」都看這個）
 FAILED_WORDS = ("沒有發佈", "沒有還原", "開啟失敗", "沒開起來", "失敗", "沒有更新", "沒有自動更新")
+
+
+# 收更新推上去了、GitHub 還沒做出安裝檔（兩個 launcher）：不能寫「已發佈」（v0.91.0）
+PUSHED = "推上去了，GitHub 還沒做好安裝檔"
+
+
+def was_sent(text):
+    """動態裡收更新的那一筆：這台電腦要做的都做完了（已發佈，或推上去、等 GitHub 做安裝檔）。"""
+    return "已發佈" in str(text) or PUSHED in str(text)
 
 
 class HubError(Exception):

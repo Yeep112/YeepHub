@@ -69,6 +69,23 @@ class WindowsTest(unittest.TestCase):
     def buttons(self, top):
         return {str(b.cget("text")): b for b in self.gui._descendants(top) if isinstance(b, self.gui.Btn)}
 
+    def test_nothing_is_cut_at_the_smallest_size(self):
+        """縮到最小也沒有被切掉的字（v0.91.0）：最小的寬度跟著螢幕縮放，單獨一行的說明也跟著換行。"""
+        w = self.win
+        for name in ("open_activity", "open_plugins", "open_health", "open_receive_batch", "open_receive_check", "open_settings"):
+            before = set(self.root.winfo_children())
+            getattr(w, name)()
+            self.gui._pump(self.root, 4)
+            top, = [x for x in self.root.winfo_children() if x not in before and isinstance(x, tk.Toplevel)]
+            wide, high = top.minsize()
+            self.assertGreaterEqual(wide, self.gui.px(w, 420), name)
+            top.geometry(f"{wide}x{high}")
+            self.gui._pump(self.root, 6)
+            lost = [str(p.cget("text"))[:20] for p in self.gui._descendants(top)
+                    if isinstance(p, self.gui.Para) and p.winfo_ismapped() and p.cget("text") and p.winfo_reqwidth() > p.winfo_width() + 2]
+            self.assertEqual(lost, [], name)
+            top.destroy()
+
     # ---- AI 連線（v0.71.0）----
     def test_ai_window_says_first_whether_claude_can_see(self):
         w, cfg = self.win, os.environ["YEEP_CLAUDE_CONFIG"]                     # 暫存的（tests/__init__.py）；別的測試可能加過

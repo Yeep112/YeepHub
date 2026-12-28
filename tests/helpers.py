@@ -126,7 +126,7 @@ class FakeNet:
         self._check(("releases", repo))
         return self.releases_.get(repo, [])
 
-    def check_runs(self, repo, sha):
+    def check_runs(self, repo, sha, fresh=False):
         self._check(("runs", repo, sha))
         return self.runs_.get((repo, sha), [])
 

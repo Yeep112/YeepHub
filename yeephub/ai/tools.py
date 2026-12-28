@@ -11,6 +11,7 @@
 import json
 import time
 from .. import scrub, sources
+from ..hub_util import PUSHED
 
 
 class ToolError(Exception):
@@ -109,6 +110,8 @@ def app_state(win, app, detail=False, history=HISTORY):
             why = fail.get("why") or {}
             out["last_receive_failed"] = {"at": fail.get("when"), "version": fail.get("version"),
                                           "reason": why.get("title"), "next_step": why.get("next")}
+    if v.get("unreleased"):
+        out["not_released"] = v["unreleased"]["text"]
     if v.get("ahead"):
         out["not_published_yet"] = (f"這台電腦的檔案是 v{v.get('installed')}，比已發佈的 v{pub.get('version')} 新："
                                     "收更新套用了、還沒發佈，別人拿不到")
@@ -132,7 +135,7 @@ def _log_line(hub, r):
     except KeyError:
         name = r.get("app")
     out = {"app": name, "version": r.get("version"), "at": _when(r.get("at")),
-           "result": "已發佈" if r.get("done") else "沒有發佈", "seconds": r.get("secs")}
+           "result": PUSHED if r.get("pushed") else "已發佈" if r.get("done") else "沒有發佈", "seconds": r.get("secs")}
     if not r.get("done"):
         from .. import receivelog as RL
         why = r.get("why") or RL.diagnose(r.get("tail") or [], False)
@@ -254,6 +257,9 @@ def t_pending_summary(ctx, args):
             return "這台電腦沒有開發資料夾（不是擁有者的電腦），沒有待收的資料。"
         out = []
         for r in rows:
+            if r.get("unreleased"):
+                out.append(f"{r['app']}：沒有待收，但是 {r['unreleased']}")
+                continue
             if not r["pending"]:
                 out.append(f"{r['app']}：剛才讀不到 GitHub，不知道有沒有待收（上次看的時候沒有）" if r.get("miss") else f"{r['app']}：沒有待收")
                 continue

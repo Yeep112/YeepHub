@@ -18,18 +18,35 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # part：測試分兩半，在兩台機器上同時跑（tests/part.py，v0.91.0：15～16 分鐘 → 約 9 分鐘）
           - os: windows-latest        # 量測電腦：qcodes 0.38.1 + Python 3.9
-            label: Windows Python 3.9
+            label: Windows Python 3.9（前半）
             python: "3.9"
+            part: "1/2"
           - os: windows-latest
-            label: Windows
+            label: Windows Python 3.9（後半）
+            python: "3.9"
+            part: "2/2"
+          - os: windows-latest
+            label: Windows（前半）
             python: "3.12"
+            part: "1/2"
+          - os: windows-latest
+            label: Windows（後半）
+            python: "3.12"
+            part: "2/2"
           - os: macos-latest
-            label: Mac
+            label: Mac（前半）
             python: "3.12"
+            part: "1/2"
+          - os: macos-latest
+            label: Mac（後半）
+            python: "3.12"
+            part: "2/2"
           - os: ubuntu-latest
             label: Linux + 網站
             python: "3.12"
+            part: "1/1"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35                  # 平常 10～18 分鐘；GitHub 的機器有時候慢一倍，不要因為這樣就算沒過（v0.72.0）
     env:
@@ -63,11 +80,11 @@ jobs:
       - name: 截圖用的 Pillow（只在雲端裝；Yeep Hub 本身不需要任何套件）
         run: python -m pip install pillow
 
-      - name: 全部測試（含視窗排版自我測試：3 種大小 × 100%／125%／150%）
+      - name: 測試（這台跑一半）
         if: runner.os != 'Linux'
         env:
           YEEPHUB_SHOTS: ${{ matrix.python != '3.9' && 'shots' || '' }}      # Windows 3.9 不截圖：視窗開在看不見的桌面，和收更新一樣（v0.49.0）
-        run: python -m unittest discover -s tests -t . -v
+        run: python -m tests.part ${{ matrix.part }} -v
 
       - name: 全部測試（Linux 用虛擬螢幕）
         if: runner.os == 'Linux'
@@ -88,7 +105,7 @@ jobs:
         run: python tools/privacy_rule.py --github
 
       - name: 視窗自我測試（雙擊 YeepHub.pyw --selftest 一樣的檢查）
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && matrix.part == '2/2'
         run: python YeepHub.pyw --selftest shots
 
       - uses: actions/setup-node@v4

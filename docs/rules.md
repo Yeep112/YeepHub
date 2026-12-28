@@ -1,4 +1,4 @@
-# Yeep Hub 的規則：完整版（116 條，照主題分節）
+# Yeep Hub 的規則：完整版（117 條，照主題分節）
 
 `CLAUDE.md` 只留 30 條原則（v0.40.0 起）；**這裡是每一條的完整寫法，和 `CLAUDE.md` 一樣有效**：
 改到哪一塊，先讀這裡的那一節。程式和文件裡寫的「第 N 條」「CLAUDE.md 第 N 條」都是這裡的編號。
@@ -74,6 +74,11 @@
     - 自動再試：`Net.raw`、`Net.refs` 第一條路 GitHub 不給（429、剛推上去的 404、5xx）馬上換 `api.github.com` 讀同一個東西（`_again`；沒有多連網站，登入照第 43 條只給 API）；
       兩條都不行的記在 `Hub.unread`，「新版一發佈就通知」那一輪再試，最多 20 分鐘。沒網路（`offline`）照舊馬上停。
     - 用 commit 讀的檔案內容不會變：開著的時候只讀一次（`Net._files`，只在記憶體）。等雲端測試的那 90 分鐘每 2 分鐘查一次，以前每次都重讀，沒登入的次數限制（GitHub 2025 年 5 月起 raw 也算）就是這樣用完的。
+117. **推上去了，不等於別人拿得到**（v0.91.0）：發佈方式是 `github_release` 的（兩個 launcher），收更新只推標籤，安裝檔由 GitHub 做。
+    - `ReceiveOps.note_release`（每次檢查完叫）：main 已經是新的一版、Release 還是舊的 → 記在 `state.json` 的 `unreleased`，用 `Net.check_runs(fresh=True)` 問做到哪裡
+      （同一個 commit 發佈時又跑一次，記住的結果裡沒有）；只有這種時候才多問這一次。沒完成馬上說、停住超過一小時或半小時都沒有動靜才說（`unreleased()`），平常 5～7 分鐘不吵。
+    - 說的地方：右邊「要請 Claude 修」、卡片、體檢、`get_pending_summary`、`get_app`。動態寫 `hub_util.PUSHED`，不寫「已發佈」；看動態算成功的一律用 `was_sent()`。
+    - 每個 repo 的雲端工作都要有 `timeout-minutes`：沒寫就是六小時，notebook-launcher v1.3.4 就是這樣停了一個晚上沒有人知道。
 68. **點通知就更新、發佈後自動更新、間隔、網站 🆕**（v0.22.0）：`notify(update=True)` 記在 `_last_note["update"]`，點氣球（`on_tray("balloon")`）＝那張卡片的 `start_update`（開著的照舊 `ask_running`）；
     只有「一個軟體有新版」才加（好幾個只跳到「有新版」列，不一次全部更新）。Windows 的氣球通知放不了按鈕（只用標準函式庫），所以點通知本身就是按鈕。
     `ui.auto_update`（預設關；`Hub.auto_update_on`、`HubWindow.auto_update`／`toggle_auto_update`，「⋯」和設定視窗都有）：`tell_news` 裡 update 的那幾個走 `auto_update`，和按「更新」同一條路
@@ -569,7 +574,7 @@
 86. **免安裝版**（v0.46.0）：`tools/make_portable.py`、`yeephub/bundled.py`。下載的 Python 和套件一定要固定版本、比對指紋；`bundled.use` 只改自己這個程式的 PATH，不寫登錄檔、不改系統設定；
     不是免安裝版時什麼都不做（量測電腦的 qcodes 環境不能被影響）。換套件版本後要看雲端「Windows 免安裝版」那一台真的過。邀請頁（`docs/try.html`）不能送出或存任何內容。
 87. **測試的視窗在 Windows 開在看不見的桌面**（v0.49.0，`tests/hidden_desktop.py`）：使用者收更新時常在用電腦。視窗一定要由主執行緒開；要截圖（`YEEPHUB_SHOTS`）或 `YEEPHUB_TEST_HIDDEN=0` 才開在畫面上。
-    雲端「Windows Python 3.9」用看不見的桌面，「Windows」開在畫面上，兩種都要過。不要改成好幾組同時跑（v0.47.0 試過，Windows 上反而慢一倍）。
+    雲端「Windows Python 3.9」用看不見的桌面，「Windows」開在畫面上，兩種都要過。不要在同一台上改成好幾組同時跑（v0.47.0 試過，Windows 上反而慢一倍）；v0.91.0 起 Windows、Mac 各分成兩台、一台跑一半（`tests/part.py`，`tests/test_part.py` 會看有沒有漏掉的檔）。
 88. **換免安裝版的 Python 或套件**（v0.49.0）：`bundled.SET` 改成 `make_portable.set_id()`（測試會擋），舊的免安裝版才會提醒使用者重新下載。`bundled.FIRST` 是 v0.46.0 的那一組，不要改。
 95. **只改規則的版本、電腦太忙、隱私規則的檢查**（v0.55.0，使用者 2026-12-24）：
     - 2026-12-27 起只改規則**不單獨出一版**（`CLAUDE.md`「只改規則，不單獨出一版」）：放在那個 repo 的 `claude/rules` 分支，跟著下一個有功能的版本收。下面這條留給隱私、更新的保護這幾種照舊馬上出的。

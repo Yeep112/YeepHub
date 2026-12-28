@@ -759,6 +759,10 @@ class Card(RoundFrame):
             if not self.busy and not v.get("receive_busy"):
                 self.link(self.body, "⟳ 重新打開", self.win.restart_now).grid(row=r + 1, column=0, sticky="w", pady=(0, 4))
             r += 2
+        if v.get("unreleased") and not compact:
+            self.label(self.body, v["unreleased"]["text"], "warn").grid(row=r, column=0, sticky="ew", pady=(0, 2))
+            self.link(self.body, "複製給那個對話", self.on_copy_ask).grid(row=r + 1, column=0, sticky="w", pady=(0, 4))
+            r += 2
         if v.get("running_old") and not compact:
             self.label(self.body, f"{app['name']} 開著的是 v{v['running_old']}，這台電腦的檔案已經是 v{v['installed']}："
                                   f"關掉 {app['name']} 再打開才會用新的", "warn").grid(row=r, column=0, sticky="ew", pady=(0, 4))
