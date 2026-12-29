@@ -43,6 +43,13 @@ class DiagnoseTest(unittest.TestCase):
         (["雲端測試：沒有通過：Mac（其他台還在跑，不用等了）"], "cloud_fail"),
         (["雲端測試（Windows + Mac + Linux）：沒有通過：Windows"], "cloud_fail"),
         (["✗ 雲端測試沒有全部通過，這一版不發佈。"], "cloud_fail"),
+        # LowTempAnalysis 說的是「GitHub 上…」（v0.92.1）：以前當成這台電腦的測試沒過，雲端後來過了也一直不給收
+        (["✗ GitHub 上有測試沒有通過，所以這次不發佈（每一版都要 Windows、Mac 全部通過才會發佈）。", "  → 把這段訊息告訴 Claude，修好推上來後再按一次收更新。"], "cloud_fail"),
+        (["✗ GitHub 上的測試還沒跑完（等太久了），所以這次不發佈（每一版都要 Windows、Mac 全部通過才會發佈）。"], "cloud_wait"),
+        (["✗ GitHub 上找不到 Windows 或 Mac 的測試結果（測試可能沒有被觸發），所以這次不發佈（每一版都要 Windows、Mac 全部通過才會發佈）。"], "cloud_wait"),
+        (["✗ 讀不到 GitHub 上的測試結果（網路或 GitHub 暫時有問題），所以這次不發佈（每一版都要 Windows、Mac 全部通過才會發佈）。"], "network"),
+        (["✗ GitHub 每小時的查詢次數用完了（沒登入的程式一小時 60 次，Yeep Hub 和各軟體的收更新一起算），所以這次不發佈（每一版都要 Windows、Mac 全部通過才會發佈）。"], "rate"),
+        (["自我測試沒有通過"], "tests"),
         (["→ 這一版一直沒有雲端測試紀錄（GitHub 可能還在排隊），所以不會發佈。"], "cloud_wait"),
         (["→ 讀不到雲端測試結果，沒辦法確認 Windows 和 Mac 都通過，所以這次不發佈（資料夾沒有改變）。"], "network"),
         (["一些看不懂的字"], "unknown"),
@@ -79,7 +86,7 @@ class DiagnoseTest(unittest.TestCase):
         aid = next(a["id"] for a in hub.apps() if hub.view(a).get("can_receive"))
         pend = dict(hub.view(hub.app(aid))["pending"])
         row = {"app": aid, "version": pend["version"], "at": 1000.0, "done": False, "still_pending": True}
-        for said in ("雲端測試：沒有通過：Mac", "雲端測試還沒跑完"):
+        for said in ("雲端測試：沒有通過：Mac", "雲端測試還沒跑完", "✗ GitHub 上有測試沒有通過，所以這次不發佈（每一版都要 Windows、Mac 全部通過才會發佈）。"):
             hub.receive_log = lambda s=said: [dict(row, why=RL.diagnose([s]), tail=[s])]
             self.assertIsNone(hub.receive_fail(aid, dict(pend, ci_state="success")))
             self.assertIsNotNone(hub.receive_fail(aid, dict(pend, ci_state="failure")))
