@@ -237,6 +237,23 @@ NO_CLOUD_WHY = {   # Tallomi 更新包 ci.reason（1.81.27 起）→ 照實說�
 }
 
 
+FEW = 5                                     # 和 Tallomi 的收更新一樣：最多這麼多項沒過才能用補跑的
+
+
+def made_good(ci):
+    """完整那一輪有 1～5 項沒過、修好那幾個測試後補跑通過（v0.91.1，Tallomi 1.81.117 起會有）→ 那幾項的名字；不是這樣、寫得不完整 → []。
+    這裡只決定卡片怎麼說、能不能按「收更新」；程式有沒有被改、補跑的是不是同一份，還是由 Tallomi 自己的收更新逐檔比對。"""
+    top, names = ci.get("topup"), ci.get("failed")
+    if ci.get("result") != "failed" or not isinstance(top, dict) or not isinstance(names, list) or not 0 < len(names) <= FEW:
+        return []
+    fixed = top.get("fixed")
+    if top.get("result") != "passed" or not ci.get("commit") or top.get("base") != ci.get("commit") or not isinstance(fixed, list):
+        return []
+    if not all(isinstance(n, str) and n.startswith("tests/") and "::" in n and n in fixed for n in names):
+        return []
+    return names
+
+
 def no_cloud_text(reason):
     """沒跑雲端測試的那一版：原因＋收更新時會怎樣。認不得的原因照原樣寫出來，沒寫原因就說沒寫。"""
     reason = str(reason or "").strip()
@@ -433,6 +450,9 @@ def _read_pending(repo, spec, net, refs, sha, worklogs, same):
         state, text_ci = "success", f"{where}測試通過（{ci.get('passed', '?')} 項）{tier}"
     elif result == "no_cloud":
         state, text_ci = "no_cloud", no_cloud_text(ci.get("reason"))
+    elif made_good(ci):
+        where = "在你電腦的 runner 上" if ci.get("runner") == "self-hosted" else "雲端"
+        state, text_ci = "success", f"{where}測試 {ci.get('passed', '?')} 項通過，沒過的 {len(ci['failed'])} 項修好測試後補跑通過"
     elif result:
         state, text_ci = "failure", f"雲端測試沒有通過（{result}）"
     else:

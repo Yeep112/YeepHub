@@ -287,6 +287,31 @@ class PendingTest(unittest.TestCase):
             p = sources.pending(app, fake)
             self.assertEqual((p["version"], p["ci_state"]), ("1.81.24", state))
 
+    def test_tallomi_topped_up(self):
+        """v0.91.1（2026-12-29 Tallomi 1.81.123）：完整那一輪 4 項沒過、修好測試補跑通過，Tallomi 自己收得了，這裡卻說「雲端測試沒有通過」。"""
+        app, names = app_cfg("tallomi"), ["tests/test_a.py::test_x", "tests/test_b.py::test_y[phone]"]
+        good = {"result": "failed", "passed": 2790, "commit": "c" * 40, "runner": "self-hosted", "failed": names,
+                "topup": {"result": "passed", "base": "c" * 40, "fixed": names + ["tests/test_a.py::test_z"], "passed": 30}}
+
+        def read(ci):
+            fake = FakeNet(refs={"Yeep112/tallomi": {"main": SHA_MAIN, "pending": SHA_PEND}},
+                           raw={("Yeep112/tallomi", SHA_PEND, "update.json"): json.dumps({"version": "1.81.24", "ci": ci}).encode()})
+            return sources.pending(app, fake)
+
+        p = read(good)
+        self.assertEqual(p["ci_state"], "success")
+        self.assertIn("2790 項通過", p["ci_text"])
+        self.assertIn("2 項修好測試後補跑通過", p["ci_text"])
+        top = good["topup"]
+        for bad in ({**good, "topup": {**top, "result": "failed"}},                    # 補跑也沒過
+                    {**good, "topup": {**top, "fixed": names[:1]}},                      # 有一項補跑沒跑到
+                    {**good, "topup": {**top, "base": "d" * 40}},                        # 補的不是這一輪
+                    {**good, "topup": None}, {**good, "failed": []}, {**good, "failed": None},
+                    {**good, "failed": [f"tests/test_a.py::t{i}" for i in range(6)]},     # 太多項
+                    {**good, "failed": ["app/book.py"], "topup": {**top, "fixed": ["app/book.py"]}},
+                    {**good, "commit": None}, {**good, "topup": "passed"}):
+            self.assertEqual(read(bad)["ci_state"], "failure", bad)
+
     def test_newer(self):
         self.assertTrue(sources.newer("1.10.0", "1.9.9"))
         self.assertTrue(sources.newer("1.0.0", None))
