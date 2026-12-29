@@ -382,6 +382,7 @@ class BackgroundMixin:
                 if changed:
                     self._safely(lambda: self.refresh_cards(changed_only=True))
                     self._safely(self.tell_news)
+                    self._safely(self.after_publish_news)
                 self.schedule_quick_check()
         self.run_bg(None, work, done)
 
@@ -432,6 +433,18 @@ class BackgroundMixin:
             return text
         self.notify("有新版" if ups and not rec else "可以收更新了" if rec and not ups else "有新版、有可以收的", text, app=new[0][1])
         return text
+
+    def after_publish_news(self):
+        """檢查完叫（v0.92.0）：推上去了、GitHub 卻沒做出安裝檔 → 跳通知（同一版、同一個原因只說一次）；收完的那幾個，這台電腦裝的那一份接著更新。"""
+        if not (self.focus_active() or self.hub.present):            # 專注、展示：不跳（右邊照樣看得到），結束後下一次檢查再說
+            for aid, name, text in self.hub.unreleased_to_tell():
+                self.notify("還沒有真的發佈", f"{name} {text}", app=aid)
+        for aid in self.hub.own_copies():
+            card = self.cards.get(aid)
+            if card is None or card.busy:                            # 正在忙：下一次檢查再試
+                continue
+            self.auto_update(aid)                                    # 沒有要更新的（已經是新的、暫停、先不要這一版）就什麼都不做
+            self.hub.own_copy_done(aid)
 
     def auto_update(self, aid):
         """發佈後自動更新（v0.22.0）：沒開著 → 直接裝；開著 → 先下載驗證好、你關掉時裝；看不出來 → 下次從 Yeep Hub 打開時先更新。

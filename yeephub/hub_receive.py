@@ -70,6 +70,7 @@ class ReceiveOps:
             return
         self.store.section("just_published")[app_id] = {"version": str(version), "t": time.time() if now is None else now,
                                                         "checks": 0}
+        self.want_own_copy(app_id, version)
 
     def _published_rec(self, app_id, now=None):
         """還在等網站跟上的那一筆（跟上了、超過 30 分鐘 → 刪掉回傳 None）。"""
@@ -81,7 +82,8 @@ class ReceiveOps:
         now = time.time() if now is None else now
         pub, _ = self.store.get_cache(app_id, "published")
         latest = (pub or {}).get("version")
-        if (latest and not sources.newer(rec.get("version"), latest)) or now - float(rec.get("t") or 0) > self.JUST_PUBLISHED_S:
+        keep = self.RELEASE_WATCH_S if app_id in self.store.section("unreleased") else self.JUST_PUBLISHED_S
+        if (latest and not sources.newer(rec.get("version"), latest)) or now - float(rec.get("t") or 0) > keep:
             recs.pop(app_id, None)               # 網站跟上了，或等太久（那就是真的沒發佈成功：照舊說「還沒發佈」）
             return None
         return rec
@@ -93,26 +95,32 @@ class ReceiveOps:
             return None
         return rec["version"]
 
+    def _recheck_plan(self, app_id):
+        """發佈後第幾秒再查。安裝檔還沒出現的多查三次（v0.92.0）：「新版一發佈就通知」關掉的人，以前 10 分鐘後要等到下一次自動檢查（4 小時）。"""
+        return self.PUBLISH_RECHECK_S + (self.RELEASE_RECHECK_S if app_id in self.store.section("unreleased") else ())
+
     def publish_recheck_due(self, now=None):
         """下一次要再查網站還有幾秒（沒有在等的 → None）。"""
         now = time.time() if now is None else now
         best = None
         for aid in list(self.store.section("just_published")):
             rec = self._published_rec(aid, now)
-            if not rec or rec.get("checks", 0) >= len(self.PUBLISH_RECHECK_S):
+            plan = self._recheck_plan(aid)
+            if not rec or rec.get("checks", 0) >= len(plan):
                 continue
-            due = float(rec["t"]) + self.PUBLISH_RECHECK_S[rec.get("checks", 0)] - now
+            due = float(rec["t"]) + plan[rec.get("checks", 0)] - now
             best = due if best is None else min(best, due)
         return None if best is None else max(1.0, best)
 
     def publish_recheck_ids(self, now=None):
-        """現在該再查網站的軟體（查了就記一次，最多 len(PUBLISH_RECHECK_S) 次）。"""
+        """現在該再查網站的軟體（查了就記一次，最多 len(_recheck_plan) 次）。"""
         now = time.time() if now is None else now
         out = set()
         for aid in list(self.store.section("just_published")):
             rec = self._published_rec(aid, now)
             n = (rec or {}).get("checks", 0)
-            if rec and n < len(self.PUBLISH_RECHECK_S) and now >= float(rec["t"]) + self.PUBLISH_RECHECK_S[n]:
+            plan = self._recheck_plan(aid)
+            if rec and n < len(plan) and now >= float(rec["t"]) + plan[n]:
                 rec["checks"] = n + 1
                 out.add(aid)
         if out:
@@ -124,6 +132,9 @@ class ReceiveOps:
     # 網站一直是 v1.3.3，這裡卻寫「已發佈」，隔了一天都沒有人知道。
     RELEASE_LATE_S = 30 * 60               # 做安裝檔平常 5～7 分鐘
     RELEASE_STUCK_S = 60 * 60
+    RELEASE_RECHECK_S = (1200, 2400, 4200)         # 收完 20、40、70 分鐘再查
+    RELEASE_WATCH_S = 80 * 60
+    OWN_COPY_S = 24 * 3600
 
     def note_release(self, app, now=None):
         """檢查完一個軟體之後叫：main 已經是新的一版、Release 還是舊的 → 記下來，問 GitHub 做到哪裡。跟上了就刪掉。"""
@@ -161,6 +172,47 @@ class ReceiveOps:
             return None
         return {"version": rec["version"], "latest": latest, "state": state, "why": why,
                 "text": f"v{rec['version']} 還沒有真的發佈：{why}，別人拿到的還是 v{latest}"}
+
+    def unreleased_to_tell(self):
+        """要跳通知的：[(軟體 id, 名字, 一句話)]。同一版、同一個原因只說一次（記在那一筆裡，跟上了整筆就刪掉）。"""
+        out = []
+        for aid, rec in list(self.store.section("unreleased").items()):
+            late = self.unreleased(aid) if self.owners.get(aid) else None
+            if late and rec.get("told") != late["why"]:
+                rec["told"] = late["why"]
+                out.append((aid, self._name(aid), late["text"]))
+        if out:
+            self.store.save()
+        return out
+
+    # ---- 收完，這台電腦裝的那一份也接著更新（v0.92.0，使用者 2026-12-29 選的）----
+    # 兩個 launcher 收更新用的資料夾只有原始碼，平常打開的是另外裝的那一份：以前收完還要再按一次「更新」，
+    # Notebook Launcher 收了兩版，打開的一直是舊的。走和「發佈後自動更新」同一條路（檢查、留上一版、開著的等關掉才裝）。
+    def want_own_copy(self, app_id, version):
+        """收更新發佈了 version：打開的是另外裝的那一份，就記下來要更新它。那個軟體設了「不要自動更新」的不管。"""
+        app, own = self.app(app_id), (self.owners.get(app_id) or {}).get("clone")
+        folder = self.folder(app) if app else None
+        if not version or not own or not folder or app.get("role") == "hub" or self.auto_update_mode(app_id) == "off" \
+                or installer.is_dev_folder(folder) or os.path.normcase(os.path.abspath(folder)) == os.path.normcase(os.path.abspath(own)):
+            return False
+        self.store.section("own_copy")[app_id] = {"version": str(version), "t": time.time()}
+        return True
+
+    def own_copies(self, now=None):
+        """現在可以更新的軟體 id：網站上已經是收的那一版（或更新）了。安裝檔還沒出來的留著等；一天還沒等到就算了，照舊自己按「更新」。"""
+        now, sec, out = time.time() if now is None else now, self.store.section("own_copy"), []
+        for aid, rec in list(sec.items()):
+            latest = (self.store.get_cache(aid, "published")[0] or {}).get("version")
+            if not isinstance(rec, dict) or now - float(rec.get("t") or 0) > self.OWN_COPY_S or not self.owners.get(aid) \
+                    or self.auto_update_mode(aid) == "off":
+                sec.pop(aid, None)
+            elif latest and not sources.newer(rec.get("version"), latest):
+                out.append(aid)
+        return out
+
+    def own_copy_done(self, app_id):
+        self.store.section("own_copy").pop(app_id, None)
+        self.store.save()
 
     def tell_updated(self, app_id, version):
         """收更新發佈了新版：跟那個軟體說一聲（它開著的話，下次回到前面時說「關掉再打開就是新版」）。同一版只說一次。"""

@@ -8,6 +8,15 @@
 
 ---
 
+## v0.92.0（2026-12-29，Yeep Hub 對話）— 收完接著更新裝著的那一份、沒做出安裝檔時跳通知、自動清掉發佈完的舊分支｜狀態：已推 pending
+
+- 使用者 2026-12-29 20:03 回「1-4」（v0.91.0 之後的建議清單四項都做；第 4 項刪分支也是他同意的）。
+- **收完接著更新**（`hub_receive.py` `want_own_copy`、`own_copies`；`gui_win_background.py` `after_publish_news`）：兩個 launcher 收更新的資料夾只有原始碼，打開的是另外裝的那一份。走原本的自動更新那條路。
+- **跳通知**（`unreleased_to_tell`、`_recheck_plan`）。做的時候查到：建議清單寫「最慢 4 小時才說」只有關掉「新版一發佈就通知」的人才是這樣，開著的本來就每 2 分鐘再看；真正缺的是通知。
+- **`hang.py` 搬進 yeep-core 1.18.0**（給 Magic Tool、LowTempAnalysis 用）；寫進錯誤紀錄的檔案只留最後兩層，不再有使用者名稱那一段。同時換成 1.18.0 的 `updategate.py`（多認得「會打開別的 App」的連結），所以**收的時候會問一項**。
+- **`.github/claim_cleanup.py`**：多清 `claude/*`（內容全部在 main、14 天沒動、不是 `claude/rules`）。這個 repo 的 `claude/exp-*`、`perf-62`、`work047` 都有沒發佈過的 commit，照規則會留著。
+- 測試：`tests/test_unreleased.py`、`tests/test_claim_cleanup.py`。`test_hang.py`、用假的 GitHub 真的刪一次的測試在 yeep-core（那個會叫 git，放這裡的話收更新會多問一項）。
+
 ## v0.91.1（2026-12-29，Tallomi 對話）— 看得懂 Tallomi 的「補跑」｜狀態：已推 pending
 
 - 使用者 14:45 從建議清單選的（「1-3要」的第 1 項）。看到的：Tallomi 1.81.123 完整那一輪 2,790 過、4 項沒過（三個舊測試檔還照以前手機的版面寫），改好測試後補跑 30 項全過。

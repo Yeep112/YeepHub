@@ -142,7 +142,110 @@ class UnreleasedTest(unittest.TestCase):
             self.assertEqual([r["name"] for r in n.check_runs(REPO, NEW, fresh=True)], ["publish"])
 
 
+class TellAndFollowTest(unittest.TestCase):
+    """跳通知、多查幾次；收完接著更新這台電腦裝的那一份（v0.92.0）。"""
+
+    def test_said_once_per_reason(self):
+        with tempdir() as d:
+            hub = make(d, github(runs=[run("publish", None, "in_progress")]))
+            hub.refresh(auto=False)
+            self.assertEqual(hub.unreleased_to_tell(), [])
+            rec = hub.store.section("unreleased")["notebook"]
+            rec["seen"] = rec["t"] + 70 * 60
+            (aid, name, text), = hub.unreleased_to_tell()
+            self.assertEqual((aid, name), ("notebook", "Notebook Launcher"))
+            self.assertIn("可能停住了", text)
+            self.assertEqual(hub.unreleased_to_tell(), [])                     # 說過了
+            rec["state"] = "failure"
+            self.assertIn("沒有完成", hub.unreleased_to_tell()[0][2])          # 後來真的失敗：再說一次
+
+    def test_keeps_looking_only_while_missing(self):
+        with tempdir() as d:
+            hub = make(d, github(runs=[run("publish", None, "in_progress")]))
+            t0 = time.time()
+            hub.note_published("notebook", "1.3.4", now=t0)
+            hub.refresh(auto=False)
+            seen = []
+            for m in range(0, 100):
+                if hub.publish_recheck_ids(now=t0 + m * 60 + 1):
+                    seen.append(m)
+            self.assertEqual(seen, [2, 5, 10, 20, 40, 70])
+            self.assertIsNone(hub.publish_recheck_due(now=t0 + 99 * 60))
+            hub.store.section("unreleased").clear()                            # 平常的：照舊只查三次
+            hub.note_published("notebook", "1.3.4", now=t0)
+            self.assertEqual([m for m in range(0, 100) if hub.publish_recheck_ids(now=t0 + m * 60 + 1)], [2, 5, 10])
+
+    def copy_hub(self, d, released="1.3.3"):
+        hub = make(d, github(released))
+        self.clone, self.app_dir = os.path.join(d, "clone"), os.path.join(d, "app")
+        hub.owners["notebook"] = dict(hub.owners["notebook"], clone=self.clone)
+        hub.folder = lambda app: self.app_dir
+        hub.refresh(auto=False)
+        return hub
+
+    def test_waits_for_the_download_then_updates_once(self):
+        with tempdir() as d:
+            hub = self.copy_hub(d)
+            hub.note_published("notebook", "1.3.4")
+            self.assertEqual(hub.own_copies(), [])                             # 安裝檔還沒出來
+            hub.net = github("1.3.4")
+            hub.refresh(auto=False)
+            self.assertEqual(hub.own_copies(), ["notebook"])
+            hub.own_copy_done("notebook")
+            self.assertEqual(hub.own_copies(), [])
+            hub.note_published("notebook", "1.3.4")
+            self.assertEqual(hub.own_copies(now=time.time() + 2 * 86400), [])  # 太久：照舊自己按
+            self.assertEqual(hub.store.section("own_copy"), {})
+
+    def test_when_it_stays_out_of_the_way(self):
+        with tempdir() as d:
+            hub = self.copy_hub(d)
+            hub.set_auto_update_mode("notebook", "off")
+            self.assertFalse(hub.want_own_copy("notebook", "1.3.4"))           # 這個軟體設了不要自動更新
+            hub.set_auto_update_mode("notebook", "follow")
+            self.assertTrue(hub.want_own_copy("notebook", "1.3.4"))
+            hub.folder = lambda app: self.clone
+            self.assertFalse(hub.want_own_copy("notebook", "1.3.4"))           # 打開的就是收更新的那個資料夾（其他軟體都是這樣）
+            hub.folder = lambda app: None
+            self.assertFalse(hub.want_own_copy("notebook", "1.3.4"))           # 沒有另外裝
+            hub.owners.clear()
+            self.assertEqual(hub.own_copies(), [])                             # 不是擁有者
+
+
 class ScreenTest(unittest.TestCase):
+    def test_window_tells_and_updates(self):
+        from tests.test_small_windows import HAVE_TK
+        if not HAVE_TK:
+            self.skipTest("沒有 Tk")
+        import tkinter as tk
+        from yeephub import gui
+        hub, d = demo.make(owner_mode=True, home="wall")
+        demo.calm(hub)
+        root = tk.Tk()
+        try:
+            win = gui.HubWindow(root, hub)
+            said, started, late, ready = [], [], [("notebook", "Notebook Launcher", "v1.3.4 還沒有真的發佈")], ["inspectr"]
+            win.notify = lambda title, text, **k: said.append((title, text))
+            win.auto_update = started.append
+            hub.unreleased_to_tell, hub.own_copies = lambda: late, lambda: list(ready)
+            hub.own_copy_done = ready.remove
+            win.focus_active = lambda: True
+            win.cards["inspectr"].busy = True
+            win.after_publish_news()
+            self.assertEqual((said, started, ready), ([], [], ["inspectr"]))   # 專注：不跳；正在忙：下次再試
+            win.focus_active = lambda: False
+            win.cards["inspectr"].busy = False
+            win.after_publish_news()
+            self.assertEqual(said, [("還沒有真的發佈", "Notebook Launcher v1.3.4 還沒有真的發佈")])
+            self.assertEqual((started, ready), (["inspectr"], []))
+            win.close()
+        finally:
+            try:
+                root.destroy()
+            except tk.TclError:
+                pass
+            demo.cleanup(d)
+
     def test_right_side_lists_it(self):
         from tests.test_small_windows import HAVE_TK
         if not HAVE_TK:

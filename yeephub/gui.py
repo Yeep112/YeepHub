@@ -2216,7 +2216,11 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
         if not ids:
             self.schedule_publish_recheck()
             return
-        self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), lambda *_a: self.refresh_cards(changed_only=True))
+
+        def done(*_a):
+            self.refresh_cards(changed_only=True)
+            self._safely(self.after_publish_news)
+        self.run_bg(None, lambda: self.hub.refresh(auto=True, only=ids), done)
 
     def start_refresh(self, auto=True):
         self._refresh_t = time.time()
@@ -2234,6 +2238,7 @@ class HubWindow(ReceiveMixin, BackgroundMixin, MenuMixin, LayoutMixin, KeysMixin
             if not err and not (res or {}).get("*"):
                 self.check_queue()         # 連上網路了：離線時排的收更新提醒你
                 self.tell_news()           # 新出現的版本：藏在背景時跳通知（v0.12.0）
+                self._safely(self.after_publish_news)      # 推上去了卻沒有安裝檔、收完要接著更新裝著的那一份（v0.92.0）
                 self.offer_auto_update()   # 好幾個在等更新：問一次要不要自動（v0.53.0）
 
         self.run_bg(None, lambda: self.hub.refresh(auto=auto), done)
@@ -2490,8 +2495,8 @@ def main(argv=None, hub=None):
     root.report_callback_exception = win.log_error      # 長久開著：一個按鈕出錯不要整個掉（v0.13.0）
     server = watch = None
     if not getattr(hub, "demo_root", None):
-        from . import hang
-        watch = hang.Watch(root, os.path.join(hub.data_dir, "logs"), hub.write_error).start()      # 整個沒有反應的時候記下停在哪裡（v0.87.0）
+        from .yeep_core import hang
+        watch = hang.Watch(root, os.path.join(hub.data_dir, "logs"), hub.write_error, name=hub.name).start()      # 整個沒有反應的時候記下停在哪裡（v0.87.0）
         try:
             server = instance.Server(hub.data_dir, lambda a, arg: win.q.put(("instance", a, arg))).start()
             win.on_quit = server.stop

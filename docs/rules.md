@@ -78,6 +78,10 @@
     - `ReceiveOps.note_release`（每次檢查完叫）：main 已經是新的一版、Release 還是舊的 → 記在 `state.json` 的 `unreleased`，用 `Net.check_runs(fresh=True)` 問做到哪裡
       （同一個 commit 發佈時又跑一次，記住的結果裡沒有）；只有這種時候才多問這一次。沒完成馬上說、停住超過一小時或半小時都沒有動靜才說（`unreleased()`），平常 5～7 分鐘不吵。
     - 說的地方：右邊「要請 Claude 修」、卡片、體檢、`get_pending_summary`、`get_app`。動態寫 `hub_util.PUSHED`，不寫「已發佈」；看動態算成功的一律用 `was_sent()`。
+    - **跳通知**（v0.92.0）：`HubWindow.after_publish_news` → `unreleased_to_tell`，同一版、同一個原因只說一次（`told`）；專注、展示時不跳也不算說過。
+      「新版一發佈就通知」開著時每 2 分鐘本來就會再看（第 67 條）；關掉的人靠 `RELEASE_RECHECK_S`（20、40、70 分鐘）多查三次，只有安裝檔還沒出現時才查。
+    - **收完接著更新裝著的那一份**（v0.92.0）：收更新的資料夾和打開的不是同一個（兩個 launcher）→ `want_own_copy` 記在 `own_copy`，網站上有了那一版就走 `auto_update`（v0.22.0 那條同一條路）。
+      只試一次，不成就照舊自己按「更新」；那個軟體設「不要自動更新」、暫停、先不要這一版的都不動。不是總開關打開的意思：別人發佈的、別的軟體照舊要自己按。
     - 每個 repo 的雲端工作都要有 `timeout-minutes`：沒寫就是六小時，notebook-launcher v1.3.4 就是這樣停了一個晚上沒有人知道。
 68. **點通知就更新、發佈後自動更新、間隔、網站 🆕**（v0.22.0）：`notify(update=True)` 記在 `_last_note["update"]`，點氣球（`on_tray("balloon")`）＝那張卡片的 `start_update`（開著的照舊 `ask_running`）；
     只有「一個軟體有新版」才加（好幾個只跳到「有新版」列，不一次全部更新）。Windows 的氣球通知放不了按鈕（只用標準函式庫），所以點通知本身就是按鈕。

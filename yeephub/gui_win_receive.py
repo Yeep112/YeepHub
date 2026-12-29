@@ -499,6 +499,7 @@ class ReceiveMixin:
                                 app=card.app["id"], open_log=not ok, notes=ok)             # 收好了：點了看這次多了什麼（v0.81.0）
                 self.hub.unqueue_receive(card.app["id"])
             self.after_change(card)
+            self._safely(self.after_publish_news)       # 兩個 launcher：打開的是另外裝的那一份，接著更新它（v0.92.0）
             self.check_queue()
             if batch:
                 ok = bool(not err and res and res[0])
