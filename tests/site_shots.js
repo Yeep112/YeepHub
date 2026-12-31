@@ -45,11 +45,12 @@ const measure = () => {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch();
   const problems = [];
-  const open = async (width, height, cfg, dark) => {
+  const open = async (width, height, cfg, dark, slow, hash) => {
     const page = await browser.newPage({ viewport: { width, height }, colorScheme: dark ? "dark" : "light",
       userAgent: width < 500 ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148" : undefined });
+    if (slow) await page.addInitScript(() => { window.__jump = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__jump += e.value; }).observe({ type: "layout-shift", buffered: true }); });
     page.on("pageerror", (e) => problems.push(`${width} 寬：網頁出錯 ${e.message}`));
-    await page.route("**/*", (route) => {
+    await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.host === "site.test") {
         if (url.pathname === "/apps.json") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(cfg) });
@@ -58,6 +59,7 @@ const measure = () => {
         return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || "text/plain", body: fs.readFileSync(file) });
       }
       if (url.protocol === "data:") return route.continue();
+      if (slow) await new Promise((ok) => setTimeout(ok, slow));
       if (url.host === "api.github.com") return route.fulfill({ status: 200, contentType: "application/json", body: releases });
       if (url.host === "raw.githubusercontent.com") {
         if (url.pathname.endsWith("manifest.json"))
@@ -68,7 +70,8 @@ const measure = () => {
       }
       return route.abort();
     });
-    await page.goto("http://site.test/");
+    await page.goto("http://site.test/" + (hash || ""));
+    if (hash) return page;
     await page.waitForFunction((n) => document.querySelectorAll(".cover").length === n, cfg.apps.length - 1, { timeout: 15000 });
     await page.waitForFunction(() => [...document.images].every((i) => i.complete || i.loading === "lazy"), null, { timeout: 15000 });
     return page;
@@ -100,6 +103,19 @@ const measure = () => {
     await page.click('.chip[data-group="lab"]');                    // 軟體多了才出現的分類：只剩量測與分析
     const lab = await page.$$eval(".cover", (cs) => cs.length);
     if (!(lab > 3 && lab < all)) problems.push(`${label}：點分類後應該變少（${all} → ${lab}）`);
+    await page.close();
+  }
+  for (const [label, width, height] of [["phone", 390, 844], ["desktop", 1280, 900]]) for (const hash of ["", "#app/lowtempanalysis", "#app/inspectr"]) {      // GitHub 慢半秒：讀完時頁面不能跳（v0.94.0）
+    const page = await open(width, height, APPS, false, 500, hash);
+    await page.waitForFunction(() => /讀取的版本資料/.test(document.getElementById("status").textContent), null, { timeout: 15000 });
+    await page.waitForTimeout(200);
+    const jump = await page.evaluate(() => window.__jump);
+    if (jump > 0.02) problems.push(`${label} ${hash || "首頁"}：讀完資料時頁面會跳（${jump.toFixed(3)}）`);
+    if (await page.$(".bone")) problems.push(`${label} ${hash || "首頁"}：讀完了還在閃灰色的條子`);
+    await page.evaluate(() => window.scrollTo(0, 600));              // 往下捲：搜尋一直在上面，點得到
+    await page.waitForTimeout(100);
+    const top = await page.evaluate(() => { const r = document.getElementById("search").getBoundingClientRect(); return [r.top, (document.elementFromPoint(r.left + 30, r.top + 8) || {}).id]; });
+    if (!(top[0] >= 0 && top[0] < 60 && top[1] === "search")) problems.push(`${label}：往下捲之後搜尋不見了（${top}）`);
     await page.close();
   }
   await browser.close();

@@ -323,7 +323,8 @@ class Palette:
         root, t, f = win.root, win.t, win.f
         self.items = win.palette_items()
         self.shown, self.sel = [], 0
-        self.top = top = tk.Toplevel(root, bg=t["surface"], highlightthickness=1, highlightbackground=t["accent"])
+        line = _mix(t["surface"], t["text"], 0.16)              # 細的灰邊；兩個都要給：沒給 highlightcolor 的話，打字時（焦點在裡面）Tk 用全黑的
+        self.top = top = tk.Toplevel(root, bg=t["surface"], highlightthickness=1, highlightbackground=line, highlightcolor=line)
         top.title(f"{win.hub.name}：指令")
         top.transient(root)
         top.resizable(False, False)

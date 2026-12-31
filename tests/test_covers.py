@@ -111,6 +111,19 @@ class RasterTest(unittest.TestCase):
         self.assertEqual(len(img.ppm()), len(b"P6\n80 60\n255\n") + 80 * 60 * 3)
         self.assertTrue(img.png().startswith(b"\x89PNG\r\n\x1a\n"))
 
+    def test_dark_look_gets_a_thin_light_edge(self):
+        """深色外觀（v0.94.0）：深藍的封面邊緣一圈細線，不融進後面；裡面和圓角外面都不動。"""
+        cover = covers.cover_for({"id": "tallomi", "name": "Tallomi", "color": "#0f1a30"})
+        page = "#11141b"
+        plain, _t = covers.raster(cover, 120, 90, 30, 16, page)
+        edged, _t = covers.raster(cover, 120, 90, 30, 16, page, None, 0.13)
+        at = lambda img, x, y: tuple(img.rows[y][x * 3:x * 3 + 3])  # noqa: E731
+        for x, y in ((60, 89), (0, 50), (119, 50), (60, 0)):
+            self.assertGreater(sum(at(edged, x, y)), sum(at(plain, x, y)) + 30, (x, y))
+        for x, y in ((60, 88), (1, 50), (60, 45), (0, 0), (119, 89)):
+            self.assertEqual(at(edged, x, y), at(plain, x, y), (x, y))
+        self.assertGreater(sum(at(edged, 5, 84)), sum(at(plain, 5, 84)))          # 圓角也跟著彎過去
+
     def test_drawing_in_steps_gives_the_same_picture(self):
         c = covers.cover_for({"id": "magictool"})
         n = 0

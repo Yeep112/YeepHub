@@ -5,7 +5,7 @@
   "use strict";
 
   var CACHE_KEY = "yeephub-site-cache-v1";
-  var FRESH_MS = 30 * 60 * 1000;
+  var CACHE_MS = 30 * 60 * 1000;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -261,6 +261,14 @@
       '<span class="name"><b>' + esc(app.name) + "</b>" + (app.unofficial ? "<i>非官方</i>" : "") + "<small>" + phrase(app.plain || app.tagline || "") + "</small></span></a>";
   }
 
+  // ---- 讀版本資料時先佔好位置（skeleton，v0.94.0）：讀完只換字，下面的東西不會往下跳 ----
+  function bones(list) { return list.map(function (w) { return '<i class="bone" style="width:' + w + '"></i>'; }).join(""); }
+
+  function newsBones() {
+    return '<section class="news loading" aria-busy="true"><h2>' + bones(["9em"]) + '<span class="visually-hidden">正在讀這一版改了什麼</span></h2><p class="note">' + bones(["7em"]) +
+      '</p><ul class="said" aria-hidden="true">' + [["70%", "92%"], ["55%", "80%"], ["62%", "88%"]].map(function (w) { return "<li>" + bones(w) + "</li>"; }).join("") + "</ul></section>";
+  }
+
   // 一個軟體的完整介紹：上面是封面橫幅（名字、下載），下面左邊看它長什麼樣子、這版改了什麼，右邊適不適合、怎麼裝
   function renderCard(app, info, opts) {
     opts = opts || {};
@@ -275,6 +283,9 @@
     h.push('<article class="page" id="app-' + esc(app.id) + '" style="' + coverStyle(app, c) + '"><div class="banner">' + coverArt(app, c));
     h.push('<div class="bar"><div class="who"><h1>' + esc(app.name) + (app.unofficial ? '<span class="badge">非官方</span>' : "") +
       (isNewApp(app, opts.now) ? '<span class="badge">新加入</span>' : "") + "</h1><p>" + phrase(app.plain || app.tagline || "") + "</p></div>");
+    var wait = !info && !!opts.loading;
+    if (!buttons.length && !info && app.published.kind === "main_release_json") buttons.push(zipDownload(app));       // 網址本來就知道，不用等版本資料
+    if (!buttons.length && wait) h.push('<div class="buttons" aria-hidden="true"><i class="btn bone">Windows 版（0.0 MB）</i><i class="btn bone">Mac 版（0.0 MB）</i></div>');
     if (buttons.length) {
       h.push('<div class="buttons">');
       buttons.forEach(function (b, i) {
@@ -299,7 +310,8 @@
       var pl = pendingLine(opts.pending, info);
       if (pl) h.push('<p class="pending ' + esc((opts.pending.ci || {}).state || "none") + '">' + esc(pl) + "</p>");
       h.push("</section>");
-    } else {
+    } else if (wait) h.push(newsBones());
+    else {
       h.push('<p class="note">' + esc(opts.error || "還沒讀到版本資料") + "</p>");
     }
     h.push("</div><aside>");
@@ -350,7 +362,7 @@
     var hub = (cfg.apps || []).filter(function (a) { return a.role === "hub"; })[0], st = (cfg.hub || {}).start || {};
     if (!hub || !(st.steps || []).length || (opts || {}).phone) return "";
     var shot = assetUrl(hub.screenshot);
-    return '<section class="how"><div><h2>三步就能開始</h2><ol>' + st.steps.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ol></div>" +
+    return '<section class="how"><div><h2>三步就能開始</h2><ol class="steps">' + st.steps.map(function (s) { return "<li><span>" + esc(s) + "</span></li>"; }).join("") + "</ol></div>" +
       (shot ? '<a href="#app/' + esc(hub.id) + '"><img class="shot" src="' + esc(shot) + '"' + shotSrcset(shot, hub.screenshot_hd) + ' alt="' + esc(hub.name) +
         ' 的畫面" loading="lazy" onerror="this.remove()"></a>' : "") + "</section>";
   }
@@ -387,7 +399,7 @@
     var back = '<p class="back"><a href="#">← 全部軟體</a>　<button type="button" class="link" data-copy-url>複製這頁的網址</button>' +
       '　<button type="button" class="link" data-share-url hidden>分享…</button></p>';
     if (!app) return back + '<p class="note">找不到這個軟體（網址可能打錯了）。</p>';
-    return back + renderCard(app, infoOf(app), { now: opts.now, covers: opts.covers,
+    return back + renderCard(app, infoOf(app), { now: opts.now, covers: opts.covers, loading: opts.loading,
       error: typeof opts.error === "function" ? opts.error(app) : opts.error,
       pending: opts.pendingOf ? opts.pendingOf(app) : null }) + renderMore(cfg, app, infoOf, opts);
   }
@@ -511,6 +523,8 @@
       var at = r.info && (r.info.notes || []).length ? Date.parse(r.info.date) : NaN;
       return at > now - 30 * 86400000 && at < now + 86400000;
     }).sort(function (a, b) { return Date.parse(b.info.date) - Date.parse(a.info.date); }).slice(0, 3);
+    if (rows.length < 2 && opts.loading) return '<section class="lately loading" aria-busy="true"><h2>最近多了什麼</h2><div aria-hidden="true">' +
+      new Array(4).join('<a><span class="art bone"></span><span>' + bones(["8em"]) + "</span><p>" + bones(["88%"]) + "</p></a>") + "</div></section>";
     if (rows.length < 2) return "";
     return '<section class="lately"><h2>最近多了什麼</h2><div>' + rows.map(function (r) {
       var c = coverOf(r.app, opts.covers, now);
@@ -698,7 +712,7 @@
         var chips = doc.getElementById("chips");
         var some = one ? [] : apps.filter(function (a) { return a.role !== "hub"; });
         var gs = some.length > MANY ? [{ id: "", label: "全部", apps: some }].concat(groupsOf({ hub: cfg.hub, apps: some })) : [];   // 分類：軟體多了才需要（和桌面版一樣）
-        view = { query: state.query, group: state.group, covers: covers, phone: phone, now: Date.now() };          // 首頁或一個軟體的頁面都走 renderPage
+        view = { query: state.query, group: state.group, covers: covers, phone: phone, now: Date.now(), loading: loading };          // 首頁或一個軟體的頁面都走 renderPage
         appsBox.innerHTML = renderPage(cfg, one, infoOf, { error: errorText, pendingOf: pendingOf });
         liveCovers(appsBox);
         if (chips) {
@@ -754,7 +768,7 @@
       return Promise.all(apps.map(function (a) {
         var src = sources(a), c = cache[a.id];
         if (!src) return null;
-        if (!force && c && now - c.at < FRESH_MS) {
+        if (!force && c && now - c.at < CACHE_MS) {
           meta.oldest = meta.oldest ? Math.min(meta.oldest, c.at) : c.at;
           return null;
         }
@@ -785,7 +799,7 @@
               fmtBytes: fmtBytes, start: start, yeepJsonExample: yeepJsonExample, renderConnect: renderConnect,
               startConnect: startConnect, UPDATE_EXAMPLE: UPDATE_EXAMPLE, shotSrcset: shotSrcset, pendingSource: pendingSource,
               pendingVersion: pendingVersion, summarizeRuns: summarizeRuns, pendingLine: pendingLine, isFresh: isFresh, isNewApp: isNewApp, appFromHash: appFromHash, renderPage: renderPage, howToInstall: howToInstall, renderStart: renderStart, renderHow: renderHow, isPhone: isPhone, renderFit: renderFit,
-              coverOf: coverOf, isNight: isNight, liveSvg: liveSvg, spans: spans, renderCover: renderCover };
+              coverOf: coverOf, isNight: isNight, liveSvg: liveSvg, spans: spans, renderCover: renderCover, CACHE_MS: CACHE_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YeepSite = api;
 })(typeof window !== "undefined" ? window : this);

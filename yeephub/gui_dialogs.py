@@ -484,6 +484,7 @@ class _Dialog:
         self._win_id = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
         self.canvas.grid(row=0, column=0, sticky="nsew")
         box.columnconfigure(1, minsize=bar.winfo_reqwidth())          # 捲軸的位置一直留著：出現、不見時裡面的字不會跟著重新換行
+        self.edge = ScrollEdge(self.canvas, t["border"])
         self.canvas.configure(yscrollcommand=lambda a, b: self._yset(bar, a, b))
         self.inner.columnconfigure(0, weight=1)
         scroll_with(self.canvas, self.inner)
@@ -585,10 +586,10 @@ class _Dialog:
         show(self.folds.get(key, False))
         return body
 
-    @staticmethod
-    def _yset(bar, a, b):
+    def _yset(self, bar, a, b):
         """內容放得下就沒有捲軸（v0.72.0：以前右邊永遠有一條灰色的空軌道）。"""
         bar.set(a, b)
+        self.edge.show(a, b)
         need = not (float(a) <= 0.0 and float(b) >= 1.0)
         if need != bool(bar.winfo_manager()):
             bar.grid(row=0, column=1, sticky="ns") if need else bar.grid_remove()

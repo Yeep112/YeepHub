@@ -86,5 +86,30 @@ class ShorterPageTest(unittest.TestCase):
         self.assertTrue(until(self.root, lambda: dlg.inner.winfo_viewable() and dlg.canvas.canvasy(0) < dlg.inner.winfo_reqheight(), secs=5))
 
 
+    def test_line_where_the_list_is_cut_off(self):
+        """上面、下面還有東西的那一邊有一條細線，捲到底就不見（v0.94.0）；不佔位置。"""
+        self.open("wall", "1100x760")
+        edge, c = self.win.scroll.edge, self.win.scroll.canvas
+        shown = lambda: [bool(w.winfo_manager()) for w in edge.lines]  # noqa: E731
+        c.yview_moveto(0.0)
+        self.assertTrue(until(self.root, lambda: shown() == [False, True]), shown())
+        high = c.winfo_height()
+        c.yview_moveto(0.4)
+        self.assertTrue(until(self.root, lambda: shown() == [True, True]), shown())
+        self.bottom()
+        self.assertTrue(until(self.root, lambda: shown() == [True, False]), shown())
+        self.assertEqual(c.winfo_height(), high)
+
+    def test_dialog_line_and_palette_border(self):
+        self.open("wall", "1100x760")
+        dlg = self.win.open_settings()
+        self.assertTrue(until(self.root, lambda: [bool(w.winfo_manager()) for w in dlg.edge.lines] == [False, True]))
+        dlg.close()
+        self.assertTrue(self.win.open_palette())
+        top = self.win.palette.top                                # 焦點在裡面時 Tk 用 highlightcolor，沒給就是全黑的框
+        self.assertEqual(str(top.cget("highlightcolor")), str(top.cget("highlightbackground")))
+        self.win.palette.close()
+
+
 if __name__ == "__main__":
     unittest.main()

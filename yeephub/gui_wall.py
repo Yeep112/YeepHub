@@ -45,6 +45,7 @@ class Tile:
 class Wall(tk.Frame):
     GUTTER = 15              # 右邊留給捲軸的地方（不用捲就空著，也是和右邊那一塊的距離）
     MOVES = True             # 可以拖著換位置嗎
+    DARK_EDGE = 0.13         # 深色外觀：封面邊緣一圈很淡的白線（v0.94.0；網站的 --edge 同一個意思）
 
     def __init__(self, master, win):
         t = win.t
@@ -59,6 +60,7 @@ class Wall(tk.Frame):
         self.rowconfigure(0, weight=1)
         self.tiles, self.order, self.looks = {}, [], {}
         self.uniform = False
+        self.edge = self.DARK_EDGE if covers.luminance(t["wall"]) < 0.05 else 0.0
         self.hover = self.picked = self.empty = None
         self.drag = None
         self.guess = (0, 0)                    # 還沒排版、量不到大小時先用這個（主視窗算給的）
@@ -357,10 +359,10 @@ class Wall(tk.Frame):
         if look["picture"] is not None:
             hit = self._photo(look["picture"], w, h, tile.label, r, page, look), []
         elif n > 1:
-            img, texts = covers.raster(look["cover"], -(-w // n), -(-h // n), tile.label // n, r // n, page, look["tone"])
+            img, texts = covers.raster(look["cover"], -(-w // n), -(-h // n), tile.label // n, r // n, page, look["tone"], self.edge)
             return self._photo_of(img).zoom(n, n), [(live, x * n, y * n, size * n) + tuple(more) for live, x, y, size, *more in texts], True
         else:
-            img, texts = covers.raster(look["cover"], w, h, tile.label, r, page, look["tone"])
+            img, texts = covers.raster(look["cover"], w, h, tile.label, r, page, look["tone"], self.edge)
             hit = self._photo_of(img), texts
         self._keep(key, hit)
         return hit + (False,)
@@ -464,7 +466,7 @@ class Wall(tk.Frame):
                 tile = self._todo()
                 continue
             if self._work is None or self._work[0] != key:
-                self._work = key, covers.steps(look["cover"], tile.w, tile.h, tile.label, px(self.win, RADIUS), self.t["wall"], look["tone"])
+                self._work = key, covers.steps(look["cover"], tile.w, tile.h, tile.label, px(self.win, RADIUS), self.t["wall"], look["tone"], self.edge)
             got = next(self._work[1])
             if got is not None:
                 self._work = None
@@ -668,7 +670,7 @@ class Side(RoundFrame):
         self.top = tk.Frame(self, bg=t["side"])
         self.top.columnconfigure(1, weight=1)
         self.top.grid(row=0, column=0, sticky="ew", padx=(m + 4, m), pady=(m + 2, px(win, 6)))
-        self.scroll = ScrollFrame(self, win, bg=t["side"], style="Side.Vertical.TScrollbar", thin=px(win, 14))
+        self.scroll = ScrollFrame(self, win, bg=t["side"], style="Side.Vertical.TScrollbar", thin=px(win, 14), line=t["side_line"])
         self.scroll.grid(row=1, column=0, sticky="nsew", padx=(m, 0))
         self.home = tk.Frame(self.scroll.inner, bg=t["side"])
         self.host = tk.Frame(self.scroll.inner, bg=t["side"])

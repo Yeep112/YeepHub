@@ -660,6 +660,25 @@ class Raster:
                 else:
                     _blend(row, prev, cx1, col, a)
 
+    def ring(self, r, color, k):
+        """貼著邊緣一圈 1 像素的細線（圓角跟著彎），k：多不透明。深色外觀用：深藍的封面才不會融進後面。"""
+        w, h, col = self.w, self.h, rgb(color)
+        r = max(1, min(r, w // 2, h // 2))
+        for y in (0, h - 1):
+            _blend(self.rows[y], r, w - r, col, k)
+        for y in range(r, h - r):
+            for x in (0, w - 1):
+                _blend(self.rows[y], x, x + 1, col, k)
+        for j in range(r):
+            for i in range(r):
+                d = math.hypot(r - i - 0.5, r - j - 0.5)
+                a = min(d + 0.5, r) - max(d - 0.5, r - 1)
+                if a <= 0:
+                    continue
+                for y in (j, h - 1 - j):
+                    for x in (i, w - 1 - i):
+                        _blend(self.rows[y], x, x + 1, col, k * a)
+
     def corners(self, r, color):
         """四個角切成圓的：外面是 color（封面後面的顏色）。"""
         r = min(r, self.w // 2, self.h // 2)
@@ -703,11 +722,11 @@ def _blend(row, a, b, col, k):
     row[a * 3:b * 3] = seg
 
 
-def raster(cover, w, h, label=0, radius=0, page="#ffffff", tone=None):
+def raster(cover, w, h, label=0, radius=0, page="#ffffff", tone=None, edge=0.0):
     """把封面畫成 w×h。label：最下面留多高放名字（那一條是 cover.strip 的顏色，圖在它上面；bleed 的圖延伸到後面）。
-    radius、page：圓角外面露出來的顏色。tone(顏色) → 顏色：深色、韓系外觀換調子。
+    radius、page：圓角外面露出來的顏色。edge：邊緣一圈白色細線多不透明（0＝不畫；深色外觀用）。tone(顏色) → 顏色：深色、韓系外觀換調子。
     回傳 (Raster, [字])；字＝(live, x, y, 大小, 顏色, 角度, 對齊, 原本的字)。"""
-    for done in steps(cover, w, h, label, radius, page, tone):
+    for done in steps(cover, w, h, label, radius, page, tone, edge):
         pass
     return done
 
@@ -772,7 +791,7 @@ def badge(cover, size, words=None, tone=None, dark=False):
     return rows
 
 
-def steps(cover, w, h, label=0, radius=0, page="#ffffff", tone=None):
+def steps(cover, w, h, label=0, radius=0, page="#ffffff", tone=None, edge=0.0):
     """raster 的分段版：每畫完一個圖形 yield None，最後 yield (Raster, [字])。很大的一張（4K 螢幕）要 0.1 秒，分段做中間滑鼠還能動。"""
     w, h = max(1, int(w)), max(1, int(h))
     if w * h > MAX_PX:
@@ -802,6 +821,8 @@ def steps(cover, w, h, label=0, radius=0, page="#ffffff", tone=None):
         line = bytes(rgb(tone(cover.strip))) * w
         for r in range(h - label, h):
             img.rows[r][:] = line
+    if edge:
+        img.ring(int(radius), "#ffffff", edge)
     if radius:
         img.corners(int(radius), page)
     yield img, texts

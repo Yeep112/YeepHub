@@ -94,7 +94,7 @@ __all__ = [
     "empty_top",
     "unmapped",
     "Settled",
-    "ScrollFrame",
+    "ScrollEdge", "ScrollFrame",
     "_wrap",
     "_descendants",
     "open_path",
@@ -1734,10 +1734,30 @@ def _wheel_to(frame):
     root.bind_all("<Button-5>", to(lambda f, e: f._turn(3, e)))
 
 
+class ScrollEdge:
+    """會捲的那一塊：上面、下面還有東西被切掉的那一邊，貼一條 1 像素的細線（v0.94.0）；捲到底就不見。
+    切掉一半的格子才不會看起來像壞掉，沒看到捲軸的人也知道下面還有。放在捲動區上面，不佔位置、不會讓裡面重排。"""
+
+    def __init__(self, canvas, color):
+        self.lines = [tk.Frame(canvas.master, bg=color, height=1, bd=0, highlightthickness=0) for _ in range(2)]
+        self.canvas, self.on = canvas, [False, False]
+
+    def show(self, a, b):
+        """a、b：yscrollcommand 給的，現在看到從哪裡到哪裡（0～1）。"""
+        for i, on in enumerate((float(a) > 0.0005, float(b) < 0.9995)):
+            if on == self.on[i]:
+                continue
+            self.on[i] = on
+            if on:
+                self.lines[i].place(in_=self.canvas, x=0, rely=float(i), y=-i, relwidth=1.0, height=1)
+            else:
+                self.lines[i].place_forget()
+
+
 class ScrollFrame(tk.Frame):
     """直的放不下就能捲動（滑鼠滾輪也可以）。bg、style：封面牆右邊那一塊是深色的（v0.67.0）；thin：放得下就不畫捲軸（位置照留，不會跳）。"""
 
-    def __init__(self, master, win, bg=None, style="Hub.Vertical.TScrollbar", thin=0):
+    def __init__(self, master, win, bg=None, style="Hub.Vertical.TScrollbar", thin=0, line=None):
         bg = bg or win.t["bg"]
         super().__init__(master, bg=bg)
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, bg=bg)
@@ -1746,6 +1766,7 @@ class ScrollFrame(tk.Frame):
         self.other = None               # 主視窗裡還有另一塊會捲的（封面牆）：other(滑鼠下面的元件) → 那一塊的 canvas 或 None
         self.inner = tk.Frame(self.canvas, bg=tall_bg(self.canvas, bg))
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.edge = ScrollEdge(self.canvas, line or win.t["border"])
         self.on_view = None             # 捲動、內容變了都叫一次（v0.26.0：截圖捲進畫面才讀）
         self.canvas.configure(yscrollcommand=self._yset)
         self.canvas.grid(row=0, column=0, sticky="nsew")
@@ -1772,6 +1793,7 @@ class ScrollFrame(tk.Frame):
 
     def _yset(self, a, b):
         self.bar.set(a, b)
+        self.edge.show(a, b)
         if self.thin:
             on = not (float(a) <= 0.0 and float(b) >= 1.0)
             if on != self._bar_on:

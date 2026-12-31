@@ -237,6 +237,24 @@ test("首頁：最近多了什麼（v0.82.0）", () => {
   assert.ok(!S.renderAll(cfg, infoOf, { covers, now, query: "記帳" }).includes("最近多了什麼"));                            // 在找東西的時候不放
 });
 
+test("讀版本資料時先佔好位置，下載不用等（v0.94.0）", () => {
+  const wait = { loading: true, error: "讀取中…" };
+  const lab = S.renderCard(app("lowtempanalysis"), null, wait);
+  assert.match(lab, /<section class="news loading"/);
+  assert.ok(lab.includes("archive/refs/heads/main.zip"));                       // 網址本來就知道：馬上能按
+  const ins = S.renderCard(app("inspectr"), null, wait);
+  assert.equal((ins.match(/btn bone/g) || []).length, 2);                       // Windows、Mac 兩顆的位置；還不能按
+  assert.ok(!/<a class="btn/.test(ins));
+  const info = { version: "1.0.0", date: "2026-12-01", notes: ["好"], history: [], downloads: [{ label: "Windows 版", url: "https://example.com/w.zip" }] };
+  assert.ok(!S.renderCard(app("inspectr"), info, wait).includes("bone"));       // 有資料了就不放
+  const off = S.renderCard(app("lowtempanalysis"), null, { error: "讀不到版本資料" });     // 讀完還是沒有：照實說，不能一直閃
+  assert.ok(!off.includes("bone") && off.includes("讀不到版本資料"));
+  const home = S.renderPage(cfg, "", () => null, { loading: true });
+  assert.match(home, /class="lately loading"/);
+  assert.ok(!S.renderPage(cfg, "", () => null, { loading: false }).includes("lately"));
+  assert.equal(S.CACHE_MS, 30 * 60 * 1000);                                     // 以前同一個名字寫了兩次，變成 24 小時才重讀
+});
+
 test("每個軟體一頁：#app/<id>（v0.34.0）", () => {
   assert.equal(S.appFromHash("#app/magictool"), "magictool");
   assert.equal(S.appFromHash("#app/"), "");
