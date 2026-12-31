@@ -11,7 +11,7 @@ const day = "15";                                     // 日曆的日期：固�
 
 function cover(id) {
   const svg = fs.readFileSync(path.join(docs, "covers", id + ".svg"), "utf8").replace(/(data-live="day"[^>]*>)[^<]*/, "$1" + day);
-  return '<div class="tile" style="background:' + index[id].strip + '"><img src="data:image/svg+xml;base64,' + Buffer.from(svg).toString("base64") + '"></div>';
+  return '<div class="tile" style="background:' + index[id].strip + '"><img alt="" src="data:image/svg+xml;base64,' + Buffer.from(svg).toString("base64") + '"></div>';
 }
 
 (async () => {

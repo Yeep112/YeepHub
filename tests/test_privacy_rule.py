@@ -86,11 +86,12 @@ class PrivacyRuleTest(unittest.TestCase):
         from tests.helpers import FakeNet
         more = P.more_blocks()
         self.assertEqual([t for t, _sec in more], list(P.MORE))
-        (title, sec), (_t2, alone) = more
+        (title, sec), (_t2, alone), (_t3, launch) = more
         for word in ("claude/rules", "不推 `pending`、不加版本號", "合進這一版", "照舊馬上出一版**：隱私"):
             self.assertIn(word, alone)
         for word in ("--failed", "檔案一模一樣", "有測試沒過不算被打斷", "不能為了這一條加跳過的方法"):
             self.assertIn(word, sec)
+        self.assertIn("launch_check.py", launch)
         with tempdir() as d:
             own = "# 工具\n\n## 固定規則\n- 甲\n\n" + P.block() + "\n## 好幾個對話同時更新\n- 乙\n"
             write(os.path.join(d, "CLAUDE.md"), own)
@@ -98,7 +99,7 @@ class PrivacyRuleTest(unittest.TestCase):
             self.assertEqual(P.main([d], out=lambda s: None), 1)
             self.assertEqual(P.main([d, "--write"], out=lambda s: None), 0)
             text = read(d, "CLAUDE.md")
-            self.assertEqual(text, own.replace("## 好幾個對話", sec + "\n" + alone + "\n## 好幾個對話"))
+            self.assertEqual(text, own.replace("## 好幾個對話", sec + "\n" + alone + "\n" + launch + "\n## 好幾個對話"))
             self.assertNotIn(title, read(d, "AGENTS.md"))
             self.assertEqual(P.main([d], out=lambda s: None), 0)
             write(os.path.join(d, "CLAUDE.md"), text.replace("log 裡真的看得到通過", "log 裡通過"))

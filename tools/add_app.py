@@ -25,7 +25,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from yeephub import config, covers, fsutil, localapps  # noqa: E402
-from tools import cover_preview, privacy_rule  # noqa: E402
+from tools import cover_preview, launch_check, privacy_rule  # noqa: E402
 
 REPO_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*$")
 ASKS = re.compile(r"\binput\s*\(|Read-Host|set\s+/p\b", re.I)        # 收更新會問問題的寫法（docs/rules.md 第 51 條）
@@ -238,6 +238,10 @@ def plan(folder, root=ROOT, **kw):
     if privacy_rule.plan(folder):
         todo.insert(0, "那個軟體的 repo 還沒有（最新的）共用規則（隱私、測試）：在它的開發資料夾跑 python tools/privacy_rule.py <資料夾> --write，"
                        "跟著它的下一版推 pending（使用者 2026-12-24：每個軟體都要有，新加的也是）")
+    bad = launch_check.check(folder, first=True)
+    if bad:
+        todo.insert(1 if todo and "privacy_rule.py" in todo[0] else 0, f"給別人用之前的 20 件事還有 {len(bad)} 項沒好（使用者 2026-12-31：以後任何軟體都要確認）：跑 python tools/launch_check.py <資料夾> --first，"
+                       "一項一項真的看過，沒有「還沒」才發佈、才放進 Yeep Hub。第一個：" + bad[0])
     todo += [f"截圖：tools/capture_shots.py 加一步 {app['id']}()（用假資料），commit 第一行加 [shots] 拍，再用 tools/shots_from_log.py 放進來",
              "release.json（版本號、給使用者看的說明）、docs/worklog.md",
              "跑全部測試和排版自我測試；那個軟體發佈到 main 之後才收 Yeep Hub 這一版"]

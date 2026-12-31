@@ -151,7 +151,7 @@ _WINDOWS = []            # 開著的 HubWindow（自我測試量排版前先 set
 THEMES = {
     "light": {
         "bg": "#f3f5fa", "surface": "#ffffff", "surface2": "#eef1f8", "border": "#e1e6f0",
-        "text": "#1c2333", "sub": "#4d566b", "muted": "#6f7a8f", "accent": "#4f6bed", "accent2": "#3d57d6",
+        "text": "#1c2333", "sub": "#4d566b", "muted": "#636d81", "accent": "#4963d7", "accent2": "#3d57d6",
         "on_accent": "#ffffff", "good": "#13865a", "good_bg": "#e3f6ec", "warn": "#a65c00", "warn_bg": "#fff1dc",
         "bad": "#c93636", "bad_bg": "#fde8e8", "owner": "#7448d8", "owner_bg": "#f1ebff",
         # 標題列是圖示的藍（v0.50.0，以前藍到紫的漸層跟每個 AI 網站都一樣）
@@ -177,7 +177,7 @@ THEMES = {
     # 日系動漫：櫻花粉到天空藍，標題列有星星
     "anime": {
         "bg": "#fff5f9", "surface": "#ffffff", "surface2": "#fdedf4", "border": "#f5d3e3",
-        "text": "#3a2232", "sub": "#694558", "muted": "#8c6a7d", "accent": "#d63f86", "accent2": "#bb2e70",
+        "text": "#3a2232", "sub": "#694558", "muted": "#7e5e70", "accent": "#bc3a78", "accent2": "#bb2e70",
         "on_accent": "#ffffff", "good": "#13865a", "good_bg": "#e3f6ec", "warn": "#a65c00", "warn_bg": "#fff0dc",
         "bad": "#c9314a", "bad_bg": "#fde6ea", "owner": "#7448d8", "owner_bg": "#f1ebff",
         "info_bg": "#fff0f6", "grad": ("#e9579c", "#5b8def"), "on_grad": "#ffffff", "on_grad2": "#fff3f9",
@@ -189,7 +189,7 @@ THEMES = {
     # 韓系：奶茶米色、鼠尾草綠，簡單乾淨
     "korean": {
         "bg": "#f7f3ee", "surface": "#fffdf9", "surface2": "#f1ebe3", "border": "#e6ddd1",
-        "text": "#2f2a25", "sub": "#5c544b", "muted": "#7b7166", "accent": "#5f7550", "accent2": "#4f6342",
+        "text": "#2f2a25", "sub": "#5c544b", "muted": "#6d645a", "accent": "#5c704d", "accent2": "#4f6342",
         "on_accent": "#ffffff", "good": "#2f7a4f", "good_bg": "#e6f1e6", "warn": "#97560a", "warn_bg": "#fbefdc",
         "bad": "#b23a3a", "bad_bg": "#f9e5e2", "owner": "#6d4fb5", "owner_bg": "#efe9f8",
         "info_bg": "#eef2ea", "grad": ("#eadccd", "#d5e0cc"), "on_grad": "#2f2a25", "on_grad2": "#4a433b",
