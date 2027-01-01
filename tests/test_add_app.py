@@ -70,6 +70,14 @@ class AddAppTest(unittest.TestCase):
             self.assertEqual(add_app.main([folder, "--write"], root=root, out=said.append), 1)      # 第二次：已經有了
             self.assertEqual(json.loads(read(root, "docs", "apps.json")), cfg)
 
+    def test_plain_line_comes_along(self):
+        """yeep.json 有寫 plain 的（Lemma 是第一個）：以前會說「和 yeep.json 不一樣」，整個加不進去。"""
+        with tempdir() as d:
+            root, folder, said = fake_root(d), new_tool(d, plain="給完全不懂的人看的一句話"), []
+            self.assertEqual(add_app.main([folder, "--write"], root=root, out=said.append), 0, said)
+            app = json.loads(read(root, "docs", "apps.json"))["apps"][-1]
+            self.assertEqual(app["plain"], "給完全不懂的人看的一句話")
+
     def test_cover_comes_along_or_a_pattern_is_made(self):
         """新軟體一加進來就有封面（v0.67.0）：自己帶的看得懂就用，沒有或看不懂就照顏色做一張。"""
         from yeephub import covers

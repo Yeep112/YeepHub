@@ -74,6 +74,8 @@ def build_entry(man, folder, clone=None, description=None, key=None, today=None)
     if man.get("accepts"):
         app["accepts"] = list(man["accepts"])
     app["tagline"] = man.get("tagline", "")
+    if man.get("plain"):                               # 卡片上給完全不懂的人看的那一句：yeep.json 有寫就一定要帶過來（不然比對會說不一樣，加不進去）
+        app["plain"] = man["plain"]
     app["description"] = description or man.get("tagline", "")
     if not description:
         todo.append("description 先用 tagline：網站上的說明想寫長一點就改 docs/apps.json")
