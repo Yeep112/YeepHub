@@ -22,6 +22,7 @@
 - 封面 `docs/covers/lemma.svg`：攤開的書，左頁是字、右頁是衰減曲線；粉色是牆上還沒有的。截圖是示範的書架（內容都是編的），`tools/capture_shots.py` 的 `lemma()` 在 Claude 的環境拍。
 - 修好 `tools/add_app.py`：yeep.json 有寫 `plain` 的軟體加不進去（沒帶過來，比對就說不一樣）；`tests/test_add_app.py` 加一項，舊的程式不過。
 - 四項測試把「7 個軟體」寫死（冰箱、封面牆）→ `tests.helpers.listed()` 照清單算。
+- 雲端「Windows 免安裝版」第一次沒過（run 53152057216，和 Lemma 無關）：LowTempAnalysis 完整的自我測試超過 15 分鐘被切掉。`make_portable.TEST_MAX` 放寬到 30 分鐘，印出花了幾分鐘；跑的項目沒有少。
 - `capture_shots.browser_shot`：藏提示改用不會被 CSP 擋的寫法，多 `scale`；`SHOTS_CHROME` 可以指定瀏覽器。
 - 合進 `claude/rules`（2027-01-01：測試跑起來以後，新加的功能併進下一版）。
 

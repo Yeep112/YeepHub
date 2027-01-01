@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -127,6 +128,7 @@ def build(python_zip: bytes, packages, out, root=ROOT) -> Path:
 # 真的試（Windows）
 # ---------------------------------------------------------------------------
 APPS = {"LowTempAnalysis": ("lta_env.bat", ["-m", "lta", "selftest", "--no-gui"]), "MagicTool": ("magic_env.bat", ["-m", "magic", "selftest", "--no-gui"])}
+TEST_MAX = 30 * 60              # LowTempAnalysis 的自我測試會越加越長：2026-12 是 14 分鐘，2027-01-01 超過 15 分鐘就被切掉（v0.96.0）
 HUB = ("import tkinter, numpy, scipy.optimize, pandas, matplotlib, openpyxl, PIL.Image, gspread, google.oauth2.service_account; tkinter.Tk().destroy();"
        "import sys; sys.path.insert(0, '.');"
        "from yeephub import bundled, gui, config; assert bundled.use();"
@@ -165,8 +167,13 @@ def check(path, apps=APPS) -> int:
             ok = bool(found) and os.path.isfile(found.group(1)) and os.path.samefile(found.group(1), py)       # 暫存資料夾有長短兩種寫法（RUNNER~1），不能比文字
             print(("✓" if ok else "✗"), name, "找到的 Python：", found.group(1) if found else out[-400:], flush=True)
             bad += not ok
-            code = subprocess.run([str(py)] + test, cwd=str(folder), env=env, stdin=subprocess.DEVNULL, timeout=900).returncode
-            print(("✓" if code == 0 else "✗"), name, "用這份 Python 跑它自己的自我測試", flush=True)
+            t0 = time.time()
+            try:
+                code = subprocess.run([str(py)] + test, cwd=str(folder), env=env, stdin=subprocess.DEVNULL, timeout=TEST_MAX).returncode
+            except subprocess.TimeoutExpired:
+                code = -1
+            took = time.time() - t0
+            print(("✓" if code == 0 else "✗"), name, "用這份 Python 跑它自己的自我測試" + ("：太久，停掉了" if code == -1 else ""), f"（{took / 60:.0f} 分鐘，最多等 {TEST_MAX // 60} 分鐘）", flush=True)
             bad += code != 0
         return 1 if bad else 0
     finally:
