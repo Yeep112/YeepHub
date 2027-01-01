@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.helpers import until, write
+from tests.helpers import listed, until, write
 from yeephub import demo
 
 try:
@@ -908,7 +908,7 @@ class ManyTest(_WallCase):
 
     def test_filters_search_and_short_lists(self):
         w = self.win
-        self.assertEqual(len(w.wall.tiles), 47)
+        self.assertEqual(len(w.wall.tiles), listed() + 40)
         self.assertTrue(w.filters.winfo_ismapped())
         chips = [b.cget("text") for b in w.filters.items]
         self.assertTrue(chips[0].startswith("全部"))
@@ -932,7 +932,7 @@ class ManyTest(_WallCase):
         self.assertTrue(w.wall.empty.winfo_ismapped() and not w.wall.tiles)
         w.search.set("")
         self.pump()
-        self.assertEqual((len(w.wall.tiles), w.wall.empty), (47, None))
+        self.assertEqual((len(w.wall.tiles), w.wall.empty), (listed() + 40, None))
 
     def test_short_window_leaves_the_room_to_the_covers(self):
         """很矮的視窗：分類那一排先不畫（字寬的電腦會排成好幾排，把封面擠到不見）；正在篩選時照樣畫，才取消得掉。"""
@@ -978,7 +978,7 @@ class SwitchTest(_WallCase):
         self.assertTrue(w.looks_dlg is not dlg and w.looks_dlg.top.winfo_exists())
         w.looks_dlg.pick_home("wall")
         self.pump()
-        self.assertEqual((w.home, len(w.wall.tiles)), ("wall", 7))
+        self.assertEqual((w.home, len(w.wall.tiles)), ("wall", listed()))
         w.looks_dlg.pick("dark")
         self.pump()
         self.assertEqual((w.theme, w.home), ("dark", "wall"))

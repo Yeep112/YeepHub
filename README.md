@@ -1,6 +1,6 @@
 # Yeep Hub
 
-一個地方打開、更新 Yeep 的所有軟體：Tallomi、Magic Tool、LowTempAnalysis、Magpie、Daybook、Inspectr（非官方）、Notebook Launcher（非官方）。
+一個地方打開、更新 Yeep 的所有軟體：Tallomi、Magic Tool、LowTempAnalysis、Magpie、Daybook、Lemma、Inspectr（非官方）、Notebook Launcher（非官方）。
 
 [![Yeep Hub：一個地方，打開你要用的軟體](docs/share.png)](https://yeep112.github.io/YeepHub/)
 
@@ -62,6 +62,7 @@
 - Tallomi 在它自己的網站更新，卡片上有「前往 Tallomi 網站」。
 - Magpie 有兩個入口：iPhone 捷徑、電腦版。**使用 Magpie 下載的內容，著作權問題由使用者自行負責，與開發者無關。**
 - Daybook（v0.43.0 加入）有兩個入口：手機版（網站，加到主畫面）、電腦版。卡片上只顯示今天還有幾項、逾期幾項；**待辦和日誌的內容不會給 Yeep Hub**，也不會上傳到任何地方。
+- Lemma（v0.96.0 加入）：讀課本、解題、複習；手機版（網站）和電腦版。卡片上只顯示今天要複習幾題、待解幾題；**書名和題目不會給 Yeep Hub**。
 - Inspectr、Notebook Launcher 是非官方的啟動器：要先裝好 plottr（inspectr）或 Jupyter。
 - 有簽章的軟體（LowTempAnalysis）會先驗證是不是發佈者簽的，沒過就不裝。
 - 開發資料夾（用 GitHub Desktop clone 的、有 `.git`）不用 Yeep Hub 更新，請用那個資料夾的收更新.bat。

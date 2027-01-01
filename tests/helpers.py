@@ -241,3 +241,10 @@ class FakeWindows:
         return 0
 
     redraw = send
+
+
+def listed():
+    """清單裡有幾個軟體（不算 Yeep Hub 自己）：首頁的測試照這個數，加新軟體時不用改測試（docs/rules.md 第 85 條）。"""
+    import json
+    with open(os.path.join(ROOT, "docs", "apps.json"), encoding="utf-8") as f:
+        return sum(a.get("role") != "hub" for a in json.load(f)["apps"])

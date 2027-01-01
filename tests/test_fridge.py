@@ -4,7 +4,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.helpers import until
+from tests.helpers import listed, until
 from yeephub import covers, demo, fridgeplan, prefs
 
 try:
@@ -151,7 +151,7 @@ class FridgeTest(_FridgeCase):
         self.pump(6)
         self.assertTrue(w.wall.plan.wide)
         c = w.wall.canvas
-        self.assertIn("1／7", "".join(c.itemcget(i, "text") for i in c.find_withtag("back") if c.type(i) == "text"))
+        self.assertIn(f"1／{listed()}", "".join(c.itemcget(i, "text") for i in c.find_withtag("back") if c.type(i) == "text"))
 
     def test_less_motion_goes_straight_there(self):
         self.hub.ui_set("reduce_motion", True)
@@ -202,7 +202,7 @@ class FridgeTest(_FridgeCase):
         self.assertFalse(w.wall.canvas.find_withtag("back"))                 # 冰箱先收起來，只說找不到
         w.search.set("")
         self.pump()
-        self.assertEqual(len(w.wall.tiles), 7)
+        self.assertEqual(len(w.wall.tiles), listed())
         self.assertTrue(w.wall.canvas.find_withtag("back"))
 
     def test_progress_and_own_picture(self):

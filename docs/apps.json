@@ -640,6 +640,102 @@
      "要簽核、防竄改的正式實驗紀錄本（Daybook 不能取代它）"
     ]
    }
+  },
+  {
+   "id": "lemma",
+   "name": "Lemma",
+   "accepts": [
+    "view"
+   ],
+   "tagline": "讀課本和論文、解題、複習；書和筆記只留在自己的裝置",
+   "plain": "讀書和解題用的：把課本放進來，題目一步一步看懂，忘記之前提醒你複習",
+   "description": "課本、論文、講義的 PDF 放上書架，自動記得讀到哪一頁。題目框起來就收好，解答一步一步翻，每一步和答案都能自己驗算；解過的照忘記的速度排進複習。還能從圖讀出數據、把好幾本書講同一件事的地方排在一起。電腦是自己的視窗，手機可以看書和複習，沒有網路也能用。沒有帳號、沒有伺服器。",
+   "repo": "Yeep112/Lemma",
+   "icon": "icons/lemma.png",
+   "platforms": [
+    "windows",
+    "mac",
+    "iphone",
+    "android"
+   ],
+   "published": {
+    "kind": "main_release_json"
+   },
+   "entries": [
+    {
+     "label": "先玩示範",
+     "url": "https://yeep112.github.io/Lemma/?demo",
+     "note": "不用裝，內容都是編的，關掉就沒有。"
+    },
+    {
+     "label": "Windows 免安裝版",
+     "url": "https://github.com/Yeep112/Lemma/releases/latest/download/Lemma-Windows.zip",
+     "note": "解壓縮後雙擊 Lemma.bat，不用先裝 Python。"
+    },
+    {
+     "label": "手機版",
+     "url": "https://yeep112.github.io/Lemma/",
+     "note": "用手機的瀏覽器打開，再「加入主畫面」。書和筆記只存在那支手機。"
+    },
+    {
+     "label": "Mac、已經有 Python 的電腦",
+     "download": "main_zip",
+     "note": "下載後解壓縮，雙擊 Lemma.command（Windows：開啟 Lemma.bat）。要有 Python 3.9 以上，不用另外裝套件。"
+    }
+   ],
+   "install": {
+    "folder_name": "Lemma",
+    "default_dirs": [
+     "D:\\Lemma",
+     "%USERPROFILE%\\Lemma"
+    ],
+    "launch": [
+     "Lemma.pyw"
+    ],
+    "version_probe": [
+     {
+      "file": "release.json",
+      "json": "version"
+     }
+    ],
+    "preserve": [
+     ".git",
+     "__pycache__"
+    ]
+   },
+   "owner": {
+    "clone": "D:\\Lemma",
+    "receive": "收更新.bat",
+    "pending": {
+     "kind": "branch",
+     "version_from": {
+      "file": "release.json",
+      "json": "version"
+     }
+    }
+   },
+   "screenshot": "shots/lemma.png",
+   "group": "life",
+   "color": "#b8235f",
+   "added": "2027-01-01",
+   "howto": [
+    "Windows：下載免安裝版，解壓縮到你想放的地方，雙擊 Lemma.bat。Windows 第一次可能會問要不要執行：按「其他資訊」→「仍要執行」。",
+    "把課本的 PDF 拖進書架，打開就能讀。",
+    "框題目在電腦上做；手機適合看書、看解答和複習。",
+    "已經有 Yeep Hub 的話，在裡面按「安裝」也可以，之後有新版會通知你。"
+   ],
+   "fit": {
+    "yes": [
+     "讀理工科的課本、準備資格考，題目很多要一題一題弄懂",
+     "看過解答過一陣子就忘，想有人提醒複習",
+     "不想把課本和筆記放在別人的雲端"
+    ],
+    "no": [
+     "要在 PDF 上手寫、畫重點（現在還不能）",
+     "要它自己解題：解答要靠你接的 Claude，或你從別的 AI 貼進來",
+     "掃描版的書要找字（圖裡的字讀不到）"
+    ]
+   }
   }
  ]
 }

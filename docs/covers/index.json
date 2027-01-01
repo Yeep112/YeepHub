@@ -8,6 +8,10 @@
   "strip": "#232149",
   "ink": "#ffffff"
  },
+ "lemma": {
+  "strip": "#a81f57",
+  "ink": "#ffffff"
+ },
  "lowtempanalysis": {
   "strip": "#f56c4b",
   "ink": "#291929"

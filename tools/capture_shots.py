@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -70,11 +71,19 @@ def wait_http(url, seconds=60):
     return False
 
 
-def browser_shot(url, path, size=(1280, 800), wait_ms=2500, click=None, hide=None):
+def browser_shot(url, path, size=(1280, 800), wait_ms=2500, click=None, hide=None, scale=1, folder=None):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        b = p.chromium.launch()
-        pg = b.new_page(viewport={"width": size[0], "height": size[1]}, locale="zh-TW")
+        b = p.chromium.launch(executable_path=os.environ.get("SHOTS_CHROME") or None)
+        pg = b.new_page(viewport={"width": size[0], "height": size[1]}, device_scale_factor=scale, locale="zh-TW")
+        if folder:                                   # 網站的檔直接從資料夾給瀏覽器（不用另外開伺服器）
+            def give(route):
+                f = os.path.join(folder, *urllib.parse.unquote(urllib.parse.urlsplit(route.request.url).path).strip("/").split("/"))
+                if os.path.isfile(f):
+                    route.fulfill(path=f, content_type="text/javascript" if f.endswith((".js", ".mjs")) else None)
+                else:
+                    route.fulfill(status=404, body="")
+            pg.route("**/*", give)
         pg.goto(url, wait_until="load", timeout=90000)
         pg.wait_for_timeout(wait_ms)
         for sel in (click or []):
@@ -84,7 +93,7 @@ def browser_shot(url, path, size=(1280, 800), wait_ms=2500, click=None, hide=Non
             except Exception as e:
                 log("  （點不到", sel, e, "）")
         if hide:                                     # 會蓋住畫面的提示（例如「已更新到 v…」）
-            pg.add_style_tag(content=f"{hide} {{ display: none !important }}")
+            pg.eval_on_selector_all(hide, "els => els.forEach(e => e.style.setProperty('display', 'none', 'important'))")     # 不用加樣式的寫法：Lemma、Daybook 的 CSP 會擋
         pg.screenshot(path=path)
         b.close()
 
@@ -219,6 +228,17 @@ def daybook():
         proc.terminate()
 
 
+def lemma():
+    """示範的書架（docs/index.html?demo，內容全部是編的，不會存）：畫面的檔直接從資料夾給瀏覽器，不開伺服器、不執行 Lemma 的電腦版。卡片上的那張在 Claude 的環境拍（1.5 倍），字型是它自己帶的，哪裡拍都一樣。"""
+    d = clone("Yeep112/Lemma")
+    got = []
+    for i, size in enumerate(((1040, 650), (390, 844))):
+        f = os.path.join(WORK, f"lemma{i}.png")
+        browser_shot("http://127.0.0.1:1/index.html?demo", f, size=size, wait_ms=2500, hide="#banner, #toast", scale=1.5, folder=os.path.join(d, "docs"))
+        got.append(f)
+    return got
+
+
 def daybook_url(line):
     """Daybook 開起來印的那一行 → 網址；只認這台電腦自己的位址（127.0.0.1）。"""
     line = (line or "").strip()
@@ -300,7 +320,7 @@ def yeephub():
     return sorted(files, key=lambda f: "light" not in os.path.basename(f))  # 淺色的當網站用的那張
 
 
-STEPS = [yeephub, magictool, lowtempanalysis, magpie, daybook, tallomi, notebook, inspectr]
+STEPS = [yeephub, magictool, lowtempanalysis, magpie, daybook, lemma, tallomi, notebook, inspectr]
 
 
 def parse_args(argv):

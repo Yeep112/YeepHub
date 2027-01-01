@@ -15,6 +15,16 @@
 - 每個 repo 都放了：Magic Tool、LowTempAnalysis、Magpie、Daybook、兩個 launcher、Lemma 在各自的 `claude/rules`；`tallomi-dev` 的 `main`、`yeep-core` 的 `pending` 直接放。
 - 看到但沒有改的：雲端設定 `cancel-in-progress: true` 的有 Yeep Hub、LowTempAnalysis、Magpie、Daybook、Lemma、tallomi-dev，測試中推新的會取消舊的；Magic Tool、yeep-core 是排隊。已經列給使用者當建議。
 
+## v0.96.0（2027-01-01，Lemma 對話）— 加 Lemma（讀課本、解題、複習）｜狀態：已推 pending
+
+- 使用者 2026-12-31 要的新軟體「並且要能放到整合平台裡」；2027-01-01 第一次收好 Lemma v0.1.0。加進來之前先照 20 件事查過、補好（Lemma v0.1.1，它的 `docs/上線檢查.md`）。**先收 Lemma v0.1.1，再收這一版。**
+- `docs/apps.json`：`lemma`（group `life`、color `#b8235f`、`D:\\Lemma`、四個入口、怎麼開始、適合誰／不適合誰）。「先玩示範」「手機版」要使用者在 Lemma 的 repo 打開 GitHub Pages（main 的 /docs）才有。
+- 封面 `docs/covers/lemma.svg`：攤開的書，左頁是字、右頁是衰減曲線；粉色是牆上還沒有的。截圖是示範的書架（內容都是編的），`tools/capture_shots.py` 的 `lemma()` 在 Claude 的環境拍。
+- 修好 `tools/add_app.py`：yeep.json 有寫 `plain` 的軟體加不進去（沒帶過來，比對就說不一樣）；`tests/test_add_app.py` 加一項，舊的程式不過。
+- 四項測試把「7 個軟體」寫死（冰箱、封面牆）→ `tests.helpers.listed()` 照清單算。
+- `capture_shots.browser_shot`：藏提示改用不會被 CSP 擋的寫法，多 `scale`；`SHOTS_CHROME` 可以指定瀏覽器。
+- 合進 `claude/rules`（2027-01-01：測試跑起來以後，新加的功能併進下一版）。
+
 ## v0.95.0（2026-12-31，Yeep Hub 對話）— 給別人用之前的 20 件事、灰色小字看得清楚｜狀態：已推 pending
 
 - 使用者 2026-12-31 13:13 給一段影片（「App 不會被告的 20 件事」）：「我希望以後任何的軟體確認這些 寫進repo裡」。
