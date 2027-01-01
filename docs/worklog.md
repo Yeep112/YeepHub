@@ -8,6 +8,13 @@
 
 ---
 
+## 只改規則（2027-01-01，Yeep Hub 對話）— 測試跑起來以後，新加的功能併進下一版｜在 `claude/rules`，等下一版一起收
+
+使用者 21:21：「如果開始跑測試了 新加的任何功能都可以並進下一個版本 不要因此打斷測試 寫進所有軟體的repo中」。
+- `CLAUDE.md` 多一節（共用的）；`tools/privacy_rule.py` 的 `MORE` 加上它，所以以後的新軟體也會有、少了會提醒。`docs/rules.md` 第 94 條、`tests/test_privacy_rule.py` 跟著改。程式、畫面沒有動。
+- 每個 repo 都放了：Magic Tool、LowTempAnalysis、Magpie、Daybook、兩個 launcher、Lemma 在各自的 `claude/rules`；`tallomi-dev` 的 `main`、`yeep-core` 的 `pending` 直接放。
+- 看到但沒有改的：雲端設定 `cancel-in-progress: true` 的有 Yeep Hub、LowTempAnalysis、Magpie、Daybook、Lemma、tallomi-dev，測試中推新的會取消舊的；Magic Tool、yeep-core 是排隊。已經列給使用者當建議。
+
 ## v0.95.0（2026-12-31，Yeep Hub 對話）— 給別人用之前的 20 件事、灰色小字看得清楚｜狀態：已推 pending
 
 - 使用者 2026-12-31 13:13 給一段影片（「App 不會被告的 20 件事」）：「我希望以後任何的軟體確認這些 寫進repo裡」。
